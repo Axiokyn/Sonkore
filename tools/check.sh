@@ -85,6 +85,17 @@ else
     step "escenarios en vivo (150 %)" "$here/ui-live.py"
 fi
 
+# target/ only grows: cargo never deletes the old copies (target/ once reached
+# 88 GB). When every step passed, what the tools use is already built, so the
+# cleaner mostly deletes. Only past a limit: below it, it is not worth the time.
+limit_gb=${SONKORE_TARGET_GB:-30}
+if ! printf '%s\n' "${results[@]}" | grep -q '^FALLÓ'; then
+    gb=$(du -s --block-size=1G "$root/target/" | cut -f1)
+    if [ "$gb" -gt "$limit_gb" ]; then
+        step "limpiar target ($gb GB, límite $limit_gb)" "$here/limpiar-target.py"
+    fi
+fi
+
 echo
 printf '%s\n' "${results[@]}"
 echo "INFO   $coverage (tools/cobertura-ajustes.py)"
