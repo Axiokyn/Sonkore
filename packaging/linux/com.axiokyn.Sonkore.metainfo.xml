@@ -61,6 +61,14 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="2.0.4" date="2026-11-29">
+      <description>
+        <ul>
+          <li>The equalizer's profile menu opens below its button and scrolls when there are many saved profiles,
+          instead of covering the window and running off its bottom edge; long names end in "…".</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.0.3" date="2026-11-28">
       <description>
         <ul>

@@ -6,7 +6,7 @@
 
 import { Theme } from "theme.slint";
 import { Icons } from "icons.slint";
-import { IconButton, Badge } from "controls.slint";
+import { IconButton, Badge, OverlayScrollBar } from "controls.slint";
 import { WindowActions, WindowOutline, ResizeGrips } from "chrome.slint";
 import { AppWindowBar, Card, LSwitch, StatusCard, Pill, NumField, CheckBox, ComboBox, Caps, WindowGround, TextMetrics } from "panels.slint";
 
@@ -864,11 +864,15 @@ export component EqualizerWindow inherits Window {
                         clicked => { EqUi.import-profile(); }
                     }
                     // The profiles: built-in, then the saved ones.
+                    // At most 420 px wide (a long name is cut with "…") and
+                    // no taller than the room below the button: with many saved
+                    // profiles it covered the window and ran off its bottom
+                    // edge, with no way to reach the last ones.
                     menu := PopupWindow {
                         x: 0;
                         y: profile-button.height + 4px;
-                        width: max(220px, menu-list.preferred-width);
-                        height: menu-list.preferred-height;
+                        width: clamp(menu-list.preferred-width, 220px, 420px);
+                        height: min(menu-list.preferred-height, max(160px, root.height - profile-button.absolute-position.y - profile-button.height - 16px));
                         Rectangle {
                             border-radius: Theme.radius;
                             background: Theme.surface;
@@ -884,11 +888,16 @@ export component EqualizerWindow inherits Window {
                                 border-color: Theme.dark ? #ffffff12 : #ffffff99;
                             }
                         }
+                        menu-flick := Flickable {
+                            mouse-drag-pan-enabled: false;
+                            content-width: self.width;
+                            content-height: menu-list.preferred-height;
                         menu-list := VerticalLayout {
+                            width: menu.width;
                             padding: 5px;
                             for e[i] in EqUi.menu: Rectangle {
                                 height: e.kind == 2 ? 9px : Theme.compact ? 28px : Theme.spacious ? 36px : 32px;
-                                min-width: e.kind == 2 ? 0 : item-text.preferred-width + 20px + (e.kind == 1 ? 24px : 0px);
+                                min-width: e.kind == 2 ? 0 : min(410px, item-text.preferred-width + 20px + (e.kind == 1 ? 24px : 0px)); // 420 minus the padding
                                 border-radius: Theme.radius-small;
                                 background: e.kind == 1 && item.has-hover ? Theme.hover : transparent;
                                 if e.kind == 2: Rectangle {
@@ -926,6 +935,17 @@ export component EqualizerWindow inherits Window {
                                     }
                                 }
                             }
+                        }
+                        }
+                        if menu-flick.content-height > menu-flick.height: OverlayScrollBar {
+                            x: menu.width - 11px;
+                            y: 1px;
+                            width: 10px;
+                            height: menu.height - 2px;
+                            position: -menu-flick.content-y;
+                            page: menu-flick.height;
+                            range: menu-flick.content-height - menu-flick.height;
+                            scroll-to(y) => { menu-flick.content-y = -clamp(y, 0px, menu-flick.content-height - menu-flick.height); }
                         }
                     }
                 }

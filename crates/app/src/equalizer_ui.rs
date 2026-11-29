@@ -526,7 +526,7 @@ impl EqualizerUi {
         let mut entries = vec![EqMenuEntry { kind: 0, text: tr(CTX, "Built-in").into(), checked: false }];
         let mut names = vec![None];
         for name in m.builtin_profiles() {
-            entries.push(EqMenuEntry { kind: 1, text: format!("    {name}").into(), checked: name == profile });
+            entries.push(EqMenuEntry { kind: 1, text: name.clone().into(), checked: name == profile });
             names.push(Some(name));
         }
         entries.push(EqMenuEntry { kind: 2, text: SharedString::new(), checked: false });
@@ -535,7 +535,7 @@ impl EqualizerUi {
         entries.push(EqMenuEntry { kind: 0, text: mine.into(), checked: false });
         names.push(None);
         for name in users {
-            entries.push(EqMenuEntry { kind: 1, text: format!("    {name}").into(), checked: name == profile });
+            entries.push(EqMenuEntry { kind: 1, text: name.clone().into(), checked: name == profile });
             names.push(Some(name));
         }
         eq.set_menu(ModelRc::new(VecModel::from(entries)));
