@@ -27,6 +27,8 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 
 # The document portal's file dialogs, on D-Bus.
 [target.'cfg(target_os = "linux")'.dependencies]
+# mallopt: memory freed goes back to the system (main.rs, keep_freed_memory_out).
+libc = "0.2"
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 # Sound devices plugged in or out: a watch on /dev/snd (hotplug.rs).
 notify = { version = "8", default-features = false }

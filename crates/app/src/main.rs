@@ -86,7 +86,24 @@ fn attach_console() {
     let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
 }
 
+/// glibc serves blocks of 128 KB or more with their own mmap, given back
+/// when freed, but raises that threshold each time one is freed (up to
+/// 32 MB): from then on, the big pictures a cover is decoded and scaled
+/// through (36 MB for a 3000 x 3000 one) come from each decoding thread's
+/// arena, which keeps the memory after they are freed. Browsing the albums
+/// left 108 MB that never came back (141 MB of its own, 35 with the threshold
+/// fixed; escenarios/memoria-caratulas.txt). Setting it fixes it.
+fn keep_freed_memory_out() {
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    // SAFETY: mallopt only changes the allocator's settings; called first
+    // thing in main, before any thread is started.
+    unsafe {
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 128 * 1024);
+    }
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    keep_freed_memory_out();
     // A panic where a file is read (a damaged file) is caught there and is an
     // error; any other panic is a bug and ends the app, rather than leaving
     // it running with a dead thread (sonkore_core::panic_guard).

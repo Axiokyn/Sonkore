@@ -1,0 +1,14 @@
+# «Reproducir desde memoria» lee por adelantado una ventana (hasta 32 MB), no
+# el archivo entero: con dos FLAC 24/96 de 64 MB (la que suena y la siguiente,
+# abierta para el gapless) la memoria propia no pasa de 60 MB (~33 a los 6 s).
+# Los dos archivos enteros en RAM daban 134 MB (335 MB con la música del
+# usuario), y con la ventana entera desde el principio, 78: la siguiente espera
+# con 8 MB y la ventana crece con lo que se lee (2026-12-03). La forma de onda
+# lee del disco.
+preparar python3 {repo}/tools/pistas-grandes.py
+ajuste playback/playFromMemory=true
+argumentos {repo}/target/ui-live/pistas-grandes/1.flac {repo}/target/ui-live/pistas-grandes/2.flac
+estado playing=true 10
+estado position>4.0 15
+esperar 2
+sh python3 {repo}/tools/memoria.py {pid} sonando --max-propia 60

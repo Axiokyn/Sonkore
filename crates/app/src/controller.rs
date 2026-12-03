@@ -1120,6 +1120,11 @@ impl Controller {
     }
 
     fn library_changed(&self) {
+        {
+            let lib = self.library.borrow();
+            let playing = self.player.borrow().current_path().unwrap_or("").to_owned();
+            crate::covers::library_now(lib.tracks.len(), lib.tracks.iter().map(|t| t.path.as_str()), &playing);
+        }
         if let Some(art) = &self.ctx.online_art {
             art.borrow().reindex(self.library.borrow().inner());
         }

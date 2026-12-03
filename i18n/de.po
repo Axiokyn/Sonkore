@@ -3666,3 +3666,11 @@ msgctxt "DspController"
 msgid "Windows does not let apps take {0} exclusively: turn it on in the device's properties (Advanced) or choose WASAPI shared."
 msgstr "Windows erlaubt Anwendungen nicht, {0} exklusiv zu nutzen: in den Geräteeigenschaften (Erweitert) aktivieren oder WASAPI geteilt wählen."
 
+msgctxt "SettingsPage"
+msgid "Each file is read into RAM ahead of where it plays (up to 32 MB ahead), so playback never waits on the disk. Uses about 70 MB at most, whatever the file's size."
+msgstr "Jede Datei wird der Wiedergabe voraus in den RAM gelesen (bis 32 MB), sodass die Wiedergabe nie auf die Festplatte wartet. Belegt höchstens etwa 70 MB, egal wie groß die Datei ist."
+
+msgctxt "SettingsPage"
+msgid "Each file is read into RAM ahead of where it plays (up to 32 MB ahead), so playback never waits on the disk. Uses about 45 MB at most, whatever the file's size."
+msgstr "Jede Datei wird der Wiedergabe voraus in den RAM gelesen (bis 32 MB), sodass die Wiedergabe nie auf die Festplatte wartet. Belegt höchstens etwa 45 MB, egal wie groß die Datei ist."
+

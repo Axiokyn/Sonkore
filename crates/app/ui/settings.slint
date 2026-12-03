@@ -648,7 +648,7 @@ component AudioTab inherits VerticalLayout {
         }
         Row {
             title: @tr("SettingsPage" => "Play from memory");
-            details: @tr("SettingsPage" => "Each file is read into RAM before it plays (up to 2 GB), so playback never waits on the disk. Uses as much memory as the current and the next file.");
+            details: @tr("SettingsPage" => "Each file is read into RAM ahead of where it plays (up to 32 MB ahead), so playback never waits on the disk. Uses about 45 MB at most, whatever the file's size.");
             SetToggle { key: "playback/playFromMemory"; checked: SettingsData.play-from-memory; }
         }
         Row {

@@ -1,5 +1,8 @@
-# Ajustes › Audio › Reproducir desde memoria: la pista se lee entera a la RAM
-# y el archivo no queda abierto; apagado, se lee del disco mientras suena.
+# Ajustes › Audio › Reproducir desde memoria: un hilo lee la pista por
+# adelantado a la RAM (con pread: la posición del archivo queda en 0); apagado,
+# el decodificador la lee del disco de corrido (la posición avanza). Hasta el
+# 2026-12-03 se leía entera y el archivo se cerraba; ahora es una ventana de
+# 32 MB y queda abierto (escenarios/memoria-pistas.txt mide la memoria).
 pantalla 2546 4200
 ajuste widgets/windows/settings=@Size(920 2700)
 ajuste appearance/language=es
@@ -14,12 +17,12 @@ foco last
 esperar 0.8
 clic 578 67
 esperar 0.8
-sh ! ls -l /proc/{pid}/fd | grep -q 01-izquierda
+sh python3 {repo}/tools/archivo-abierto.py {pid} 01-izquierda --memoria
 clic 851 824
 guardado playback/playFromMemory=false
 sonido salidas=2 nivel-i=-12±0.2
-sh ls -l /proc/{pid}/fd | grep -q 01-izquierda
+sh python3 {repo}/tools/archivo-abierto.py {pid} 01-izquierda --disco
 clic 851 824
 guardado playback/playFromMemory=true
 sonido salidas=3 nivel-i=-12±0.2
-sh ! ls -l /proc/{pid}/fd | grep -q 01-izquierda
+sh python3 {repo}/tools/archivo-abierto.py {pid} 01-izquierda --memoria

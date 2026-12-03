@@ -128,6 +128,12 @@ impl Lru {
         }
         Some(hit)
     }
+    fn remove(&mut self, k: &str) -> Option<Arc<RgbaImage>> {
+        let v = self.map.remove(k)?;
+        self.bytes -= v.as_raw().len().max(1);
+        self.order.retain(|o| o != k);
+        Some(v)
+    }
     fn insert(&mut self, k: String, v: Arc<RgbaImage>) {
         let cost = (v.as_raw().len()).max(1);
         if cost > self.max {
@@ -236,15 +242,17 @@ impl CoverCache {
         *self.ready.lock().unwrap() = Some(Arc::new(f));
     }
 
-    /// The cover now if it is decoded; else None, and it is decoded (once)
-    /// unless known to be missing.
-    pub fn cover(&self, path: &str, side: u32, radius: u32) -> Option<Arc<RgbaImage>> {
+    /// The cover now if it is decoded, handed over: the cache lets it go
+    /// (the interface keeps its own copy, in its own format; kept here too,
+    /// every cover seen stayed in memory twice). Else None, and it is
+    /// decoded (once) unless known to be missing.
+    pub fn take(&self, path: &str, side: u32, radius: u32) -> Option<Arc<RgbaImage>> {
         if path.is_empty() || side == 0 {
             return None;
         }
         let k = key(path, side, radius);
         let mut st = self.state.lock().unwrap();
-        if let Some(hit) = st.lru.get(&k) {
+        if let Some(hit) = st.lru.remove(&k) {
             return Some(hit);
         }
         if st.none.contains(&k) || st.pending.contains(&k) {
@@ -284,6 +292,14 @@ impl CoverCache {
         let image = Arc::new(load_cover(&path, side, radius).unwrap_or_else(|| RgbaImage::new(1, 1)));
         self.state.lock().unwrap().lru.insert(k, image.clone());
         image
+    }
+
+    /// Lets go of what was kept for tracks `keep` refuses (no longer in the
+    /// library), without calling `ready`.
+    pub fn retain(&self, keep: impl Fn(&str) -> bool) {
+        let mut st = self.state.lock().unwrap();
+        st.lru.retain(|k| keep(key_path(k)));
+        st.none.retain(|k| keep(key_path(k)));
     }
 
     /// A cover arrived for these tracks: what was kept for them goes, and

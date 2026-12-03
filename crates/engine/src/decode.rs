@@ -90,16 +90,43 @@ pub trait Decoder: Send {
 
 static FROM_MEMORY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The largest file read whole into memory (playback/playFromMemory).
-const MEMORY_LIMIT: u64 = 2 << 30;
+/// Play from memory (playback/playFromMemory): how far ahead of the decoder
+/// the file is read into RAM. Read whole (up to 2 GB), the current and the
+/// next track sat in memory at once: 335 MB with the user's hi-res FLACs.
+const AHEAD: u64 = 32 << 20;
+/// Kept behind the decoder: demuxers seek back a little (a header, a frame).
+const BEHIND: u64 = 2 << 20;
+/// What is read ahead before the decoder reads on: the next track, opened
+/// early for gapless, waits with this much (seconds of music) instead of a
+/// whole window. The window grows twice as fast as the decoder reads, up to
+/// `AHEAD`.
+const FIRST_AHEAD: u64 = 8 << 20;
+/// What the loading thread reads at a time.
+const CHUNK: usize = 1 << 20;
 
 /// Settings › Audio › Play from memory: each file opened from now on is read
-/// whole into RAM first (up to 2 GB), so playback never waits on the disk.
+/// ahead into RAM by a thread of its own (32 MB), so playback never waits on
+/// the disk.
 pub fn set_from_memory(on: bool) {
     FROM_MEMORY.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// The file to decode: in memory when asked and it fits, else on disk.
+thread_local! {
+    /// Set by `open_from_disk`: this thread's opening ignores Play from memory.
+    static DISK_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Opens as `open` does, always reading from the disk: for a file read once
+/// from start to end in the background (the waveform), where reading ahead
+/// into RAM only adds a copy of it.
+pub fn open_from_disk(path: &Path) -> Result<Box<dyn Decoder>> {
+    DISK_ONLY.with(|d| d.set(true));
+    let opened = open(path);
+    DISK_ONLY.with(|d| d.set(false));
+    opened
+}
+
+/// The file to decode: read ahead into memory when asked, else on disk.
 enum FileSource {
     Disk(File),
     Memory(Prefetch),
@@ -107,36 +134,65 @@ enum FileSource {
 
 fn open_source(path: &Path) -> std::io::Result<FileSource> {
     let file = File::open(path)?;
-    if !FROM_MEMORY.load(std::sync::atomic::Ordering::Relaxed) {
+    if !FROM_MEMORY.load(std::sync::atomic::Ordering::Relaxed) || DISK_ONLY.with(|d| d.get()) {
         return Ok(FileSource::Disk(file));
     }
     let size = file.metadata()?.len();
-    if size > MEMORY_LIMIT {
-        return Ok(FileSource::Disk(file));
-    }
     Ok(FileSource::Memory(Prefetch::start(file, size)))
 }
 
-/// A file read whole into memory by a thread of its own, then closed: the
-/// decoder never waits for it. What is loaded is read from memory; anything
-/// past that (the headers at first, or a seek far into a big file on a slow
-/// disk) is read from the file where it is. The loading stops when the
-/// decoder is dropped (a track skipped before it was read whole).
+/// A file read ahead into memory by a thread of its own: up to `ahead`
+/// bytes past where the decoder reads, and `BEHIND` before it; what was
+/// played is let go. The decoder never waits for it: what is not loaded (the
+/// headers at first, or a seek out of the window) is read from the file where
+/// it is, and the window moves there. The loading stops when the decoder is
+/// dropped (a track skipped).
 struct Prefetch {
     shared: std::sync::Arc<PrefetchShared>,
+    file: std::sync::Arc<File>,
     pos: u64,
     len: u64,
 }
 
 struct PrefetchShared {
     loaded: std::sync::Mutex<Loaded>,
+    /// The loading thread waits on it for the decoder to move on.
+    wake: std::sync::Condvar,
+    ahead: u64,
 }
 
 struct Loaded {
-    /// What the thread has read so far, from the start of the file.
-    data: Vec<u8>,
-    /// None once all of it is in memory (the file is closed then).
-    file: Option<std::sync::Arc<File>>,
+    /// The file from `start` to `end`, in chunks of CHUNK bytes (the file's
+    /// last one may be shorter).
+    chunks: std::collections::VecDeque<Vec<u8>>,
+    start: u64,
+    end: u64,
+    /// Where the decoder reads.
+    reader: u64,
+    /// What the decoder has read so far.
+    consumed: u64,
+    /// Bumped when the window moves: a chunk read for the old one is dropped.
+    generation: u64,
+    /// The decoder is gone.
+    closed: bool,
+}
+
+impl Loaded {
+    /// The window follows the reader: it moves when the reader left it (a
+    /// seek; a small gap ahead is read from the file meanwhile), and lets go
+    /// of what is well behind it.
+    fn follow(&mut self) {
+        if self.reader < self.start || self.reader > self.end + CHUNK as u64 {
+            self.chunks.clear();
+            self.start = self.reader;
+            self.end = self.reader;
+            self.generation += 1;
+        }
+        while self.chunks.len() > 1 && self.start + CHUNK as u64 + BEHIND <= self.reader {
+            self.chunks.pop_front();
+            self.start += CHUNK as u64;
+        }
+    }
 }
 
 /// Reads at `offset` without moving a position the other side relies on:
@@ -154,7 +210,7 @@ fn read_at(file: &File, buf: &mut [u8], offset: u64) -> std::io::Result<usize> {
 
 impl Prefetch {
     fn start(file: File, len: u64) -> Prefetch {
-        Self::start_slow(file, len, std::time::Duration::ZERO)
+        Self::start_with(file, len, AHEAD, std::time::Duration::ZERO)
     }
 
     /// The loading thread's side, to see when it has ended (tests).
@@ -163,60 +219,113 @@ impl Prefetch {
         std::sync::Arc::downgrade(&self.shared)
     }
 
-    /// `delay` before each chunk: a slow disk, for the tests.
-    fn start_slow(file: File, len: u64, delay: std::time::Duration) -> Prefetch {
+    /// The bytes in memory now (tests).
+    #[cfg(test)]
+    fn in_memory(&self) -> (u64, u64) {
+        let l = self.shared.loaded.lock().unwrap();
+        (l.start, l.end)
+    }
+
+    /// `ahead`: how far to read ahead; `delay` before each chunk: a slow
+    /// disk, for the tests.
+    fn start_with(file: File, len: u64, ahead: u64, delay: std::time::Duration) -> Prefetch {
         let file = std::sync::Arc::new(file);
         let shared = std::sync::Arc::new(PrefetchShared {
-            loaded: std::sync::Mutex::new(Loaded { data: Vec::with_capacity(len as usize), file: Some(file.clone()) }),
+            loaded: std::sync::Mutex::new(Loaded {
+                chunks: std::collections::VecDeque::new(),
+                start: 0,
+                end: 0,
+                reader: 0,
+                consumed: 0,
+                generation: 0,
+                closed: false,
+            }),
+            wake: std::sync::Condvar::new(),
+            ahead,
         });
         let filling = shared.clone();
+        let reading = file.clone();
         std::thread::spawn(move || {
-            let mut chunk = vec![0u8; 1 << 20];
-            let mut at = 0u64;
-            // Only this thread holds it: the decoder is gone, stop.
-            while std::sync::Arc::strong_count(&filling) > 1 {
+            loop {
+                let (at, generation) = {
+                    let mut l = filling.loaded.lock().unwrap_or_else(|e| e.into_inner());
+                    loop {
+                        if l.closed {
+                            return;
+                        }
+                        l.follow();
+                        let ahead = filling.ahead.min(FIRST_AHEAD + 2 * l.consumed);
+                        if l.end < len && l.end - l.reader.min(l.end) < ahead {
+                            break;
+                        }
+                        l = filling.wake.wait(l).unwrap_or_else(|e| e.into_inner());
+                    }
+                    (l.end, l.generation)
+                };
                 if !delay.is_zero() {
                     std::thread::sleep(delay);
                 }
-                let n = match read_at(&file, &mut chunk, at) {
-                    Ok(n) => n,
-                    Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
-                    Err(_) => break, // the rest is read from the file as asked
-                };
-                let mut loaded = filling.loaded.lock().unwrap_or_else(|e| e.into_inner());
-                if n == 0 {
-                    // All of it in memory: the file closes (with this
-                    // thread's handle, or a read from it that is under way).
-                    loaded.file = None;
-                    break;
+                let mut chunk = vec![0u8; CHUNK.min((len - at) as usize)];
+                let mut got = 0;
+                while got < chunk.len() {
+                    match read_at(&reading, &mut chunk[got..], at + got as u64) {
+                        Ok(0) => break,
+                        Ok(n) => got += n,
+                        Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+                        Err(_) => return, // the rest is read from the file as asked
+                    }
                 }
-                loaded.data.extend_from_slice(&chunk[..n]);
-                at += n as u64;
+                if got == 0 {
+                    return; // shorter than it said: the rest from the file
+                }
+                chunk.truncate(got);
+                let mut l = filling.loaded.lock().unwrap_or_else(|e| e.into_inner());
+                if l.generation == generation && l.end == at {
+                    l.end += got as u64;
+                    l.chunks.push_back(chunk);
+                }
             }
         });
-        Prefetch { shared, pos: 0, len }
+        Prefetch { shared, file, pos: 0, len }
+    }
+
+    /// Tells the loading thread where the decoder is now.
+    fn moved(&self, loaded: &mut Loaded) {
+        loaded.reader = self.pos;
+        self.shared.wake.notify_one();
+    }
+}
+
+impl Drop for Prefetch {
+    fn drop(&mut self) {
+        self.shared.loaded.lock().unwrap_or_else(|e| e.into_inner()).closed = true;
+        self.shared.wake.notify_one();
     }
 }
 
 impl std::io::Read for Prefetch {
     fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-        let file = {
-            let loaded = self.shared.loaded.lock().unwrap_or_else(|e| e.into_inner());
-            if self.pos < loaded.data.len() as u64 {
-                let start = self.pos as usize;
-                let n = buf.len().min(loaded.data.len() - start);
-                buf[..n].copy_from_slice(&loaded.data[start..start + n]);
+        {
+            let mut loaded = self.shared.loaded.lock().unwrap_or_else(|e| e.into_inner());
+            if self.pos >= loaded.start && self.pos < loaded.end {
+                let off = (self.pos - loaded.start) as usize;
+                let chunk = &loaded.chunks[off / CHUNK];
+                let at = off % CHUNK;
+                let n = buf.len().min(chunk.len() - at);
+                buf[..n].copy_from_slice(&chunk[at..at + n]);
                 self.pos += n as u64;
+                loaded.consumed += n as u64;
+                self.moved(&mut loaded);
                 return Ok(n);
             }
-            match &loaded.file {
-                Some(file) => file.clone(),
-                None => return Ok(0), // all loaded: the end
-            }
-        };
-        // Not loaded yet: from the file, without waiting for the rest.
-        let n = read_at(&file, buf, self.pos)?;
+            self.moved(&mut loaded);
+        }
+        // Not loaded (yet): from the file, without waiting for it.
+        let n = read_at(&self.file, buf, self.pos)?;
         self.pos += n as u64;
+        let mut loaded = self.shared.loaded.lock().unwrap_or_else(|e| e.into_inner());
+        loaded.consumed += n as u64;
+        self.moved(&mut loaded);
         Ok(n)
     }
 }
@@ -1256,7 +1365,8 @@ mod tests {
         let path = std::env::temp_dir().join(format!("sonkore-{name}-{}", std::process::id()));
         let bytes: Vec<u8> = (0..len as u32).map(|i| (i * 7 % 251) as u8).collect();
         std::fs::write(&path, &bytes).unwrap();
-        let m = Prefetch::start_slow(File::open(&path).unwrap(), len as u64, std::time::Duration::from_millis(50));
+        let m =
+            Prefetch::start_with(File::open(&path).unwrap(), len as u64, AHEAD, std::time::Duration::from_millis(50));
         (path, bytes, m)
     }
 
@@ -1284,6 +1394,70 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert!(t.elapsed() < std::time::Duration::from_millis(300), "the loading went on: {:?}", t.elapsed());
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn only_a_window_of_the_file_stays_in_memory() {
+        // Read whole, the current and the next track sat in RAM at once
+        // (335 MB with the user's hi-res FLACs). 12 MB read with a 2 MB
+        // window: what is in memory stays within it, ahead of the reader.
+        let path = std::env::temp_dir().join(format!("sonkore-prefetch-window-{}", std::process::id()));
+        let bytes: Vec<u8> = (0..12_000_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        std::fs::write(&path, &bytes).unwrap();
+        let ahead = 2 << 20;
+        let mut m =
+            Prefetch::start_with(File::open(&path).unwrap(), bytes.len() as u64, ahead, std::time::Duration::ZERO);
+        let mut read = Vec::new();
+        let mut buf = vec![0u8; 64 << 10];
+        let mut most = 0;
+        loop {
+            let n = m.read(&mut buf).unwrap();
+            if n == 0 {
+                break;
+            }
+            read.extend_from_slice(&buf[..n]);
+            let (start, end) = m.in_memory();
+            most = most.max(end - start);
+            if read.len() == 6_000_000 {
+                // Given a moment, it reads ahead (up to the window).
+                std::thread::sleep(std::time::Duration::from_millis(100));
+                let (start, end) = m.in_memory();
+                assert!(start < 6_000_000 && end >= 6_000_000 + ahead - CHUNK as u64, "{start}..{end}");
+            }
+        }
+        assert!(read == bytes, "the bytes read differ from the file");
+        assert!(most <= ahead + BEHIND + 2 * CHUNK as u64, "{most} bytes in memory");
+        // Back to the start, far out of the window: from the file, right.
+        m.seek(SeekFrom::Start(100)).unwrap();
+        let mut head = [0u8; 16];
+        m.read_exact(&mut head).unwrap();
+        assert_eq!(head, bytes[100..116]);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_track_not_played_yet_reads_only_a_little_ahead() {
+        // The next track is opened early (gapless): with its whole window
+        // read, it took 32 MB while waiting its turn.
+        let path = std::env::temp_dir().join(format!("sonkore-prefetch-next-{}", std::process::id()));
+        let bytes = vec![7u8; 40 << 20];
+        std::fs::write(&path, &bytes).unwrap();
+        let mut m = Prefetch::start(File::open(&path).unwrap(), bytes.len() as u64);
+        let mut head = [0u8; 4096];
+        m.read_exact(&mut head).unwrap(); // its headers
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let (start, end) = m.in_memory();
+        assert!(end - start <= FIRST_AHEAD + CHUNK as u64, "{} MB read ahead", (end - start) >> 20);
+        // Once it plays, the window grows to its whole size.
+        let mut buf = vec![0u8; 1 << 20];
+        for _ in 0..12 {
+            m.read_exact(&mut buf).unwrap();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let (_, end) = m.in_memory();
+        let full = (m.pos + AHEAD - CHUNK as u64).min(bytes.len() as u64); // or the end of the file
+        assert!(end >= full, "{} MB ahead", (end - m.pos) >> 20);
         let _ = std::fs::remove_file(&path);
     }
 

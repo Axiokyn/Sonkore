@@ -230,11 +230,11 @@ What the engine (`crates/engine`, with `crates/dsp`, `crates/dsd`, `crates/eq`, 
 
 `decoded - stretchHeld - (ringQueued*rateRatio + linEqLatency + resamplerDelay*rateRatio) * speed`
 
-**Play from memory** (`playback/playFromMemory`, not done yet)
+**Play from memory** (`playback/playFromMemory`, on by default; `decode::Prefetch`)
 
-- mmap with POPULATE and WILLNEED, then mlock.
-- At most 2 GB. Files over 64 MB load asynchronously. A CUE image is loaded whole.
-- Memory state: 0 none, 1 cached, 2 locked.
+- A thread of its own reads the file in 1 MB chunks up to 32 MB ahead of the decoder and keeps 2 MB behind it (demuxers seek back a little); what was played is let go. The decoder never waits for it: what is not loaded yet (the headers, a seek out of the window) is read from the file, and the window moves there.
+- The window starts at 8 MB and grows twice as fast as the decoder reads: the next track (opened early for gapless) waits with 8 MB, not a whole window. ~45 MB at most for both, whatever the files' size (33 MB 6 s into a 24/96 FLAC; a whole window from the start took 78). Read whole (up to 2 GB), two 24/96 FLACs of 64 MB took 134 MB, and the user's hi-res music 335 MB (`escenarios/memoria-pistas.txt`).
+- The waveform reads from the disk (`decode::open_from_disk`).
 
 **HDCD:** 16-bit stereo only, when codes are found in the first 5 s. Reset per track and per seek.
 

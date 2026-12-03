@@ -35,7 +35,9 @@ fn measure(path: &str, cancel: &AtomicBool) -> Vec<f32> {
     if sonkore_dsd::is_dsd_extension(Path::new(path)) {
         return Vec::new(); // DSD is sent as it is: no waveform
     }
-    let Ok(mut decoder) = sonkore_engine::decode::open(Path::new(path)) else { return Vec::new() };
+    // From the disk: read ahead into RAM (Play from memory) it is one more copy
+    // of the file that is playing.
+    let Ok(mut decoder) = sonkore_engine::decode::open_from_disk(Path::new(path)) else { return Vec::new() };
     let channels = decoder.info().channels;
     if channels == 0 {
         return Vec::new();

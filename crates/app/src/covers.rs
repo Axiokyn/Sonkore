@@ -1,7 +1,8 @@
 //! Covers for the interface: decoded off the
 //! interface's thread at the size they are drawn (physical pixels, corners
-//! rounded), kept in sonkore-library's byte-bounded cache; the views ask
-//! again when one arrives.
+//! rounded) by sonkore-library's cache, which hands each one over once; kept
+//! here as Slint images, bounded in bytes; the views ask again when one
+//! arrives.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -14,29 +15,33 @@ use sonkore_library::covers::CoverCache;
 struct Covers {
     cache: CoverCache,
     /// The decoded pictures as Slint images (shared, not copied per row).
-    images: RefCell<HashMap<(String, u32, u32), Image>>,
+    images: RefCell<Images>,
     listeners: RefCell<Vec<Rc<dyn Fn()>>>,
     scale: Cell<f32>,
     timer: Timer,
     pending: Cell<bool>,
     scale_timer: Timer,
+    /// The library's tracks when last told (`library_now`).
+    tracks: Cell<usize>,
 }
 
 thread_local! {
     static COVERS: Rc<Covers> = {
-        // 24 MB of pictures, 2 decoders.
+        // Decoded pictures not yet taken (a screenful scrolled past before
+        // its covers arrived): 24 MB at most, 2 decoders.
         let cache = CoverCache::new(24 << 20, 2);
         cache.set_ready(|_path| {
             let _ = slint::invoke_from_event_loop(|| COVERS.with(|c| c.arrived()));
         });
         Rc::new(Covers {
             cache,
-            images: RefCell::new(HashMap::new()),
+            images: RefCell::new(Images::default()),
             listeners: RefCell::new(Vec::new()),
             scale: Cell::new(1.0),
             timer: Timer::default(),
             pending: Cell::new(false),
             scale_timer: Timer::default(),
+            tracks: Cell::new(0),
         })
     };
 }
@@ -92,20 +97,76 @@ pub fn get(path: &str, side: f32, radius: f32) -> Option<Image> {
         let s = c.scale.get();
         let (px, r) = ((side * s).round() as u32, (radius * s).round() as u32);
         let key = (path.to_owned(), px, r);
-        if let Some(img) = c.images.borrow().get(&key) {
-            return Some(img.clone());
+        if let Some(img) = c.images.borrow_mut().get(&key) {
+            return Some(img);
         }
-        let picture = c.cache.cover(path, px, r)?;
+        let picture = c.cache.take(path, px, r)?;
         let buffer =
             SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(picture.as_raw(), picture.width(), picture.height());
         let image = Image::from_rgba8_premultiplied(premultiply(buffer));
-        let mut images = c.images.borrow_mut();
-        if images.len() > 600 {
-            images.clear(); // the cache below keeps the decoded ones
-        }
-        images.insert(key, image.clone());
+        c.images.borrow_mut().insert(key, image.clone());
         Some(image)
     })
+}
+
+/// The covers' images, bounded in bytes: the ones used longest ago go
+/// first. Bounded by count (600), the album grid at 150 % kept ~75 MB of
+/// covers after one scroll through 400 albums, and never gave it back.
+struct Images {
+    map: HashMap<(String, u32, u32), (Image, usize, u64)>,
+    bytes: usize,
+    tick: u64,
+}
+
+/// What the covers' images may take: a few screenfuls of the album grid.
+const IMAGES_MAX_BYTES: usize = 24 << 20;
+
+impl Default for Images {
+    fn default() -> Self {
+        Images { map: HashMap::new(), bytes: 0, tick: 0 }
+    }
+}
+
+impl Images {
+    fn get(&mut self, key: &(String, u32, u32)) -> Option<Image> {
+        self.tick += 1;
+        let entry = self.map.get_mut(key)?;
+        entry.2 = self.tick;
+        Some(entry.0.clone())
+    }
+
+    fn insert(&mut self, key: (String, u32, u32), image: Image) {
+        self.tick += 1;
+        let size = image.size();
+        let cost = (size.width as usize * size.height as usize * 4).max(1);
+        if let Some((_, old, _)) = self.map.insert(key, (image, cost, self.tick)) {
+            self.bytes -= old;
+        }
+        self.bytes += cost;
+        while self.bytes > IMAGES_MAX_BYTES && self.map.len() > 1 {
+            let oldest = self.map.iter().min_by_key(|(_, (_, _, t))| *t).map(|(k, _)| k.clone());
+            let Some(k) = oldest else { break };
+            if let Some((_, b, _)) = self.map.remove(&k) {
+                self.bytes -= b;
+            }
+        }
+    }
+
+    fn retain(&mut self, keep: impl Fn(&(String, u32, u32)) -> bool) {
+        let bytes = &mut self.bytes;
+        self.map.retain(|k, (_, b, _)| {
+            let kept = keep(k);
+            if !kept {
+                *bytes -= *b;
+            }
+            kept
+        });
+    }
+
+    fn clear(&mut self) {
+        self.map.clear();
+        self.bytes = 0;
+    }
 }
 
 fn premultiply(mut buffer: SharedPixelBuffer<Rgba8Pixel>) -> SharedPixelBuffer<Rgba8Pixel> {
@@ -120,11 +181,28 @@ fn premultiply(mut buffer: SharedPixelBuffer<Rgba8Pixel>) -> SharedPixelBuffer<R
     buffer
 }
 
+/// The library has `count` tracks now, `paths`. When it has fewer than
+/// before (a folder removed or left out, files deleted), the covers of
+/// tracks no longer in it go; `keep` (the playing track, maybe a file from
+/// outside) stays. Removing the user's whole music folder left the covers of
+/// its albums in memory (27 MB; escenarios/memoria-caratulas.txt).
+pub fn library_now<'a>(count: usize, paths: impl Iterator<Item = &'a str>, keep: &'a str) {
+    COVERS.with(|c| {
+        let before = c.tracks.replace(count);
+        if count >= before {
+            return;
+        }
+        let set: std::collections::HashSet<&str> = paths.chain(std::iter::once(keep)).collect();
+        c.images.borrow_mut().retain(|(path, _, _)| set.contains(path.as_str()));
+        c.cache.retain(|path| set.contains(path));
+    });
+}
+
 /// These tracks' covers changed (one downloaded): decoded again when shown.
 pub fn forget(paths: &[String]) {
     COVERS.with(|c| {
         let set: std::collections::HashSet<&str> = paths.iter().map(String::as_str).collect();
-        c.images.borrow_mut().retain(|(path, _, _), _| !set.contains(path.as_str()));
+        c.images.borrow_mut().retain(|(path, _, _)| !set.contains(path.as_str()));
         c.cache.forget(paths);
         c.arrived();
     });
