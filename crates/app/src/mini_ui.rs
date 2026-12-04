@@ -454,7 +454,7 @@ impl MiniUi {
         self.source().is_empty()
     }
     fn list_shown(&self) -> bool {
-        self.flag("ui/compactPlaylist", false)
+        self.flag("ui/compactPlaylist", true)
     }
 
     fn after_changes(&self, changes: Changes) {
@@ -531,6 +531,7 @@ impl MiniUi {
         on!(on_list_resized, |m, w: f32, h: f32| {
             if (w, h) != m.viewport.get() {
                 m.viewport.set((w, h));
+                VIEWPORT.set((w, h));
                 m.layout_columns();
                 m.update_window();
             }
@@ -630,6 +631,8 @@ impl MiniUi {
         });
         on!(on_list_look_changed, |m| {
             m.layout_columns();
+            // Another row height: other rows in sight, and more or fewer.
+            m.update_window();
         });
         on!(on_set_folder_levels, |m, n: i32| {
             m.set_int("ui/compactFolderDepth", n.max(1) as i64);
@@ -800,12 +803,7 @@ impl MiniUi {
     }
 
     fn row_height(&self) -> f32 {
-        match self.window().global::<Theme>().get_list_density().as_str() {
-            "list" => 22.0,
-            "compact" => 26.0,
-            "spacious" => 44.0,
-            _ => 34.0,
-        }
+        row_height_of(&self.window().global::<Theme>().get_list_density())
     }
 
     /// Fits compact mode: its width as it is now (entering, the one it
@@ -1471,4 +1469,34 @@ impl MiniUi {
         }
         self.reveal(true);
     }
+}
+
+/// The mini list's row height for a list density (mini.slint, `rh`).
+fn row_height_of(density: &str) -> f32 {
+    match density {
+        "list" => 22.0,
+        "compact" => 26.0,
+        "spacious" => 44.0,
+        _ => 34.0,
+    }
+}
+
+thread_local! {
+    /// The rows' viewport, for `rows_gap`.
+    static VIEWPORT: Cell<(f32, f32)> = const { Cell::new((0.0, 0.0)) };
+}
+
+/// The pixels of the mini list in sight with no row made there (the probe's
+/// `mini-gap`): the rows Rust made for another row height ended out of
+/// sight and the list looked empty.
+pub fn rows_gap(w: &MainWindow) -> f32 {
+    let mini = w.global::<Mini>();
+    let rh = row_height_of(&w.global::<Theme>().get_list_density());
+    let (_, vh) = VIEWPORT.get();
+    let scroll = mini.get_scrolled_to();
+    let top = mini.get_first_row() as f32 * rh;
+    let bottom = top + mini.get_rows().row_count() as f32 * rh;
+    let seen_end = (scroll + vh).min(mini.get_rows_total() as f32 * rh);
+    let covered = (bottom.min(seen_end) - top.max(scroll)).max(0.0);
+    (seen_end - scroll - covered).max(0.0).round()
 }

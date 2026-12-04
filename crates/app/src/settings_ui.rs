@@ -1269,10 +1269,7 @@ fn volume_info(mode: i64, direct: bool, key: &str) -> String {
 // The appearance settings, read as the view being edited sees them.
 
 fn compact_values(s: &Settings) -> Map<String, Json> {
-    match serde_json::from_str::<Json>(&s.text("appearanceCompact/values", "")) {
-        Ok(Json::Object(m)) => m,
-        _ => Map::new(),
-    }
+    theme::compact_values(s)
 }
 
 fn default_of(key: &str) -> Json {

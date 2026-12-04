@@ -3,6 +3,8 @@
 # que se iba y el segundo Ctrl+M no hacía nada). Al entrar al mini, la lista
 # muestra la pista que suena.
 ajuste ui/compactPlaylist=true
+# Filas de 34 px en el mini: en «Lista», la suya por defecto, las 12 entran.
+ajuste appearanceCompact/values="{\"listDensity\":\"comfortable\"}"
 esperar 1
 dclic 900 626            # fila 10
 estado playing=true

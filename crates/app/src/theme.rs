@@ -32,6 +32,21 @@ pub struct Look {
     pub font: String,
 }
 
+/// The mini player's own appearance values (appearanceCompact/values, JSON).
+/// Until they are first written the list goes as "Lista" (the user's choice,
+/// 2026-12-04): its rows small, whatever the full view's are.
+pub fn compact_values(settings: &Settings) -> serde_json::Map<String, Json> {
+    if settings.value("appearanceCompact/values").is_none() {
+        let mut m = serde_json::Map::new();
+        m.insert("listDensity".into(), Json::String("list".into()));
+        return m;
+    }
+    match serde_json::from_str::<Json>(&settings.text("appearanceCompact/values", "")) {
+        Ok(Json::Object(m)) => m,
+        _ => serde_json::Map::new(),
+    }
+}
+
 /// A setting: the mini player's own value while
 /// compact, else appearance/<key> (ui/visualizer for the visualizer).
 fn setting(settings: &Settings, compact_values: &Option<serde_json::Map<String, Json>>, key: &str) -> Option<Json> {
@@ -75,14 +90,7 @@ impl Look {
     /// The look from the settings.
     pub fn load(settings: &Settings, skins: usize) -> Look {
         let compact = settings.flag("ui/compactMode", false);
-        let compact_values = if compact {
-            serde_json::from_str::<Json>(&settings.text("appearanceCompact/values", "")).ok().and_then(|j| match j {
-                Json::Object(m) => Some(m),
-                _ => None,
-            })
-        } else {
-            None
-        };
+        let compact_values = if compact { Some(compact_values(settings)) } else { None };
         let get = |k: &str| setting(settings, &compact_values, k);
         let mut backdrop = text_of(get("backdrop"), "plain");
         if backdrop == "aurora-live" {

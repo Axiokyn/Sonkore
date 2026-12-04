@@ -1406,7 +1406,9 @@ impl Controller {
             }),
             ("mini-first", w.global::<crate::Mini>().get_first_row().to_string()),
             ("mini-scroll", w.global::<crate::Mini>().get_scrolled_to().round().to_string()),
+            ("mini-gap", crate::mini_ui::rows_gap(&w).to_string()),
             ("mini-on", w.global::<crate::Mini>().get_on().to_string()),
+            ("mini-list", w.global::<crate::Mini>().get_list_shown().to_string()),
             ("mini-search", w.global::<crate::Mini>().get_search_text().to_string()),
             ("mini-x", w.global::<crate::Mini>().get_columns().row_data(0).map_or(String::new(), |c| c.x.to_string())),
         ]);

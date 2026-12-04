@@ -85,8 +85,6 @@ trayIcon=false
 EOF
     XDG_CONFIG_HOME="$perfil/config" XDG_DATA_HOME="$perfil/data" XDG_CACHE_HOME="$perfil/cache" \
         "$root/target/debug/examples/scan" "$perfil/data/sonkore" "$perfil/config/sonkore/sonkore.conf" "$music" >/dev/null
-    mkdir -p "$perfil/config-mini/sonkore"
-    sed 's/^\[ui\]$/[ui]\ncompactMode=true/' "$perfil/config/sonkore/sonkore.conf" > "$perfil/config-mini/sonkore/sonkore.conf"
 }
 
 start=$SECONDS
@@ -95,6 +93,10 @@ cargo build --quiet --manifest-path "$root/Cargo.toml" -p sonkore
     cargo build --quiet --manifest-path "$root/Cargo.toml" -p sonkore-library --example scan
     make_profile
 }
+# The mini player's profile, made again every time (a profile made before
+# keeps working): the mini player without its list, 480x160.
+mkdir -p "$perfil/config-mini/sonkore"
+sed 's/^\[ui\]$/[ui]\ncompactMode=true\ncompactPlaylist=false/' "$perfil/config/sonkore/sonkore.conf" > "$perfil/config-mini/sonkore/sonkore.conf"
 built=$SECONDS
 
 mkdir -p "$out/capturas" "$perfil/cache/fontconfig"

@@ -1,0 +1,18 @@
+# El mini, la primera vez, muestra la lista y la muestra en densidad «Lista»
+# (pedido del usuario, 2026-12-04); la vista completa sigue en «Cómoda». La
+# densidad del mini es la suya (Ajustes › Apariencia › Mini reproductor), hasta
+# que se la cambie o se elija «Usar el de la vista completa».
+esperar 1
+estado density=comfortable
+dclic 900 113
+estado playing=true
+tecla ctrl+m
+estado mini-on=true
+estado mini-list=true
+estado density=list
+estado mini-gap=0
+esperar 0.5
+captura mini
+tecla ctrl+m
+estado mini-on=false
+estado density=comfortable

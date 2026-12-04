@@ -1279,16 +1279,26 @@ component MiniList inherits Rectangle {
         // Made again (back from the full view): where it was, as a list
         // that stays would be; Rust told, so the rows in sight are there.
         init => {
+            self.was-rh = root.rh;
             Mini.list-resized(self.width, self.height);
             self.content-y = -min(Mini.scrolled-to, max(0px, self.content-height - self.height));
             Mini.list-scrolled(-self.content-y);
         }
         // A new density or the covers switched (Settings, with the mini player
-        // open): the columns laid out again, the cover column with them.
+        // open): the columns laid out again, the cover column with them. With
+        // another row height the same row stays on top: the position kept in
+        // pixels left the rows Rust had made for the old height out of sight,
+        // and the list looked empty.
         property <bool> look-covers: Theme.list-covers;
         property <string> look-density: Theme.list-density;
+        property <length> was-rh;
         changed look-covers => { Mini.list-look-changed(); }
-        changed look-density => { Mini.list-look-changed(); }
+        changed look-density => {
+            let top = -self.content-y / self.was-rh;
+            self.was-rh = root.rh;
+            Mini.list-look-changed();
+            self.content-y = -clamp(top * root.rh, 0, max(0, root.content-h - self.height));
+        }
         changed content-y => {
             Mini.scrolled-to = -self.content-y;
             Mini.list-scrolled(-self.content-y);

@@ -61,6 +61,16 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="2.0.6" date="2026-12-04">
+      <description>
+        <ul>
+          <li>The mini player's list no longer goes blank when the list density changes while it is scrolled down:
+          the same row stays on top.</li>
+          <li>The mini player shows its list the first time, in the List density (its own; the full view keeps
+          Comfortable).</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.0.5" date="2026-12-03">
       <description>
         <ul>

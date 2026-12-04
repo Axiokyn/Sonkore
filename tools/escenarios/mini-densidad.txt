@@ -2,8 +2,9 @@
 # con el mini abierto (error del 2026-11-22: la columna de carátulas quedaba
 # y las carátulas tapaban los títulos). Cómoda: carátulas, la primera columna
 # en x=70; Compacta: sin carátulas, x=36. De Compacta a Cómoda, como pasó.
+# Es la densidad propia del mini (Ajustes › Apariencia › Mini reproductor).
 ajuste ui/compactPlaylist=true
-ajuste appearance/listDensity=compact
+ajuste appearanceCompact/values="{\"listDensity\":\"compact\"}"
 esperar 1
 dclic 900 113
 estado playing=true
@@ -16,6 +17,8 @@ esperar 1
 foco last
 clic 363 67              # Apariencia
 esperar 0.6
+clic 260 176             # Mini reproductor
+esperar 0.5
 rueda 460 500 60
 rueda 460 500 60
 rueda 460 500 60
@@ -66,7 +69,7 @@ rueda 460 500 60
 rueda 460 500 60
 esperar 0.6
 captura ajustes
-clic 219 433             # Densidad de las listas: Cómoda
+clic 219 560             # Densidad de las listas: Cómoda
 estado density=comfortable
 estado mini-x=70
 foco main
