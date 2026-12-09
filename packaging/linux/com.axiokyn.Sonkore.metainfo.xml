@@ -61,6 +61,14 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="2.0.7" date="2026-12-09">
+      <description>
+        <ul>
+          <li>The equalizer's fill under the curve no longer shows rectangles of a different shade after moving or
+          hovering a point.</li>
+        </ul>
+      </description>
+    </release>
     <release version="2.0.6" date="2026-12-04">
       <description>
         <ul>

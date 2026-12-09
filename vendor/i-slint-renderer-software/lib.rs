@@ -4047,6 +4047,55 @@ fn path_partial_render_stays_in_dirty_region() {
     }
 }
 
+// Sonkore: the dirty rectangles can overlap (DirtyRegion keeps them as they
+// come). A translucent path drawn once per rectangle was blended two or three
+// times where they overlapped: the equalizer's fill came out darker in some
+// places and lighter in others, as rectangles (2026-12-09).
+#[cfg(feature = "path")]
+#[test]
+fn path_partial_render_with_overlapping_regions_is_identical() {
+    let screen_size = PhysicalSize::new(100, 80);
+    let screen = PhysicalRect::from_size(screen_size);
+    let commands = alloc::vec![
+        path::Command::MoveTo(zeno::Point::new(5., 5.)),
+        path::Command::LineTo(zeno::Point::new(95., 5.)),
+        path::Command::LineTo(zeno::Point::new(60., 75.)),
+        path::Command::LineTo(zeno::Point::new(5., 60.)),
+        path::Command::Close,
+    ];
+    // The second rectangle overlaps the first, the third lies inside both.
+    let region =
+        [euclid::rect(10, 10, 60, 40), euclid::rect(40, 25, 50, 45), euclid::rect(45, 30, 10, 10)];
+    let paint =
+        || path::Paint::Solid(PremultipliedRgbaColor::from(Color::from_argb_u8(90, 30, 200, 90)));
+    let stroke = path::StrokeStyle {
+        width: 2.2,
+        line_cap: i_slint_core::items::LineCap::Butt,
+        line_join: i_slint_core::items::LineJoin::Round,
+        miter_limit: 4.,
+        dash_array: &[],
+        dash_offset: 0.,
+    };
+    let draws: [&dyn Fn(&mut dyn ProcessScene, &PhysicalRect); 2] = [
+        &|processor, clip| {
+            processor.process_filled_path(
+                screen,
+                *clip,
+                commands.clone(),
+                paint(),
+                FillRule::default(),
+                &[],
+            )
+        },
+        &|processor, clip| {
+            processor.process_stroked_path(screen, *clip, commands.clone(), paint(), stroke, &[])
+        },
+    ];
+    for draw in draws {
+        assert_partial_render_is_identical(screen_size, screen, &region, draw);
+    }
+}
+
 /// Sonkore: a border's width in whole device pixels, never less than one
 /// (max(1, round(width × scale))). Stock Slint truncates, so a 1 px border
 /// at 150 % drew 1 device pixel instead of 2, and a 0.5 px border (the

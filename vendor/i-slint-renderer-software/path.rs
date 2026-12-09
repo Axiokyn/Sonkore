@@ -96,7 +96,15 @@ fn render_path_with_style<T: TargetPixel>(
         .style(style)
         .render_into(&mut mask_buffer, None);
 
-    for clip_geometry in region.iter_box().map(|r| r.to_rect()) {
+    // Sonkore: `iter`, not `iter_box`: the dirty rectangles can overlap, and a
+    // translucent path drawn once per rectangle was blended twice or more where
+    // they did (the equalizer's fill, test
+    // path_partial_render_with_overlapping_regions_is_identical).
+    for (origin, size) in region.iter() {
+        let clip_geometry = PhysicalRect::new(
+            euclid::point2(origin.x as i16, origin.y as i16),
+            euclid::size2(size.width as i16, size.height as i16),
+        );
         clips.clear();
         clips.extend(shape_clips(rounded_clips, &clip_geometry));
         draw_mask(
