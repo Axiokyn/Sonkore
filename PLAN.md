@@ -79,9 +79,6 @@ configuración) está en `docs/engine.md`; las funciones, en
     de `--share=network`;
   - antes de publicar: subir la versión en `Cargo.toml` y
     agregar la entrada en `<releases>` del metainfo;
-  - `THIRD-PARTY.md` resume las licencias de los crates
-    (`tools/licencias.py`), pero los paquetes todavía no llevan el texto de
-    cada una (por ejemplo con cargo-about);
   - la AppImage local usa la glibc del sistema (2.44): para repartirla, la de
     la CI.
 

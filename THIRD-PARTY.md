@@ -16,11 +16,14 @@ the parts below come from other projects and keep their own licenses.
 
 ## Rust crates built into the app
 
-The app is built from 475 crates (Linux and Windows together; the list,
-grouped by license, comes from `tools/licencias.py`). Their licenses are all
-compatible with the GPL-3.0: MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0,
-BSL-1.0, CC0, CDLA-Permissive-2.0 (the root certificates of `webpki-roots`),
-and these:
+The app is built from 400 crates (Linux and Windows together; the list,
+grouped by license, comes from `tools/licencias.py`). Each crate's copyright
+notices and license text are in [licenses/crates.txt](licenses/crates.txt),
+which the packages carry; the MPL-2.0 is in
+[licenses/MPL-2.0.txt](licenses/MPL-2.0.txt). Their licenses are all
+compatible with the GPL-3.0: MIT, Apache-2.0, BSD, ISC, 0BSD, Zlib,
+Unicode-3.0, BSL-1.0, CC0, the Unlicense, CDLA-Permissive-2.0 (the root
+certificates of `webpki-roots`), and these:
 
 | Crates | License | Notes |
 |---|---|---|

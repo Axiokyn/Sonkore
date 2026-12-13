@@ -71,6 +71,7 @@ deny="$(command -v cargo-deny || echo "$HOME/.cargo/bin/cargo-deny")"
 step "tests" env SONKORE_TEST_CORPUS="$corpus" SONKORE_LIBRARY_CORPUS="$library_corpus" \
     ${dsd_corpus:+SONKORE_DSD_CORPUS="$dsd_corpus"} cargo test --quiet --workspace
 step "Windows (cargo check)" "$here/check-windows.sh" --quiet
+step "licencias de las crates" python3 -I "$here/licencias.py" --revisar
 step "textos sin traducción" bash -c 'for l in es de fr it pt_BR; do "'"$here"'/textos-sin-traducir.py" $l || exit 1; done'
 step "vistas sin pantalla (ui-tour)" bash -c '
     out=$("'"$here"'/ui-tour.sh" 2>&1); echo "$out" | tail -n +1 | grep -v "^build"
