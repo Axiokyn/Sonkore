@@ -411,15 +411,75 @@ impl Player {
     }
 }
 
-/// Why a track did not open, in words that say what to do.
+// Why a track did not open, in words that say what to do. In English, as
+// the app's catalogue has them ("DspController"): the app translates them
+// through `LoadProblem::of`.
+const NO_PERMISSION: &str = "No permission to read {0}";
+const NOT_FOUND: &str = "File not found: {0}";
+const FOLDER_GONE: &str = "The folder “{0}” is not available: connect its drive, or add it again if it moved.";
+
+/// A track that did not open because of its file, from `last_error`.
+#[derive(Debug, PartialEq, Eq)]
+pub enum LoadProblem<'a> {
+    /// The file's name.
+    NoPermission(&'a str),
+    /// The file's name: its folder is there, the file is not.
+    NotFound(&'a str),
+    /// The folder's path: not there at all (a drive not mounted, a folder
+    /// renamed or moved).
+    FolderGone(&'a str),
+}
+
+impl<'a> LoadProblem<'a> {
+    pub fn of(message: &'a str) -> Option<LoadProblem<'a>> {
+        let filled = |template: &str| {
+            let (before, after) = template.split_once("{0}")?;
+            message.strip_prefix(before)?.strip_suffix(after)
+        };
+        filled(NO_PERMISSION)
+            .map(LoadProblem::NoPermission)
+            .or_else(|| filled(NOT_FOUND).map(LoadProblem::NotFound))
+            .or_else(|| filled(FOLDER_GONE).map(LoadProblem::FolderGone))
+    }
+}
+
 fn load_error(path: &str, error: &str) -> String {
     let file = Path::new(path);
     let name = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     if file.exists() {
         if std::fs::File::open(file).is_err() {
-            return format!("No permission to read {name}");
+            return NO_PERMISSION.replace("{0}", &name);
         }
         return error.to_owned();
     }
-    format!("File not found: {name}")
+    match file.parent() {
+        Some(folder) if !folder.as_os_str().is_empty() && !folder.is_dir() => {
+            FOLDER_GONE.replace("{0}", &folder.to_string_lossy())
+        }
+        _ => NOT_FOUND.replace("{0}", &name),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{LoadProblem, load_error};
+
+    #[test]
+    fn a_missing_file_and_a_missing_folder_are_told_apart() {
+        let dir = std::env::temp_dir().join(format!("sonkore-load-error-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("Apex Legends Main Theme.flac");
+        let message = load_error(file.to_str().unwrap(), "decoder");
+        assert_eq!(LoadProblem::of(&message), Some(LoadProblem::NotFound("Apex Legends Main Theme.flac")));
+
+        let gone = dir.join("Disco sin montar/OST");
+        let message = load_error(gone.join("a.flac").to_str().unwrap(), "decoder");
+        assert_eq!(LoadProblem::of(&message), Some(LoadProblem::FolderGone(gone.to_str().unwrap())));
+
+        // A file that is there: the decoder's own words.
+        std::fs::write(&file, b"").unwrap();
+        assert_eq!(load_error(file.to_str().unwrap(), "decoder"), "decoder");
+        assert_eq!(LoadProblem::of("decoder"), None);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

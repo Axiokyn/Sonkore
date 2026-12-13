@@ -21,6 +21,8 @@ Scenario lines (coordinates in the app's logical pixels at Interface scale
                                 a path with spaces between quotes)
     requiere ARCHIVO            without it ({repo}…) the scenario is skipped
                                 (an optional test corpus)
+    interfaz X                  this scenario at Interface scale X, whatever
+                                --interfaz says (its coordinates times X)
     pantalla W H                the screen's size in pixels (default 2546 1420):
                                 with widgets/windows/settings=@Size(920 2700),
                                 a whole Settings tab without scrolling
@@ -77,6 +79,11 @@ Scenario lines (coordinates in the app's logical pixels at Interface scale
                                 inside the menu's border. With "bordes" after
                                 X1, X0 and X1 are the ground's edges (a panel
                                 on a ground of about its colour).
+    liso NOMBRE Y X0 X1 [no]    in capture NOMBRE (NOMBRE-2 for the second
+                                window), row Y from X0 to X1 is one colour
+                                (±3 a channel); with "no", it is not. E.g.
+                                nothing but the ground where a line or a cut
+                                must not show.
     carril NOMBRE Y X0 X1       in capture NOMBRE, along row Y from X0 to X1:
                                 the scroll bar's thumb (the brightest run)
                                 leaves as much of its track (the colour next
@@ -637,6 +644,10 @@ def run_scenario(path, app, scale, ui_scale, audio, tag):
                 need = Path(l.split(None, 1)[1].strip().replace("{repo}", str(REPO)))
                 if not need.exists():
                     return True, f"  OMITIDO {tag}: falta {need}"
+        # Its own interface scale (one that a restart changes, for instance).
+        own_ui = [l.split()[1] for l in text if l.startswith("interfaz ")]
+        if own_ui:
+            ui_scale = float(own_ui[-1])
         settings = [l.split(None, 1)[1].strip() for l in text if l.startswith("ajuste ")]
         env = [l.split(None, 1)[1].strip() for l in text if l.startswith("entorno ")]
         prepare = [l.split(None, 1)[1].strip() for l in text if l.startswith("preparar ")]
@@ -652,7 +663,7 @@ def run_scenario(path, app, scale, ui_scale, audio, tag):
             if not line:
                 continue
             cmd, *a = line.split()
-            if cmd in ("ajuste", "entorno", "preparar", "pantalla", "argumentos", "requiere"):
+            if cmd in ("ajuste", "entorno", "preparar", "pantalla", "argumentos", "requiere", "interfaz"):
                 continue
             try:
                 if cmd == "esperar":
@@ -793,6 +804,22 @@ def run_scenario(path, app, scale, ui_scale, audio, tag):
                         raise Fail(f"carril: {left} px a la izquierda y {right} a la derecha (en {run_dir / (a[0] + '-1.png')})")
                 elif cmd == "reiniciar":
                     sess.restart()
+                elif cmd == "liso":
+                    from PIL import Image
+                    k = scale / 100 * ui_scale
+                    path = run_dir / f"{a[0]}.png"
+                    if not path.exists():
+                        path = run_dir / f"{a[0]}-1.png"
+                    img = Image.open(path).convert("RGB")
+                    y, x0, x1 = int(float(a[1]) * k), round(float(a[2]) * k), round(float(a[3]) * k)
+                    first = img.getpixel((x0, y))
+                    odd = next((x for x in range(x0, x1) if max(abs(u - v) for u, v in zip(img.getpixel((x, y)), first)) > 3), None)
+                    want_plain = not (len(a) > 4 and a[4] == "no")
+                    if want_plain and odd is not None:
+                        c = img.getpixel((odd, y))
+                        raise Fail(f"liso: en y={a[1]}, #{c[0]:02x}{c[1]:02x}{c[2]:02x} en x={odd / k:.1f} sobre #{first[0]:02x}{first[1]:02x}{first[2]:02x} (en {path})")
+                    if not want_plain and odd is None:
+                        raise Fail(f"liso: en y={a[1]} todo es #{first[0]:02x}{first[1]:02x}{first[2]:02x}, de {a[2]} a {a[3]} (en {path})")
                 elif cmd == "centrado":
                     # X0 and X1 only need to be near the menu's inner edges: from
                     # the row's middle (inside the highlight) the highlight runs

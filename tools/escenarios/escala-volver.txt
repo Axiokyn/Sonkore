@@ -1,0 +1,22 @@
+# Ajustes › Escala de la interfaz de vuelta a 100 % y «Reiniciar ahora»: la
+# app nueva tiene que salir a 100 %. Heredaba SLINT_SCALE_FACTOR_MULTIPLIER
+# de la que se reiniciaba, y main.rs solo la ponía con una escala distinta de
+# 100 %: seguía a 125 % y volvía a pedir reiniciar (2026-12-13).
+interfaz 1.25
+ajuste appearance/language=es
+ventanas 1
+estado ui-scale=1.250
+tecla ctrl+comma
+ventanas 2
+foco last
+esperar 0.8
+# Escala: 100 % es la opción 3 (256 + 43 + 3·32).
+clic 807 256
+esperar 0.4
+clic 807 395
+guardado appearance/uiScale=1
+esperar 0.4
+# «Reiniciar ahora», en el aviso de arriba.
+clic 807 137
+se-reinicia
+estado ui-scale=1.000

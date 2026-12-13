@@ -81,6 +81,10 @@ export component MainWindow inherits Window {
     preferred-width: 1320px;
     preferred-height: 840px;
     property <length> corner: WindowActions.maximized ? 0 : Theme.window-radius;
+    // The close button under the pointer goes with its view (Ctrl+M) without
+    // ever leaving it: its corner would stay cleared in the other one.
+    property <bool> mini-on: Mini.on;
+    changed mini-on => { WindowActions.close-lit = false; }
     // The sidebar gives way to a page that needs the width (the window's
     // splitter: the sidebar down to 200 px, the pages at least as wide as
     // their own minimum). The minimums are measured ones (they come from
@@ -115,15 +119,22 @@ export component MainWindow inherits Window {
     changed focus-req => { keys.focus(); }
 
     ground := Rectangle {
-        background: Theme.decorated ? transparent : Theme.frame;
         border-radius: root.corner;
         clip: true;
-      // The decorated ground under everything.
-      if Theme.decorated: Image {
-        width: parent.width;
-        height: parent.height;
-        source: Theme.backdrop-image;
-        image-fit: ImageFit.fill;
+      // The window's colour, or the decorated ground, under everything; the
+      // ground's clip gives it the window's corners (a curve of its own too
+      // would smooth the edge twice), but it clears the lit close button's
+      // corner (WindowActions.under-close).
+      Rectangle {
+        background: Theme.decorated ? transparent : Theme.frame;
+        border-top-right-radius: WindowActions.close-lit ? WindowActions.under-close(root.corner) : 0;
+        clip: Theme.decorated;
+        if Theme.decorated: Image {
+          width: parent.width;
+          height: parent.height;
+          source: Theme.backdrop-image;
+          image-fit: ImageFit.fill;
+        }
       }
       // The window's shortcuts: the keys no field took.
       keys := FocusScope {
@@ -232,18 +243,31 @@ export component MainWindow inherits Window {
             corner: root.corner;
         }
       }
+        // A message: one line as wide as it needs, never wider than the
+        // window less 12 px each side (a long one went past both edges of
+        // the mini, cut off); past that it wraps. Over the player bar, or
+        // 14 px over the mini's bottom.
         if App.message != "": Rectangle {
-            x: (parent.width - self.width) / 2;
-            y: parent.height - Theme.player-height - 14px - self.height;
-            width: toast.preferred-width + 28px;
+            property <length> most: max(0px, parent.width - 24px);
+            x: round((parent.width - self.width) / 2 / 1px) * 1px;
+            y: parent.height - (Mini.on ? 0px : Theme.player-height) - 14px - self.height;
+            width: min(line.preferred-width + 28px, self.most);
             height: toast.preferred-height + 16px;
             border-radius: 8px;
             background: Theme.surface-hi;
             border-width: 1px;
             border-color: Theme.border;
+            // The width on one line (never shown).
+            line := Text {
+                visible: false;
+                text: App.message;
+            }
             toast := Text {
+                x: 14px;
+                width: parent.width - 28px;
                 text: App.message;
                 color: Theme.text;
+                wrap: word-wrap;
                 horizontal-alignment: center;
                 vertical-alignment: center;
             }

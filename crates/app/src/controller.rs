@@ -1161,10 +1161,23 @@ impl Controller {
         } else if changes.error {
             let e = self.player.borrow().last_error().to_owned();
             if !e.is_empty() {
-                // A file only FFmpeg decodes, and it is not installed.
-                let e = match sonkore_engine::decode::ffmpeg_missing_file(&e) {
-                    Some(name) => trf("DspController", "Playing {0} needs FFmpeg, which is not installed", &[name]),
-                    None => self.output_error(e),
+                use sonkore_engine::LoadProblem;
+                let e = match (sonkore_engine::decode::ffmpeg_missing_file(&e), LoadProblem::of(&e)) {
+                    // A file only FFmpeg decodes, and it is not installed.
+                    (Some(name), _) => {
+                        trf("DspController", "Playing {0} needs FFmpeg, which is not installed", &[name])
+                    }
+                    // Said in the interface's language (the engine's words are English).
+                    (_, Some(LoadProblem::NotFound(name))) => trf("DspController", "File not found: {0}", &[name]),
+                    (_, Some(LoadProblem::NoPermission(name))) => {
+                        trf("DspController", "No permission to read {0}", &[name])
+                    }
+                    (_, Some(LoadProblem::FolderGone(folder))) => trf(
+                        "DspController",
+                        "The folder “{0}” is not available: connect its drive, or add it again if it moved.",
+                        &[folder],
+                    ),
+                    _ => self.output_error(e),
                 };
                 self.show_message(&e);
             }
@@ -1377,6 +1390,14 @@ impl Controller {
             ("density", w.global::<crate::Theme>().get_list_density().to_string()),
             ("font", w.global::<crate::Theme>().get_font_family().to_string()),
             ("lang", crate::i18n::loaded().to_string()),
+            // Settings › Interface scale as the window has it: its scale over
+            // the screen's.
+            ("ui-scale", {
+                let screen =
+                    slint::winit_030::WinitWindowAccessor::with_winit_window(w.window(), |ww| ww.scale_factor())
+                        .unwrap_or(1.0);
+                format!("{:.3}", w.window().scale_factor() as f64 / screen)
+            }),
             ("stop-button", w.global::<App>().get_stop_button().to_string()),
             ("search-bar", w.global::<App>().get_show_search().to_string()),
             ("wheel-step", w.global::<App>().get_wheel_step().to_string()),

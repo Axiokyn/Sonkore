@@ -1272,9 +1272,14 @@ export component SettingsWindow inherits Window {
     init => { SettingsOverlay.window-height = self.height; }
 
     ground := Rectangle {
-        background: Theme.bg;
         border-radius: root.corner;
         clip: true;
+        // The colour, in the ground's clip, clear of the lit close button's
+        // corner (WindowActions.under-close).
+        Rectangle {
+            background: Theme.bg;
+            border-top-right-radius: WindowActions.close-lit ? WindowActions.under-close(root.corner) : 0;
+        }
         // Esc and Ctrl+, close the window, Ctrl+Q quits (the main window's
         // shortcuts on the settings window).
         keys := FocusScope {
@@ -1334,18 +1339,15 @@ export component SettingsWindow inherits Window {
             height: parent.height - 38px;
             property <length> column-w: min(self.width - 56px, 900px);
             property <length> column-x: floor((self.width - self.column-w) / 2px) * 1px;
+            // How far the page is scrolled, over its first 24 px (0 at the
+            // top, 1 from there on): the line under the tabs and the fade
+            // come in with it.
+            property <float> scrolled: min(1, max(0, -flick.content-y / 24px));
             TabStrip {
                 x: page.column-x;
                 y: 8px;
                 width: page.column-w;
                 height: 42px;
-            }
-            Rectangle {
-                x: page.column-x;
-                y: 58px;
-                width: page.column-w;
-                height: 1px;
-                background: Theme.border;
             }
             flick := Flickable {
                 // Wheel and touch only: a mouse drag is for the sliders and
@@ -1369,6 +1371,24 @@ export component SettingsWindow inherits Window {
                     if SettingsData.tab == "audio": AudioTab { }
                     if SettingsData.tab == "library": LibraryTab { }
                 }
+            }
+            // Scrolled, the options fade out under the tabs instead of being
+            // cut off in a straight line (a card's row was cut in half right
+            // under them), and a line sets the tabs apart; at the top, neither.
+            // Solid for its first 6 px: nothing peeks out right under the line.
+            Rectangle {
+                y: 59px;
+                height: 24px;
+                opacity: page.scrolled;
+                background: @linear-gradient(180deg, Theme.bg 0%, Theme.bg 25%, Theme.bg.transparentize(100%) 100%);
+            }
+            Rectangle {
+                x: page.column-x;
+                y: 58px;
+                width: page.column-w;
+                height: 1px;
+                opacity: page.scrolled;
+                background: Theme.border;
             }
             OverlayBar {
                 x: page.width - 10px;

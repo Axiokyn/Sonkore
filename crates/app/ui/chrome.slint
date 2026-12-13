@@ -14,12 +14,25 @@ export global WindowActions {
     in property <bool> show-minimize: true;
     in property <bool> show-maximize: true;
     in property <bool> show-close: true;
+    // The close button lit in Windows' style (hovered or pressed): its red
+    // fills the window's corner.
+    in-out property <bool> close-lit: false;
     callback minimize();
     callback toggle-maximize();
     callback close();
     callback start-move();
     // "n", "s", "e", "w", "ne", "nw", "se", "sw".
     callback start-resize(string);
+
+    // The top-right radius of what lies under the close button. Two shapes
+    // with the same smoothed edge let the lower one through at the edge (its
+    // share of each pixel the upper one covers only in part): the red showed
+    // a dark ring of the window's ground along the corner. While it is lit
+    // the layers under it curve away 5 px further in (2 screen pixels along
+    // the diagonal at 100 %), inside its solid red, never below its 27 px.
+    public pure function under-close(corner: length) -> length {
+        return close-lit && corner > 0 ? min(corner + 5px, 27px) : corner;
+    }
 }
 
 // One window button: each style its own shape.
@@ -32,12 +45,17 @@ component TitleButton inherits Rectangle {
     property <bool> hot: area.has-hover;
     property <bool> down: area.pressed;
     property <color> light: danger ? #ff5f57 : kind == "minimize" ? #febc2e : #28c840;
+    // Windows' close button lit: the window's layers clear its corner.
+    property <bool> lit: danger && style == "windows" && (hot || down);
+    changed lit => { WindowActions.close-lit = self.lit; }
     width: style == "windows" ? 39px : style == "mac" ? 20px : style == "cinnamon" ? 28px : 30px;
     height: style == "windows" ? 27px : 30px;
-    // Windows: the whole cell, the close button's corner following the window's.
+    // Windows: the whole cell. The close button's corner is the window's
+    // clip alone: a curve of its own, smoothed again by the clip, left the
+    // red fainter along the corner than the window's own edge.
     if style == "windows": Rectangle {
-        border-top-right-radius: root.kind == "close" ? root.corner : 0;
-        border-bottom-right-radius: 4px;
+        // A window corner past 23 px reaches the 4 px one under it.
+        border-bottom-right-radius: root.kind == "close" && root.corner > 23px ? 0 : 4px;
         border-bottom-left-radius: 4px;
         background: root.down ? (root.danger ? #e81123.darker(15%) : Theme.border)
                   : root.hot ? (root.danger ? #e81123 : Theme.hover) : transparent;

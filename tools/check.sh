@@ -82,8 +82,10 @@ coverage=$("$here/cobertura-ajustes.py" | tail -1)
 if [ $all = 1 ]; then
     step "escenarios en vivo, 6 escalas" "$here/ui-live.py" --escalas 100,110,125,150,175,200
     step "escenarios en vivo, interfaz 110 %" "$here/ui-live.py" --interfaz 1.1
+    step "esquina de la × resaltada, 6 escalas" "$here/esquinas-cerrar.py"
 else
     step "escenarios en vivo (150 %)" "$here/ui-live.py"
+    step "esquina de la × resaltada (150 %)" "$here/esquinas-cerrar.py" --escalas 150
 fi
 
 # target/ only grows: cargo never deletes the old copies (target/ once reached

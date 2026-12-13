@@ -394,6 +394,12 @@ export component Caps inherits Text {
 // the window's corner; the outline and the edges that resize it go on top.
 export component WindowGround inherits Rectangle {
     in property <length> corner;
-    background: Theme.bg;
     border-radius: corner;
+    // The colour, clear of the lit close button's corner
+    // (WindowActions.under-close); every window clips its ground, and the
+    // clip gives it the window's corners.
+    Rectangle {
+        background: Theme.bg;
+        border-top-right-radius: WindowActions.close-lit ? WindowActions.under-close(root.corner) : 0;
+    }
 }

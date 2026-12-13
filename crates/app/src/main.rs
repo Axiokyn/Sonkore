@@ -144,10 +144,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Interface scale (Settings › Appearance) multiplies the screen's scale:
     // on top of the screen's own scale (the patched winit backend multiplies).
+    // Set or taken away, never left alone: a restart (Settings › Restart
+    // now) inherits this run's environment, and back at 100 % the new run
+    // kept the old multiplier (and asked to restart again).
     let scale = settings.number("appearance/uiScale", 1.0).clamp(0.5, 3.0);
-    if (scale - 1.0).abs() > 1e-6 && std::env::var_os("SLINT_SCALE_FACTOR").is_none() {
+    if std::env::var_os("SLINT_SCALE_FACTOR").is_none() {
         // SAFETY: before any other thread starts.
-        unsafe { std::env::set_var("SLINT_SCALE_FACTOR_MULTIPLIER", format!("{scale}")) };
+        unsafe {
+            if (scale - 1.0).abs() > 1e-6 {
+                std::env::set_var("SLINT_SCALE_FACTOR_MULTIPLIER", format!("{scale}"));
+            } else {
+                std::env::remove_var("SLINT_SCALE_FACTOR_MULTIPLIER");
+            }
+        }
     }
 
     // Offscreen, for a screenshot of the interface.

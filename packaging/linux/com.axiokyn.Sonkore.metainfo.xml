@@ -61,6 +61,14 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="1.0.1" date="2026-12-13">
+      <description>
+        <p>Fixes: the DAC can be chosen from the mini player's volume menu; the highlighted close button covers the
+        window's rounded corner; going back to 100 % interface scale applies after restarting; a missing file or a
+        folder whose drive is not connected is told apart, in the app's language; Settings fade softly under the tabs
+        when scrolled.</p>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-12-13">
       <description>
         <p>First public release: bit-perfect playback through PipeWire, ALSA, WASAPI exclusive and ASIO, native DSD

@@ -13,5 +13,5 @@ pub mod queue;
 pub mod ring;
 
 pub use engine::{Engine, EngineError, ErrorKind, OutputStatus, State};
-pub use player::{Changes, Player};
+pub use player::{Changes, LoadProblem, Player};
 pub use queue::{Queue, Repeat};

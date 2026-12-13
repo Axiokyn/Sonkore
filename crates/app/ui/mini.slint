@@ -91,7 +91,6 @@ export global Mini {
     in property <float> gain: 1;              // the volume as a gain (the speaker glyph)
     in property <bool> volume-fixed;          // at 100 %, set on the DAC: a padlock pill
     in property <int> volume-mode: 2;         // 0 digital, 1 DAC, 2 automatic
-    in property <bool> hardware-volume;       // the DAC's own volume can be used
     in property <string> volume-tooltip;
     callback step-volume(int);                // the wheel: a dB up or down
     callback set-volume-mode(int);
@@ -1433,6 +1432,7 @@ export component MiniPlayer inherits Rectangle {
 
     background: Theme.frame-shown;
     border-radius: root.corner;
+    border-top-right-radius: WindowActions.under-close(root.corner);
 
     // Ctrl+M: the full view again; Ctrl+F: the list with its search field.
     keys := FocusScope {
@@ -2059,7 +2059,6 @@ export component MiniPlayer inherits Rectangle {
                         text: @tr("SettingsPage" => "DAC");
                         checkable: true;
                         checked: Mini.volume-mode == 1;
-                        enabled: Mini.hardware-volume;
                         activated => { Mini.set-volume-mode(1); volume-menu.close(); }
                     }
                 }
