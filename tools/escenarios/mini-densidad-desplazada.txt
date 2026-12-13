@@ -1,0 +1,103 @@
+# Con la lista del mini desplazada, cambiar la densidad en Ajustes la dejaba
+# vacía (captura del usuario, 2026-12-04): el desplazamiento quedaba en los
+# mismos píxeles y las filas que Rust había armado eran las del alto anterior,
+# fuera de la vista. Ahora queda arriba la misma fila. `mini-gap`: píxeles de
+# la lista a la vista sin fila. Espaciosa (44 px) a Lista (22), después
+# Compacta (26): la densidad propia del mini (Ajustes › Apariencia › Mini
+# reproductor). 200 pistas (tools/muchas-pistas.py): con 12, a 22 px todo
+# entraba, la lista volvía arriba y el error no se veía.
+preparar python3 {repo}/tools/muchas-pistas.py --biblioteca {rt}/p
+ajuste library/rescanOnStartup=true
+pantalla 2546 4200
+ajuste widgets/windows/settings=@Size(920 2700)
+ajuste appearance/language=es
+ajuste ui/compactPlaylist=true
+ajuste appearanceCompact/values="{\"listDensity\":\"spacious\"}"
+estado tracks=200 30
+esperar 1
+dclic 900 113
+estado playing=true
+tecla ctrl+m
+estado mini-on=true
+esperar 1
+tecla space              # en pausa: cada pista dura 1 s y la lista volvería a la que suena
+estado playing=false
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+rueda 240 350 60
+esperar 0.5
+estado mini-scroll>1500
+estado mini-gap=0
+tecla ctrl+comma
+ventanas 2 5
+foco last
+esperar 0.8
+clic 365 67              # Apariencia
+esperar 0.8
+clic 260 176             # Mini reproductor
+esperar 0.5
+rueda 460 1300 60
+rueda 460 1300 60
+rueda 460 1300 60
+rueda 460 1300 60
+rueda 460 1300 60
+rueda 460 1300 60
+rueda 460 1300 60
+rueda 460 1300 60
+rueda 460 1300 60
+rueda 460 1300 60
+rueda 460 1300 60
+rueda 460 1300 60
+rueda 460 1300 60
+rueda 460 1300 60
+rueda 460 1300 60
+rueda 460 1300 60
+rueda 460 1300 60
+rueda 460 1300 60
+rueda 460 1300 60
+rueda 460 1300 60
+rueda 460 1300 60
+esperar 0.5
+clic 460 2380            # Densidad de las listas: Lista
+guardado appearanceCompact/values~listDensity\W+list\W
+estado density=list
+foco main
+esperar 0.5
+estado mini-gap=0
+estado mini-scroll>700
+captura lista
+foco last
+clic 340 2380            # Compacta
+guardado appearanceCompact/values~listDensity\W+compact\W
+estado density=compact
+foco main
+esperar 0.5
+estado mini-gap=0
+captura compacta

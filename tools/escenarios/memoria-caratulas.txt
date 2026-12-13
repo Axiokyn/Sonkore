@@ -1,0 +1,229 @@
+# Las carátulas tienen un límite de memoria: recorrer una grilla de 400 álbumes
+# (carátulas de 3000x3000) no deja más de 60 MB propios (heap y mapas
+# anónimos; sin el binario ni los búferes de la ventana). Antes cada carátula
+# quedaba dos veces (el caché de la biblioteca y la copia de Slint, hasta 600
+# imágenes): 98 MB a 150 % con carátulas de 1000x1000, y no bajaba. Con las de
+# 3000x3000, además, las arenas de glibc de los hilos que decodifican se
+# quedaban con 108 MB (umbral de mmap fijo en main.rs, keep_freed_memory_out;
+# 2026-12-03). Ventana 1320x840 lógica.
+preparar python3 {repo}/tools/caratulas.py --biblioteca {rt}/p
+ajuste library/rescanOnStartup=true
+estado tracks=401 30
+clic 73 221              # Álbumes
+estado page=albums
+esperar 2
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+rueda 700 400 3
+esperar 0.1
+esperar 2
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+rueda 700 400 -3
+esperar 0.1
+esperar 2
+sh python3 {repo}/tools/memoria.py {pid} albumes-recorridos --max-propia 60
+# Quitar la carpeta (clic derecho en el árbol, como el usuario) suelta las
+# carátulas de sus álbumes: se quedaban 27 MB con la biblioteca vacía.
+rclic 70 390
+esperar 0.6
+captura menu
+clic 177 549
+esperar 0.6
+captura dialogo
+clic 791 459
+estado tracks=0 5
+esperar 2
+sh python3 {repo}/tools/memoria.py {pid} sin-carpeta --max-propia 20
