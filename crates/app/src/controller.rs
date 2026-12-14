@@ -81,7 +81,6 @@ pub struct Controller {
     /// The sidebar folder last clicked, and when (a second click folds it).
     last_folder_click: RefCell<Option<(String, std::time::Instant)>>,
     last_path: RefCell<String>,
-    message_timer: Timer,
     poll_timer: Timer,
     session_dirty: RefCell<bool>,
     mpris: sonkore_platform::Mpris,
@@ -148,15 +147,23 @@ impl Controller {
         let player = Rc::new(RefCell::new(player));
         crate::audio::set_player(&player);
         let weak = window.as_weak();
+        // Every toast goes away 3.2 s after the last one, wherever it came
+        // from: the equalizer's («Saved …») used to stay up for good.
+        let message_timer = Timer::default();
         let ctx = Rc::new(Ctx {
             settings: settings.clone(),
             player: player.clone(),
             library: library.clone(),
             equalizer,
             notify: Box::new(move |text: &str| {
-                if let Some(w) = weak.upgrade() {
-                    w.global::<App>().set_message(text.into());
-                }
+                let Some(w) = weak.upgrade() else { return };
+                w.global::<App>().set_message(text.into());
+                let weak = weak.clone();
+                message_timer.start(TimerMode::SingleShot, Duration::from_millis(3200), move || {
+                    if let Some(w) = weak.upgrade() {
+                        w.global::<App>().set_message(SharedString::default());
+                    }
+                });
             }),
             online_art: Some(RefCell::new(sonkore_library::online_art::OnlineArt::standard())),
         });
@@ -200,7 +207,6 @@ impl Controller {
             columns_model: Rc::new(VecModel::default()),
             last_folder_click: RefCell::new(None),
             last_path: RefCell::new(String::new()),
-            message_timer: Timer::default(),
             poll_timer: Timer::default(),
             session_dirty: RefCell::new(false),
             ui: RefCell::new(pages::PageState::new()),
@@ -1767,15 +1773,7 @@ impl Controller {
     }
 
     fn show_message(&self, text: &str) {
-        let w = self.window();
-        let app = w.global::<App>();
-        app.set_message(text.into());
-        let weak = self.window.clone();
-        self.message_timer.start(TimerMode::SingleShot, Duration::from_millis(3200), move || {
-            if let Some(w) = weak.upgrade() {
-                w.global::<App>().set_message(SharedString::default());
-            }
-        });
+        (self.ctx.notify)(text);
     }
 
     // --- Persistence --------------------------------------------------------------------

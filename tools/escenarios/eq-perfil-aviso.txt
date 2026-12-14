@@ -1,0 +1,17 @@
+# Guardar un perfil del ecualizador muestra «Se guardó «…»» en la ventana
+# principal, y el aviso se va solo a los 3,2 s como todos (antes quedaba
+# para siempre: ctx.notify no arrancaba el temporizador).
+tecla ctrl+e
+ventanas 2
+foco last
+esperar 0.8
+clic 941 73
+guardado equalizer/enabled=true
+clic 173 135
+esperar 0.5
+tecla p
+tecla r
+tecla u
+tecla enter
+estado message~pru
+estado message= 5
