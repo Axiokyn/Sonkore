@@ -1,0 +1,23 @@
+# The README's screenshots (tools/readme/screenshots.sh runs this at 200 %):
+# the made-up library of tools/readme/library.py, in English, a track
+# playing. Not a test, so it is not in tools/scenarios.
+setting appearance/language=en
+setting library/rescanOnStartup=true
+setting library/watchFolders=false
+setting ui/startPage=albums
+prepare python3 {repo}/tools/readme/library.py --profile {rt}/p
+args "{repo}/target/readme/music/Aurora Vale/2021 - Northern Lights/01 - First Snow.flac" "{repo}/target/readme/music/Aurora Vale/2021 - Northern Lights/02 - Magnetic North.flac" "{repo}/target/readme/music/Aurora Vale/2021 - Northern Lights/03 - Polar Night.flac" "{repo}/target/readme/music/Aurora Vale/2021 - Northern Lights/04 - Driftwood.flac"
+windows 1
+state tracks=24 10
+state playing=true
+state page=albums
+wait 3
+capture albums
+click 73 107
+state page=playing
+wait 3
+capture now-playing
+key ctrl+m
+state mini-on=true
+wait 3
+capture mini-player

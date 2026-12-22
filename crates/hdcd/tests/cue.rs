@@ -21,37 +21,37 @@ fn touch(p: &Path) {
 /// image is a .flac (converted after ripping).
 const CORPUS: &str = r#"REM GENRE Rock
 REM DATE 1999
-PERFORMER "Banda CUE"
-TITLE "Disco CUE"
-FILE "imagen.wav" WAVE
+PERFORMER "CUE Band"
+TITLE "CUE Disc"
+FILE "image.wav" WAVE
   TRACK 01 AUDIO
-    TITLE "Uno"
+    TITLE "One"
     INDEX 01 00:00:00
   TRACK 02 AUDIO
-    TITLE "Dos"
+    TITLE "Two"
     INDEX 00 00:03:50
     INDEX 01 00:04:00
   TRACK 03 AUDIO
-    TITLE "Tres"
+    TITLE "Three"
     INDEX 01 00:08:37
 "#;
 
 #[test]
 fn corpus_sheet() {
     let dir = scratch("corpus");
-    touch(&dir.join("imagen.flac"));
-    let sheet = dir.join("imagen.cue");
+    touch(&dir.join("image.flac"));
+    let sheet = dir.join("image.cue");
     fs::write(&sheet, CORPUS).unwrap();
 
     let s = CueSheet::parse(&sheet).unwrap();
     assert_eq!(
         (s.title.as_str(), s.performer.as_str(), s.genre.as_str(), s.date.as_str()),
-        ("Disco CUE", "Banda CUE", "Rock", "1999")
+        ("CUE Disc", "CUE Band", "Rock", "1999")
     );
     assert_eq!(s.album_gain, None);
     assert_eq!(s.tracks.len(), 3);
-    let image = dir.join("imagen.flac");
-    let want = [(1, "Uno", 0, Some(300)), (2, "Dos", 300, Some(637)), (3, "Tres", 637, None)];
+    let image = dir.join("image.flac");
+    let want = [(1, "One", 0, Some(300)), (2, "Two", 300, Some(637)), (3, "Three", 637, None)];
     for (t, (n, title, start, end)) in s.tracks.iter().zip(want) {
         assert_eq!((t.number, t.title.as_str(), t.start, t.end), (n, title, start, end));
         assert_eq!(t.file, image);
@@ -97,7 +97,7 @@ fn corpus_sheet() {
     assert!(cue::is_track_path(&p2));
     assert_eq!(cue::split_track_path(&p2), Some((sheet.clone(), 2)));
     assert_eq!(cue::open_track(&p2).unwrap().unwrap(), t2.clone());
-    assert_eq!(cue::open_track(cue::track_path(&sheet, 9)).unwrap().unwrap_err(), "Track 9 not found in imagen.cue");
+    assert_eq!(cue::open_track(cue::track_path(&sheet, 9)).unwrap().unwrap_err(), "Track 9 not found in image.cue");
     assert!(cue::open_track(&image).is_none());
     let (paths, images) = cue::cue_tracks(&sheet, |_| true);
     assert_eq!(paths, (1..=3).map(|n| cue::track_path(&sheet, n)).collect::<Vec<_>>());
@@ -106,7 +106,7 @@ fn corpus_sheet() {
     assert!(paths.is_empty() && images.is_empty());
     let stamp = cue::track_stamp(&p2).unwrap();
     assert_eq!(stamp, cue::modified_ms(&sheet).unwrap().max(cue::modified_ms(&image).unwrap()));
-    assert_eq!(cue::track_stamp(dir.join("nada.cue#1")), None);
+    assert_eq!(cue::track_stamp(dir.join("missing.cue#1")), None);
 }
 
 #[test]
@@ -130,9 +130,9 @@ fn encodings_and_bom() {
     let cut = &tail.as_bytes()[..tail.len() - 1];
     assert_eq!(CueSheet::parse_bytes(cut, &dir).unwrap().tracks[0].title, "Ã");
     // CRLF, tabs, lower case keywords
-    let crlf = "file \"a.wav\" WAVE\r\n\ttrack 01 AUDIO\r\n\t\ttitle \"Uno\"\r\n\t\tindex 01 01:02:03\r\n";
+    let crlf = "file \"a.wav\" WAVE\r\n\ttrack 01 AUDIO\r\n\t\ttitle \"One\"\r\n\t\tindex 01 01:02:03\r\n";
     let s = CueSheet::parse_bytes(crlf.as_bytes(), &dir).unwrap();
-    assert_eq!((s.tracks[0].title.as_str(), s.tracks[0].start), ("Uno", (62 * 75) + 3));
+    assert_eq!((s.tracks[0].title.as_str(), s.tracks[0].start), ("One", (62 * 75) + 3));
     // over 1 MiB is not a sheet
     let mut big = crlf.as_bytes().to_vec();
     big.resize((1 << 20) + 1, b' ');

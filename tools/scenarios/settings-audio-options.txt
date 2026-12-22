@@ -1,0 +1,82 @@
+# Settings › Audio: each option is touched with the mouse and has to be
+# saved. The whole tab fits in a window 2700 px tall (a tall screen), so the
+# coordinates do not depend on the scrolling.
+# The combos open downwards: option i is at y + 43 + 32·i.
+screen 2546 4200
+setting widgets/windows/settings=@Size(920 2700)
+setting appearance/language=es
+windows 1
+click 1074 795
+windows 2
+focus last
+wait 0.8
+click 578 67
+wait 0.8
+# Sound settings per output (their effect: scenarios/sound-per-output.txt).
+click 851 690
+saved playback/soundPerOutput=false
+# Volume control: Digital.
+click 807 736
+wait 0.4
+click 807 811
+saved playback/volumeMode=0
+# Follow the track's rate.
+click 851 784
+saved playback/followTrackRate=false
+# Output buffer: 400 ms.
+click 807 864
+wait 0.4
+click 807 1003
+saved playback/bufferMs=400
+# Mode: fixed rate, upsampling and back to original.
+click 693 992
+saved playback/fixedRate=96000
+click 816 992
+saved playback/fixedRate=0
+saved playback/upsampling=1
+click 593 992
+saved playback/upsampling=0
+# Pause on sample rate change: 1000 ms.
+click 807 1032
+wait 0.4
+click 807 1171
+saved playback/resyncDelayMs=1000
+# DSD playback: DoP. PCM to DSD: DSD128.
+click 807 1145
+wait 0.4
+click 807 1252
+saved playback/dsdOutput=2
+click 796 1185
+wait 0.4
+click 796 1292
+saved playback/pcmToDsd=2
+# Crossfeed: Chu Moy.
+click 796 1567
+wait 0.4
+click 796 1674
+saved playback/crossfeed=2
+state crossfeed=2
+# Manual headroom: -3.5 dB written with a comma (Slint sends it that way in Spanish).
+click 833 1607
+key ctrl+a
+key minus
+key 3
+key comma
+key 5
+key enter
+saved playback/headroomDb=-3.5
+# Dither: with noise shaping. HDCD.
+click 796 1687
+wait 0.4
+click 796 1794
+saved playback/ditherMode=2
+click 851 1727
+saved playback/hdcd=true
+# Limiter.
+click 851 1647
+saved playback/limiter=true
+# ReplayGain: per album.
+click 807 1840
+wait 0.4
+click 807 1947
+saved playback/replayGain=2

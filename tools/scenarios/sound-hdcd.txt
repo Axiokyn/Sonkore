@@ -1,0 +1,24 @@
+# Settings › Audio › HDCD decoding, while libhdcd's test disc plays (07-hdcd, if
+# the corpus has it: tools/tones.py): decoded, the peak extension lowers it 6 dB.
+requires {repo}/target/test-corpus/libhdcd/hdcd.wav
+screen 2546 4200
+setting widgets/windows/settings=@Size(920 2700)
+setting appearance/language=es
+prepare python3 {repo}/tools/tones.py --library {rt}/p
+setting library/rescanOnStartup=true
+setting playback/repeat=2
+args {repo}/target/ui-live/tones/07-hdcd.wav
+state playing=true 5
+key ctrl+comma
+windows 2
+focus last
+wait 0.8
+click 578 67
+wait 0.8
+sound 2 peak-l=-1.0±0.3
+click 851 1727
+saved playback/hdcd=true
+sound 2 peak-l=-6.2±0.5
+click 851 1727
+saved playback/hdcd=false
+sound 2 peak-l=-1.0±0.3

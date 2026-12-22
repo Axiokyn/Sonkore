@@ -185,7 +185,7 @@ fn premultiply(mut buffer: SharedPixelBuffer<Rgba8Pixel>) -> SharedPixelBuffer<R
 /// before (a folder removed or left out, files deleted), the covers of
 /// tracks no longer in it go; `keep` (the playing track, maybe a file from
 /// outside) stays. Removing the user's whole music folder left the covers of
-/// its albums in memory (27 MB; escenarios/memoria-caratulas.txt).
+/// its albums in memory (27 MB; scenarios/memory-covers.txt).
 pub fn library_now<'a>(count: usize, paths: impl Iterator<Item = &'a str>, keep: &'a str) {
     COVERS.with(|c| {
         let before = c.tracks.replace(count);

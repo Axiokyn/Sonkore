@@ -1,0 +1,16 @@
+# The mini's folders menu with a folder chosen: its highlighted row leaves the
+# same room on the left and on the right inside the border.
+# (The rows measured 4 px too many: "parent" inside MenuCard is the card, and
+# the lists added 4 px to its width; 2026-11-23.)
+setting ui/compactPlaylist=true
+click 1028 797
+state mini-on=true
+wait 0.8
+click 100 178
+wait 0.8
+click 150 327
+wait 0.8
+click 100 178
+wait 0.8
+capture menu
+centered menu 327 13.4 296.6

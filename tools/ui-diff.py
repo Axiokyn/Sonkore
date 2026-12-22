@@ -3,9 +3,9 @@
 Each changed area is saved as one image, the base above and the capture
 below, at most 900 px wide; a view without a base (or with another size)
 is saved whole, shrunk. Prints one line per view that changed.
-    python3 ui-diff.py --hoja <captures dir> <out.png>: all of them on one sheet.
-Before the dirs: --tolerancia N ignores channel differences up to N (two
-renderers antialias apart), --minimo N drops areas with fewer than N
+    python3 ui-diff.py --sheet <captures dir> <out.png>: all of them on one sheet.
+Before the dirs: --tolerance N ignores channel differences up to N (two
+renderers antialias apart), --minimum N drops areas with fewer than N
 differing pixels."""
 import sys
 from pathlib import Path
@@ -15,7 +15,7 @@ from PIL import Image, ImageChops
 CELL = 24  # changed pixels are grouped in cells this big
 TOLERANCE = 0
 MIN_PIXELS = 1
-LIMIT = 6  # crops saved per view (--zonas N)
+LIMIT = 6  # crops saved per view (--areas N)
 COARSE = 1  # compared at 1/COARSE size: layout and color, not glyph rendering
 PAD = 12
 MAX_W = 900
@@ -106,16 +106,16 @@ def shift_of(a, b, reach=4):
 
 def main():
     global TOLERANCE, MIN_PIXELS
-    if sys.argv[1] == "--hoja":
+    if sys.argv[1] == "--sheet":
         return sheet(Path(sys.argv[2]), Path(sys.argv[3]))
     global COARSE, LIMIT
-    while sys.argv[1] in ("--tolerancia", "--minimo", "--grueso", "--zonas"):
+    while sys.argv[1] in ("--tolerance", "--minimum", "--coarse", "--areas"):
         flag, value = sys.argv.pop(1), int(sys.argv.pop(1))
-        if flag == "--tolerancia":
+        if flag == "--tolerance":
             TOLERANCE = value
-        elif flag == "--grueso":
+        elif flag == "--coarse":
             COARSE = value
-        elif flag == "--zonas":
+        elif flag == "--areas":
             LIMIT = value
         else:
             MIN_PIXELS = value
@@ -130,9 +130,9 @@ def main():
         old_path = base / f"{name}.png"
         old = Image.open(old_path).convert("RGBA") if old_path.exists() else None
         if old is None or old.size != now.size:
-            why = "sin base" if old is None else f"tamaño {old.size} → {now.size}"
-            shrink(now).save(changes / f"{name}-entera.png")
-            changed.append(f"{name}: {why} ({name}-entera.png)")
+            why = "no base" if old is None else f"size {old.size} → {now.size}"
+            shrink(now).save(changes / f"{name}-whole.png")
+            changed.append(f"{name}: {why} ({name}-whole.png)")
             continue
         if COARSE > 1:
             size = (old.width // COARSE, old.height // COARSE)
@@ -157,15 +157,15 @@ def main():
                 # Rendered by two engines: say how far the content moved.
                 found = shift_of(a, b)
                 if found and (found[0] or found[1]) and found[3] < found[2] * 0.5:
-                    note = f" (Rust corrido {found[0]:+d},{found[1]:+d} px)"
-            files.append(f"{f} {box[2] - box[0]}x{box[3] - box[1]} en {box[0]},{box[1]}{note}")
-        more = f" (+{len(boxes) - LIMIT} zonas más)" if len(boxes) > LIMIT else ""
+                    note = f" (moved {found[0]:+d},{found[1]:+d} px)"
+            files.append(f"{f} {box[2] - box[0]}x{box[3] - box[1]} at {box[0]},{box[1]}{note}")
+        more = f" (+{len(boxes) - LIMIT} more areas)" if len(boxes) > LIMIT else ""
         changed.append(f"{name}: " + "; ".join(files) + more)
-    print(f"{same} iguales, {len(changed)} cambiaron, {len(failed)} sin captura")
+    print(f"{same} the same, {len(changed)} changed, {len(failed)} without a capture")
     for line in changed:
         print("  " + line)
     for name in failed:
-        print(f"  {name}: no hay captura")
+        print(f"  {name}: no capture")
 
 
 main()

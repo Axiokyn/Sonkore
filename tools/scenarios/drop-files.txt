@@ -1,0 +1,42 @@
+# Files and folders dragged from the file manager (on Wayland: wl_data_device;
+# the test compositor stands in for a file manager). While they are over the
+# window, a notice says what will happen; when dropped: the files play, a new
+# folder enters the library, one that is already there is shown, and in the
+# queue they are added at the end.
+setting appearance/language=es
+prepare mkdir -p {rt}/New && cp "{repo}/target/ui-tour/profile/music/Verdigris/01.flac" {rt}/New/ && echo hello > {rt}/notes.txt
+state page=tracks
+state drop=
+# Two files: they play, in place of the queue.
+drag-over 700 400 "{repo}/target/ui-tour/profile/music/City Noise/02.flac" "{repo}/target/ui-tour/profile/music/Verdigris/03.flac"
+state drop~^Suelta.para.reproducir$
+capture over
+drop
+state drop=
+state queue=2
+state bar-title~City.Noise
+state playing=true
+# Something that cannot be played: the notice says so, and it goes when leaving.
+drag-over 700 400 {rt}/notes.txt
+state drop~^Aquí.no.hay.nada
+drag-leave
+state drop=
+# A folder outside the library: it enters (12 tracks + 1).
+drag-over 700 400 {rt}/New
+state drop~^Suelta.para.agregar.a.la.biblioteca$
+drop
+state message~New
+state tracks=13 5
+# A folder that is already in the library: it is shown.
+drag-over 700 400 "{repo}/target/ui-tour/profile/music/Night Without End"
+drop
+state page=folders
+state argument~Night.Without.End$
+# In Now playing (the queue), what is dropped is added at the end.
+click 73 107
+state page=playing
+drag-over 700 400 "{repo}/target/ui-tour/profile/music/Light of the North"
+state drop~^Suelta.para.agregar.a.la.cola$
+drop
+state queue=5
+state bar-title~City.Noise

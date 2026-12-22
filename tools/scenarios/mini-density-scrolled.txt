@@ -1,0 +1,103 @@
+# With the mini's list scrolled, changing the density in Settings left it empty
+# (reported with a screenshot, 2026-12-04): the scroll position stayed at the
+# same pixels and the rows Rust had made were those of the previous height, out
+# of sight. Now the same row stays at the top. `mini-gap`: pixels of the list in
+# sight without a row. Spacious (44 px) to List (22), then Compact (26): the
+# mini's own density (Settings › Appearance › Mini player). 200 tracks
+# (tools/many-tracks.py): with 12, at 22 px everything fit, the list went back to
+# the top and the bug did not show.
+prepare python3 {repo}/tools/many-tracks.py --library {rt}/p
+setting library/rescanOnStartup=true
+screen 2546 4200
+setting widgets/windows/settings=@Size(920 2700)
+setting appearance/language=es
+setting ui/compactPlaylist=true
+setting appearanceCompact/values="{\"listDensity\":\"spacious\"}"
+state tracks=200 30
+wait 1
+dclick 900 113
+state playing=true
+key ctrl+m
+state mini-on=true
+wait 1
+key space              # paused: each track lasts 1 s and the list would go back to the playing one
+state playing=false
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wheel 240 350 60
+wait 0.5
+state mini-scroll>1500
+state mini-gap=0
+key ctrl+comma
+windows 2 5
+focus last
+wait 0.8
+click 365 67              # Appearance
+wait 0.8
+click 260 176             # Mini player
+wait 0.5
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wait 0.5
+click 460 2380            # List density: List
+saved appearanceCompact/values~listDensity\W+list\W
+state density=list
+focus main
+wait 0.5
+state mini-gap=0
+state mini-scroll>700
+capture list
+focus last
+click 340 2380            # Compact
+saved appearanceCompact/values~listDensity\W+compact\W
+state density=compact
+focus main
+wait 0.5
+state mini-gap=0
+capture compact

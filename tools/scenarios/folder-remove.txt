@@ -1,0 +1,32 @@
+# Removing a folder from the mini's menu (its trash can): the one that plays and
+# is chosen as the source. After quitting with × and starting again (with the
+# rescan on startup and folder watching turned on) it has to stay out.
+setting library/rescanOnStartup=true
+setting library/watchFolders=true
+setting ui/compactPlaylist=true
+state tracks=12 8
+dclick 900 113
+state playing=true
+click 1028 797
+state mini-on=true
+wait 0.8
+click 100 178
+wait 0.8
+click 150 327
+wait 0.8
+click 100 178
+wait 0.8
+move 282 327
+wait 0.3
+click 282 327
+wait 0.8
+capture dialog
+click 370 277
+state tracks=9 3
+wait 0.5
+capture removed
+click 460 13
+restart
+wait 3
+state tracks=9 5
+capture reopened

@@ -92,7 +92,7 @@ fn attach_console() {
 /// through (36 MB for a 3000 x 3000 one) come from each decoding thread's
 /// arena, which keeps the memory after they are freed. Browsing the albums
 /// left 108 MB that never came back (141 MB of its own, 35 with the threshold
-/// fixed; escenarios/memoria-caratulas.txt). Setting it fixes it.
+/// fixed; scenarios/memory-covers.txt). Setting it fixes it.
 fn keep_freed_memory_out() {
     #[cfg(all(target_os = "linux", target_env = "gnu"))]
     // SAFETY: mallopt only changes the allocator's settings; called first

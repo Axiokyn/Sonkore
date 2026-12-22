@@ -1,0 +1,15 @@
+# The windows are moved by dragging where they should be: the title bar and,
+# in the mini player, its empty space and the display (not the clock). With
+# the queue open too.
+drag-window 450 15
+key ctrl+m
+wait 0.8
+capture mini
+drag-window 240 5
+drag-window 330 40
+drag-window 60 50
+click 253 132
+wait 0.8
+capture mini-queue
+drag-window 240 5
+drag-window 330 40

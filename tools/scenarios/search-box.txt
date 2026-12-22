@@ -1,0 +1,12 @@
+# A click outside the search box takes the keyboard away from it (bug of
+# 2026-11-22: it kept the focus and the keys went to the field). Window of
+# 1320x840 logical px.
+wait 1
+click 660 25              # the search box
+key a
+state search=a
+click 100 640             # empty space of the sidebar
+key b                  # it no longer types into the field
+wait 0.3
+state search=a
+capture unfocused

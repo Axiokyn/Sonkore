@@ -1,0 +1,40 @@
+# A track of the library whose file is gone: the notice is in the interface's
+# language (it was in English: the engine writes it in English and the app
+# showed it as it was; 2026-12-13, reported with a screenshot). If the whole
+# folder is missing (a disk that is not mounted, a renamed folder), it says so
+# of the folder, with its path. Both tracks are in folders of the run's own
+# (deleting from the tones' folder would break the other scenarios).
+prepare mkdir -p "{rt}/own/OST" "{rt}/disk/OST"
+prepare cp {repo}/target/ui-live/tones/02-loud.flac "{rt}/own/OST/Apex Legends Main Theme.flac"
+prepare cp {repo}/target/ui-live/tones/04-tone-96k.flac "{rt}/disk/OST/Zeta.flac"
+prepare python3 -c "import json,sys; f=sys.argv[1]; d=json.load(open(f)); d['folders']+=[sys.argv[2],sys.argv[3]]; json.dump(d,open(f,'w'))" {rt}/p/data/sonkore/library.json "{rt}/own" "{rt}/disk"
+setting library/rescanOnStartup=true
+setting appearance/language=es
+state tracks=14
+sh rm "{rt}/own/OST/Apex Legends Main Theme.flac"
+sh mv "{rt}/disk" "{rt}/disk-unmounted"
+# Search for "Apex" and play the only row.
+click 660 25
+key A
+key p
+key e
+key x
+state rows=1
+dclick 900 113
+state message=No se encontró el archivo: Apex Legends Main Theme.flac
+key escape
+click 660 25
+key ctrl+a
+key Z
+key e
+key t
+key a
+state rows=1
+dclick 900 113
+state message~^La carpeta «.*/disk/OST» no está disponible: conecta su disco
+# In the mini (480 px) the long notice fits in the window, on several lines
+# (it went past both edges, cut off; reported with a screenshot).
+key ctrl+m
+state mini-on=true
+wait 0.5
+capture mini

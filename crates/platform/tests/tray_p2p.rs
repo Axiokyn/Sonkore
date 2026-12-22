@@ -164,11 +164,11 @@ fn tray_end_to_end() {
     assert!(Tray::available(&bus));
 
     let labels = TrayLabels {
-        play: "Reproducir".into(),
-        pause: "Pausa".into(),
-        next: "Siguiente".into(),
-        previous: "Anterior".into(),
-        quit: "Sa_lir".into(),
+        play: "Play".into(),
+        pause: "Pause".into(),
+        next: "Next".into(),
+        previous: "Previous".into(),
+        quit: "Qu_it".into(),
         rtl: false,
     };
     let (tray, rx) = Tray::start(bus, labels.clone()).unwrap();
@@ -194,7 +194,7 @@ fn tray_end_to_end() {
 
     // The menu, in order; the underscore is literal.
     let (rev0, items) = menu_labels(&client);
-    assert_eq!(items, ["Reproducir", "Siguiente", "Anterior", "", "Sonkore", "Sa__lir"]);
+    assert_eq!(items, ["Play", "Next", "Previous", "", "Sonkore", "Qu__it"]);
     let (_, sep): (u32, Node) = call(
         &client,
         tray::MENU_PATH,
@@ -220,10 +220,10 @@ fn tray_end_to_end() {
     )
     .unwrap();
     assert_eq!(group.len(), 1);
-    assert_eq!(string(group[0].1["label"].try_clone().unwrap()), "Siguiente");
+    assert_eq!(string(group[0].1["label"].try_clone().unwrap()), "Next");
     let quit: OwnedValue =
         call(&client, tray::MENU_PATH, tray::MENU_INTERFACE, "GetProperty", &(item::QUIT, "label")).unwrap();
-    assert_eq!(string(quit), "Sa__lir");
+    assert_eq!(string(quit), "Qu__it");
     let needs: bool = call(&client, tray::MENU_PATH, tray::MENU_INTERFACE, "AboutToShow", &(0i32,)).unwrap();
     assert!(!needs);
 
@@ -277,7 +277,7 @@ fn tray_end_to_end() {
     let (updated, removed): PropertiesUpdated = msg.body().deserialize().unwrap();
     assert_eq!(updated.len(), 1);
     assert_eq!(updated[0].0, item::PLAY);
-    assert_eq!(string(updated[0].1["label"].try_clone().unwrap()), "Pausa");
+    assert_eq!(string(updated[0].1["label"].try_clone().unwrap()), "Pause");
     assert!(removed.is_empty());
     let msg = next_signal(&sig, "LayoutUpdated");
     let (revision, parent): (u32, i32) = msg.body().deserialize().unwrap();
@@ -285,10 +285,10 @@ fn tray_end_to_end() {
     assert_eq!(parent, 0);
     let (rev1, items) = menu_labels(&client);
     assert_eq!(rev1, revision);
-    assert_eq!(items[0], "Pausa");
+    assert_eq!(items[0], "Pause");
     tray.set_playing(false);
     next_signal(&sig, "LayoutUpdated");
-    assert_eq!(menu_labels(&client).1[0], "Reproducir");
+    assert_eq!(menu_labels(&client).1[0], "Play");
 
     // New labels (the language changed).
     tray.set_labels(TrayLabels { quit: "Quit".into(), ..labels });

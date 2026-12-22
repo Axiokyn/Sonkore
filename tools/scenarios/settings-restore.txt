@@ -1,0 +1,21 @@
+# Settings › General › Restore all settings: after the restart nothing of what
+# was erased comes back. Quitting saved again the window's geometry and the
+# output's sound profile (with the equalizer that was in memory).
+screen 2546 4200
+setting widgets/windows/settings=@Size(920 2700)
+setting appearance/language=es
+setting ui/stopButton=true
+windows 1
+state stop-button=true
+click 1074 795
+windows 2
+focus last
+wait 0.8
+# "Restore…" and, in the dialog, the button that accepts.
+click 816 1244
+wait 0.6
+click 574 1402
+restarts-itself
+state stop-button=false
+saved ui/stopButton!~.
+saved widgets/geometry!~.

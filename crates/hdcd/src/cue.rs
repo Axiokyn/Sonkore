@@ -685,7 +685,7 @@ mod tests {
         assert_eq!(extension(b"a/b.flac"), b".flac");
         assert_eq!(extension(b".cue"), b"");
         assert_eq!(stem(b".cue"), b".cue");
-        assert_eq!(stem(b"x/imagen.wav"), b"imagen");
+        assert_eq!(stem(b"x/image.wav"), b"image");
         assert_eq!(extension(b"a."), b".");
         assert_eq!(stem(b"..x"), b".");
         assert_eq!(atoi(b"01"), 1);

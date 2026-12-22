@@ -1545,7 +1545,7 @@ impl Controller {
                 }
                 "name" => c.new_playlist(vec!["a".into(), "b".into()]),
                 "confirm" => c.confirm(
-                    &trf("Sidebar", "Delete “{0}”?", &["Viaje"]),
+                    &trf("Sidebar", "Delete “{0}”?", &["Road trip"]),
                     &tr("Sidebar", "The playlist is removed; its tracks stay in the library and on disk."),
                     &tr("PlaylistPage", "Delete playlist"),
                     |_| {},

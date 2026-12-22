@@ -1,0 +1,62 @@
+# Settings › General: each option is touched with the mouse and has to be
+# saved in sonkore.conf and show in the app. The combos saved nothing (the
+# list closed before telling the option) and the font was never applied. The
+# Settings window: 920x760; coordinates of that window.
+setting appearance/language=es
+setting ui/stopButton=false
+setting ui/wheelStep=180
+windows 1
+state stop-button=false
+state search-bar=true
+click 1074 795
+windows 2
+focus last
+wait 0.8
+# Resume last session, live seeking, stop button, search bar.
+click 851 296
+saved playback/resume=false
+click 851 336
+saved ui/liveSeek=false
+click 851 376
+saved ui/stopButton=true
+state stop-button=true
+click 851 416
+saved ui/searchBar=false
+state search-bar=false
+# Start page (the list opens upwards): Albums.
+click 796 456
+wait 0.4
+click 796 285
+saved ui/startPage=albums
+# Mouse wheel speed (below the filters of Tracks): Very fast, then Normal.
+click 828 616
+saved ui/wheelStep=300
+state wheel-step=300
+click 669 616
+saved ui/wheelStep=100
+state wheel-step=100
+# Scale: 125 % asks for a restart.
+click 807 256
+wait 0.4
+click 807 459
+saved appearance/uiScale=1.25
+# (From here on the restart notice moves everything 70 px down.)
+# Font: Manrope in every window, right away.
+click 767 286
+wait 0.4
+click 767 393
+saved appearance/font=manrope
+state font=Manrope
+capture manrope
+# Language: English, after a restart (Restart now, in the notice at the top).
+click 767 246
+wait 0.4
+click 767 321
+saved appearance/language=en
+wait 0.4
+click 807 137
+restarts-itself
+state lang=en
+state font=Manrope
+state stop-button=true
+state page=albums

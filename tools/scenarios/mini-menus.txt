@@ -1,0 +1,53 @@
+# Each menu of the mini with a row under the pointer: the highlight leaves the
+# same room on both sides inside the border (the folders menu, with one chosen,
+# is in menu-folders.txt). The Xs are the menu's ground just inside its border.
+setting ui/compactPlaylist=true
+dclick 900 113
+state playing=true
+key space
+click 1028 797
+state mini-on=true
+wait 0.8
+# Options (…)
+click 455 131
+wait 0.6
+move 300 340
+wait 0.4
+capture options
+centered options 340 242.67 467.33
+key escape
+wait 0.4
+# Where the volume acts (right click on the speaker)
+rclick 320 131
+wait 0.6
+move 200 58
+wait 0.4
+capture volume
+centered volume 58 106.67 331.33
+key escape
+wait 0.4
+# Sort order
+click 456 178
+wait 0.6
+move 300 280
+wait 0.4
+capture sort
+centered sort 280 242.67 467.33
+key escape
+wait 0.4
+# Columns (right click on the header)
+rclick 250 205
+wait 0.6
+move 250 435
+wait 0.4
+capture columns
+centered columns 435 166.67 473.33
+key escape
+wait 0.4
+# A track (right click on the row)
+rclick 200 236
+wait 0.6
+move 250 257
+wait 0.4
+capture row
+centered row 257 202.67 427.33

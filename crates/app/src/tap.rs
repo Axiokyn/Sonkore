@@ -1,4 +1,4 @@
-//! For the live tests (tools/ui-live.py, `sonido`): with SONKORE_OUTPUT_TAP
+//! For the live tests (tools/ui-live.py, `sound`): with SONKORE_OUTPUT_TAP
 //! set to a folder, every output opened writes what the engine hands the
 //! device there, so a test can measure what each setting does to the sound.
 //! Output n gives `n.raw` (the device's interleaved s32, little endian, as

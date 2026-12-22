@@ -8,7 +8,7 @@ tr/trf("Context", "Text") in the Rust code) gets an entry under its context
 English text). Nothing is removed: some texts are translated from data
 (column titles, theme hints…), not from a literal the code shows.
 Placeholders are Slint's: {0}, {1}…; literal braces are doubled.
-build.rs bundles the .po files; tools/textos-sin-traducir.py checks them."""
+build.rs bundles the .po files; tools/untranslated-texts.py checks them."""
 import glob
 import importlib.util
 import pathlib

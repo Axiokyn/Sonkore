@@ -1,0 +1,85 @@
+# Tracks with filters (Settings › General › Filters on the Tracks page):
+# Genres → Artists → Albums above the list. The option was hidden because it
+# did nothing. It is turned on with the mouse, each panel filters the next ones
+# and the list, the search box still filters the list, a double click plays, the
+# choice comes back when the app is started again, and it is turned off.
+# ui-tour's library: Pop (Aurora South, Light of the North), Rock (Loud Noises,
+# City Noise), Ambient (Aurora South, Verdigris), Jazz (Moon Tide, Night Without End),
+# 3 tracks each album. Rows of the panels: 28 px from y=99 ("All").
+setting appearance/language=es
+windows 1
+state page=tracks
+state rows=12
+state filters=
+click 1074 795
+windows 2
+focus last
+wait 0.8
+click 220 550                # "With filters"
+saved ui/trackBrowser=true
+state filters=||
+focus main
+# Genre Jazz: Moon Tide, Night Without End, its 3 tracks.
+click 287 155
+state filters=Jazz||
+state rows=3
+capture jazz
+# All genres; the artist Aurora South: two albums, 6 tracks.
+click 287 99
+state filters=||
+state rows=12
+click 647 127
+state filters=|Aurora South|
+state rows=6
+# Its album Verdigris (the second of the two).
+click 1020 155
+state filters=|Aurora South|aurora south/verdigris
+state rows=3
+# Another genre keeps the artist (it has it) and lets go of the album.
+click 287 183
+state filters=Pop|Aurora South|
+state rows=3
+capture pop
+# The search box still filters the list.
+click 785 23
+key t
+key r
+key a
+key c
+key k
+key space
+key 2
+state search~^track.2$
+state rows=1
+key escape
+state rows=3
+# Double click on Rock: its tracks play.
+dclick 287 211
+state filters=Rock||
+state queue=3
+state bar-title~City Noise
+capture rock
+# The highlighted row of the middle panel leaves 8 px on each side, up to the
+# lines between panels. (In the first one, the panel's ground blends with the
+# sidebar's and `centered` does not find the edge: measured by hand, 12 and
+# 12 screen px.)
+centered rock 99 611 964
+# The edge between the panels and the list (y=259: 30 % of the page) is dragged
+# 100 px; it is saved when let go.
+drag 800 259 800 359
+saved ui/trackBrowserHeight=311
+capture tall
+# When started again: the choice and the height.
+click 1300 13
+restart
+state filters=Rock|| 5
+state rows=3
+# Turned off from Settings: the list alone, with every track.
+click 1074 795
+windows 2
+focus last
+wait 0.8
+click 100 550                # "List only"
+saved ui/trackBrowser=false
+state filters=
+state rows=12

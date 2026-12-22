@@ -1,0 +1,34 @@
+# Settings › Audio › True-peak limiter: at the end of the processing it lowers
+# the peaks to the chosen ceiling (on the bit-perfect path it does not act, as
+# its help says). 02-loud: 1 kHz at −0.5 dBFS (tools/tones.py); the equalizer
+# with +3 dB of preamp takes it to +2.5 dBFS, which without the limiter clips at
+# 0. See sound-processing.txt.
+screen 2546 4200
+setting widgets/windows/settings=@Size(920 2700)
+setting appearance/language=es
+prepare python3 {repo}/tools/tones.py --library {rt}/p
+setting library/rescanOnStartup=true
+setting playback/repeat=2
+setting equalizer/enabled=true
+setting equalizer/preamp=3
+args {repo}/target/ui-live/tones/02-loud.flac
+state playing=true 5
+key ctrl+comma
+windows 2
+focus last
+wait 0.8
+click 578 67
+wait 0.8
+sound peak-l>-0.05 level-l>-0.1
+click 851 1647
+saved playback/limiter=true
+sound peak-l=-1.0±0.1 peak-r=-1.0±0.1
+# Ceiling: −3 dBTP.
+click 758 1647
+wait 0.4
+click 758 1818
+saved playback/limiterCeilingDb=-3
+sound peak-l=-3.0±0.1 peak-r=-3.0±0.1
+click 851 1647
+saved playback/limiter=false
+sound peak-l>-0.05

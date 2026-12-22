@@ -1,0 +1,10 @@
+# Settings › Audio: the dot of the chosen output stays in the middle of its
+# ring at any scale (at 165 %, interface 110 %, it came out 1 px off).
+# The Audio tab is at (578, 67) of the Settings window.
+windows 1
+click 1074 795
+windows 2
+focus last
+click 578 67
+wait 0.5
+capture audio

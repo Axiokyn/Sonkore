@@ -1,0 +1,14 @@
+# Opening a device of /dev/snd is not plugging anything in. When playing with
+# the DAC directly, Sonkore opens its node and PipeWire lets go of the card and
+# deletes its sink: the list of outputs changes without anything being
+# unplugged, and the status bar said "Sound device disconnected" with the first
+# song. Here a node is opened and closed (without being created or deleted)
+# while the DX1 leaves the list: no notice may appear.
+prepare mkdir -p {rt}/snd && cp -r {repo}/tests/asound {rt}/asound && touch {rt}/snd/pcmC2D0p
+env SONKORE_DEV_SND={rt}/snd
+env SONKORE_ASOUND_ROOT={rt}/asound
+windows 1
+wait 1
+sh head -4 {rt}/asound/cards > {rt}/cards && mv {rt}/cards {rt}/asound/cards && rm -r {rt}/asound/card2 && cat {rt}/snd/pcmC2D0p
+wait 3
+state message= 1

@@ -17,7 +17,7 @@ the parts below come from other projects and keep their own licenses.
 ## Rust crates built into the app
 
 The app is built from 400 crates (Linux and Windows together; the list,
-grouped by license, comes from `tools/licencias.py`). Each crate's copyright
+grouped by license, comes from `tools/licenses.py`). Each crate's copyright
 notices and license text are in [licenses/crates.txt](licenses/crates.txt),
 which the packages carry; the MPL-2.0 is in
 [licenses/MPL-2.0.txt](licenses/MPL-2.0.txt). Their licenses are all

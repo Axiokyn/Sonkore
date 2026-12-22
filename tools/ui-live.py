@@ -4,92 +4,92 @@ compositor (tools/wl-headless), a PipeWire of its own with a null sink
 (tests/pipewire: nothing reaches the desktop's sound) and the app, then runs
 scenario files and checks what happened.
 
-    tools/ui-live.py [options] scenario.txt...   (tools/escenarios/*.txt)
+    tools/ui-live.py [options] scenario.txt...   (tools/scenarios/*.txt)
       --app PATH            the binary (default target/debug/sonkore, built first)
-      --escalas 150,110     screen scales in % (default 150, the user's)
-      --interfaz 1.1        Settings › Interface scale (default 1.0)
-      --sin-audio           no PipeWire daemon (ALSA default silenced)
-      --hilos N             runs at once (default: half the cores)
+      --scales 150,110      screen scales in % (default 150)
+      --ui-scale 1.1        Settings › Interface scale (default 1.0)
+      --no-audio            no PipeWire daemon (ALSA default silenced)
+      --jobs N              runs at once (default: half the cores)
 
 Scenario lines (coordinates in the app's logical pixels at Interface scale
-100 %; multiplied by --interfaz):
-    ajuste SECCION/CLAVE=VALOR  a setting in sonkore.conf before the app starts
-    entorno CLAVE=VALOR         an environment variable for the app ({rt}: the
+100 %; multiplied by --ui-scale):
+    setting SECTION/KEY=VALUE   a setting in sonkore.conf before the app starts
+    env KEY=VALUE               an environment variable for the app ({rt}: the
                                 run's own folder, {repo}: the repository)
-    preparar COMANDO…           a shell command before the app starts ({rt}, {repo})
-    argumentos ARCHIVO…         files the app is started with (it plays them;
+    prepare COMMAND…            a shell command before the app starts ({rt}, {repo})
+    args FILE…                  files the app is started with (it plays them;
                                 a path with spaces between quotes)
-    requiere ARCHIVO            without it ({repo}…) the scenario is skipped
+    requires FILE               without it ({repo}…) the scenario is skipped
                                 (an optional test corpus)
-    interfaz X                  this scenario at Interface scale X, whatever
-                                --interfaz says (its coordinates times X)
-    pantalla W H                the screen's size in pixels (default 2546 1420):
+    ui-scale X                  this scenario at Interface scale X, whatever
+                                --ui-scale says (its coordinates times X)
+    screen W H                  the screen's size in pixels (default 2546 1420):
                                 with widgets/windows/settings=@Size(920 2700),
                                 a whole Settings tab without scrolling
-    sh COMANDO…                 a shell command, then and there ({rt}, {repo}
+    sh COMMAND…                 a shell command, then and there ({rt}, {repo}
                                 too, and {pid}: the app's process); it
                                 failing fails the scenario
                                 (any line of the file; e.g. appearance/backdrop=aurora)
-    esperar S                   sleep
-    mover X Y | clic X Y | dclic X Y | rclic X Y | rueda X Y DY
-    arrastrar X Y               a press there must ask to move the window
-    arrastre X0 Y0 X1 Y1        press, move, let go (sliders, the EQ's points)
-    tecla [ctrl+][shift+]NAME   a key (names in wl-headless/headless.c)
-    soltar-encima X Y RUTA…     files dragged over the window from a pretend file
+    wait S                      sleep
+    move X Y | click X Y | dclick X Y | rclick X Y | wheel X Y DY
+    drag-window X Y             a press there must ask to move the window
+    drag X0 Y0 X1 Y1            press, move, let go (sliders, the EQ's points)
+    key [ctrl+][shift+]NAME     a key (names in wl-headless/headless.c)
+    drag-over X Y PATH…         files dragged over the window from a pretend file
                                 manager ({rt}, {repo}; quotes for spaces); then
-    soltar | soltar-fuera       drops them, or the drag leaves
-    foco main|last|lasttop|N    which surface gets the input
-    escala N                    the screen's scale, in %
-    tamaño W H                  the compositor resizes the main window
-    estado CLAVE=VALOR [S]      waits (S s, default 3) until the app's state
-    estado CLAVE~REGEX [S]      (probe.rs) matches; CLAVE!=VALOR negates.
-    estado CLAVE>N [S]          numeric (position>1.0)
-    guardado SECCION/CLAVE=VALOR [S]  waits (S s, default 3) until sonkore.conf
+    drop | drag-leave           drops them, or the drag leaves
+    focus main|last|lasttop|N   which surface gets the input
+    scale N                     the screen's scale, in %
+    resize W H                  the compositor resizes the main window
+    state KEY=VALUE [S]         waits (S s, default 3) until the app's state
+    state KEY~REGEX [S]         (probe.rs) matches; KEY!=VALUE negates.
+    state KEY>N [S]             numeric (position>1.0)
+    saved SECTION/KEY=VALUE [S]  waits (S s, default 3) until sonkore.conf
                                 holds it (what Settings saved; ~REGEX, !~REGEX
                                 and != too)
-    sonido [S] COND… [Ts]       waits (T s, default 5) until what the app sent to
+    sound [S] COND… [Ts]        waits (T s, default 5) until what the app sent to
                                 its output over the last S s (default 1) meets
-                                every COND: CLAVE=V, CLAVE=N±T, CLAVE<N, CLAVE>N,
-                                CLAVE~REGEX, CLAVE!=V. Keys: salida tasa canales
-                                bits flotante dsd dop salidas silencio duracion,
-                                and nivel- pico- frec- desvio- preeco- with -i
-                                (left) or -d (right); see sound() (DSD: nivel, pico and
-                                frec from the 1-bit density, dsd_measures()).
+                                every COND: KEY=V, KEY=N±T, KEY<N, KEY>N,
+                                KEY~REGEX, KEY!=V. Keys: output rate channels
+                                bits float dsd dop outputs silence duration,
+                                and level- peak- freq- spread- preecho- with -l
+                                (left) or -r (right); see sound() (DSD: level, peak and
+                                freq from the 1-bit density, dsd_measures()).
                                 A scenario using it gets SONKORE_OUTPUT_TAP
                                 (crates/app/src/tap.rs).
                                 Without COND it prints every measure.
-    ventanas N [S]              waits until N toplevels are on screen
-    latencia NOMBRE MAX_MS [ventana]  the next input must give a new frame
-                                within MAX_MS (ventana: the first frame of a
+    windows N [S]               waits until N toplevels are on screen
+    latency NAME MAX_MS [window]  the next input must give a new frame
+                                within MAX_MS (window: the first frame of a
                                 new window or popup)
-    cpu NOMBRE S [MAX]          the app's CPU over S seconds, in % of one core
+    cpu NAME S [MAX]            the app's CPU over S seconds, in % of one core
                                 (fails above MAX when given)
-    perfil NOMBRE S             perf record of the app for S seconds; the top
-                                functions in target/ui-live/<run>/NOMBRE.txt
-    reiniciar                   waits for the app to quit (its close button
+    profile NAME S              perf record of the app for S seconds; the top
+                                functions in target/ui-live/<run>/NAME.txt
+    restart                     waits for the app to quit (its close button
                                 saves) and starts it again on the same profile
-    se-reinicia                 the app restarts itself (Settings › Restart):
+    restarts-itself             the app restarts itself (Settings › Restart):
                                 waits for it to quit cleanly and goes on with
                                 the one it started
-    captura NOMBRE              every surface to target/ui-live/<run>/NOMBRE-<k>.png
-    centrado NOMBRE Y X0 X1     in capture NOMBRE (the main window), along row Y
+    capture NAME                every surface to target/ui-live/<run>/NAME-<k>.png
+    centered NAME Y X0 X1       in capture NAME (the main window), along row Y
                                 from X0 to X1: what differs from the colour at
                                 X0 must leave the same room on both sides
                                 (±1 screen px). E.g. a menu row's highlight
-                                inside the menu's border. With "bordes" after
+                                inside the menu's border. With "edges" after
                                 X1, X0 and X1 are the ground's edges (a panel
                                 on a ground of about its colour).
-    liso NOMBRE Y X0 X1 [no]    in capture NOMBRE (NOMBRE-2 for the second
+    plain NAME Y X0 X1 [no]     in capture NAME (NAME-2 for the second
                                 window), row Y from X0 to X1 is one colour
                                 (±3 a channel); with "no", it is not. E.g.
                                 nothing but the ground where a line or a cut
                                 must not show.
-    carril NOMBRE Y X0 X1       in capture NOMBRE, along row Y from X0 to X1:
+    rail NAME Y X0 X1           in capture NAME, along row Y from X0 to X1:
                                 the scroll bar's thumb (the brightest run)
                                 leaves as much of its track (the colour next
                                 to it) on each side, to the screen pixel
                                 (k: 1 = main window, then in order of creation)
-    revisar NOMBRE              fails if a surface has see-through holes or
+    check NAME                  fails if a surface has see-through holes or
                                 pixels outside the damage the app reported
     # comment
 """
@@ -105,7 +105,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 OUT = REPO / "target" / "ui-live"
-TOUR = REPO / "target" / "ui-tour" / "perfil"
+TOUR = REPO / "target" / "ui-tour" / "profile"
 WL = REPO / "target" / "wl-headless"
 
 
@@ -132,7 +132,7 @@ def build_tools(audio):
             subprocess.run(["gcc", "-O1", "-o", str(testd), str(src), *flags], check=True)
     if not (TOUR / "data").exists():
         # The tour makes the test library (and builds the app).
-        subprocess.run([str(REPO / "tools/ui-tour.sh"), "pistas"], check=True, stdout=subprocess.DEVNULL)
+        subprocess.run([str(REPO / "tools/ui-tour.sh"), "tracks"], check=True, stdout=subprocess.DEVNULL)
 
 
 class Adopted:
@@ -217,7 +217,7 @@ class Session:
         end = time.time() + 10
         while not (self.rt / "wl-live").exists() and time.time() < end:
             if self.comp.poll() is not None:
-                raise Fail(f"el compositor terminó al arrancar (ver {self.comp_log})")
+                raise Fail(f"the compositor exited while starting (see {self.comp_log})")
             time.sleep(0.02)
         time.sleep(0.05)
         app_env = {
@@ -227,7 +227,7 @@ class Session:
             "XDG_CACHE_HOME": str(self.prof / "cache"),
             "ALSA_CONFIG_PATH": str(REPO / "tests/pipewire/alsa-null.conf"),
             "SONKORE_STATE_FILE": str(self.state_file),
-            # The cards are the test's (the same three as the user's computer,
+            # The cards are the test's (three of them,
             # DX1 as card 2), so the outputs listed don't depend on the machine.
             "SONKORE_ASOUND_ROOT": str(REPO / "tests/asound"),
         }
@@ -241,7 +241,7 @@ class Session:
         for command in prepare:
             done = subprocess.run(self.expand(command), shell=True, capture_output=True, text=True)
             if done.returncode != 0:
-                raise Fail(f"preparar terminó con {done.returncode}: {done.stderr.strip()[:200]}")
+                raise Fail(f"prepare exited with {done.returncode}: {done.stderr.strip()[:200]}")
         if app == "rust":
             binary = REPO / "target/debug/sonkore"
         else:
@@ -268,7 +268,7 @@ class Session:
         try:
             self.app_proc.wait(timeout=5)
         except subprocess.TimeoutExpired:
-            self.say("    reiniciar: la app no se cerró sola en 5 s (SIGTERM)")
+            self.say("    restart: the app did not quit by itself in 5 s (SIGTERM)")
             self.app_proc.terminate()
             self.app_proc.wait(timeout=3)
         self.procs.remove(self.app_proc)
@@ -283,9 +283,9 @@ class Session:
         try:
             code = self.app_proc.wait(timeout=8)
         except subprocess.TimeoutExpired:
-            raise Fail("se-reinicia: la app no se cerró en 8 s")
+            raise Fail("restarts-itself: the app did not quit in 8 s")
         if code != 0:
-            raise Fail(f"se-reinicia: la app terminó con {code}")
+            raise Fail(f"restarts-itself: the app exited with {code}")
         self.procs.remove(self.app_proc)
         mark = f"SONKORE_STATE_FILE={self.state_file}".encode()
         end = time.time() + 8
@@ -304,7 +304,7 @@ class Session:
                 self.ready()
                 return
             time.sleep(0.05)
-        raise Fail("se-reinicia: no arrancó otra app")
+        raise Fail("restarts-itself: no other app started")
 
     def send(self, line):
         self.comp.stdin.write(line + "\n")
@@ -320,13 +320,13 @@ class Session:
                 block = log.split("list-end")[before]
                 return re.findall(r"surface (\d+) (\w+) (\d+)x(\d+)", block)
             time.sleep(0.02)
-        raise Fail("el compositor no responde")
+        raise Fail("the compositor does not answer")
 
     def ready(self):
         end = time.time() + 15
         while time.time() < end:
             if self.app_proc.poll() is not None:
-                raise Fail(f"la app terminó al arrancar (ver {self.rt}/app.log)")
+                raise Fail(f"the app exited while starting (see {self.rt}/app.log)")
             if any(role == "toplevel" and int(w) > 0 for _, role, w, _ in self.surfaces()):
                 if not self.state_file.exists():
                     time.sleep(0.05)
@@ -334,7 +334,7 @@ class Session:
                 time.sleep(0.8)  # first frames, the library model, covers
                 return
             time.sleep(0.1)
-        raise Fail("no apareció la ventana en 15 s")
+        raise Fail("the window did not show up in 15 s")
 
     def state(self):
         try:
@@ -359,11 +359,11 @@ class Session:
                 time.sleep(0.01)
             ms = self.lat_results().get(name)
             if ms is None:
-                raise Fail(f"latencia {name}: ningún cuadro nuevo")
-            mark = "" if ms <= limit else "  ← LENTO"
-            self.say(f"    latencia {name}: {ms:.0f} ms (máx {limit:g}){mark}")
+                raise Fail(f"latency {name}: no new frame")
+            mark = "" if ms <= limit else "  ← SLOW"
+            self.say(f"    latency {name}: {ms:.0f} ms (max {limit:g}){mark}")
             if ms > limit:
-                raise Fail(f"latencia {name}: {ms:.0f} ms > {limit} ms")
+                raise Fail(f"latency {name}: {ms:.0f} ms > {limit} ms")
 
     def capture(self, name, prefix=""):
         stem = self.run_dir / f"{prefix}{name}"
@@ -388,7 +388,7 @@ class Session:
             self.app_proc.wait(timeout=3)
         except subprocess.TimeoutExpired:
             self.app_proc.kill()
-            self.say("    la app no terminó con SIGTERM en 3 s")
+            self.say("    the app did not exit on SIGTERM in 3 s")
         try:
             self.send("quit")
         except BrokenPipeError:
@@ -404,7 +404,7 @@ class Session:
         if crashed:
             keep = self.run_dir / "app.log"
             keep.write_text(log)
-            self.say(f"    la app se cayó o entró en pánico: {keep}")
+            self.say(f"    the app crashed or panicked: {keep}")
         shutil.rmtree(self.rt, ignore_errors=True)
         return not crashed
 
@@ -412,7 +412,7 @@ class Session:
 def check_state(sess, spec, timeout):
     m = re.match(r"([\w-]+)(!=|=|~|>|<)(.*)$", spec)
     if not m:
-        raise Fail(f"estado mal escrito: {spec}")
+        raise Fail(f"malformed state: {spec}")
     key, op, want = m.groups()
     end = time.time() + timeout
     got = None
@@ -428,18 +428,18 @@ def check_state(sess, spec, timeout):
             except ValueError:
                 pass
         if time.time() > end:
-            raise Fail(f"estado {spec}: quedó {key}={got!r} tras {timeout} s")
+            raise Fail(f"state {spec}: {key}={got!r} after {timeout} s")
         time.sleep(0.05)
 
 
 def sound(sess, seconds):
     """What the app's last output got over its last `seconds` (crates/app/src/tap.rs):
-    format, and per channel (i = left, d = right) the level (dB of a sine: RMS
+    format, and per channel (l = left, r = right) the level (dB of a sine: RMS
     + 3.01 dB, so a -12 dBFS tone reads -12), the peak (dBFS), the frequency
     (Hz, from rising zero crossings), the spread in LSBs of the quantizer's
-    grid (desvio: 0 for a constant without dither) and, for a click, the
-    pre-ringing (preeco: dB of the energy ahead of its peak, -200 for none;
-    the conversion filter's phase, escenarios/sonido-filtro.txt)."""
+    grid (spread: 0 for a constant without dither) and, for a click, the
+    pre-ringing (preecho: dB of the energy ahead of its peak, -200 for none;
+    the conversion filter's phase, scenarios/sound-filter.txt)."""
     import json
     from array import array
     folder = sess.rt / "tap"
@@ -453,8 +453,8 @@ def sound(sess, seconds):
     frame = 4 * ch
     size = raw.stat().st_size // frame * frame
     out = {
-        "salida": fmt["key"], "tasa": str(rate), "canales": str(ch), "bits": str(fmt["bits"]),
-        "flotante": str(fmt["float"]).lower(), "dsd": fmt["dsd"] or "no", "salidas": str(len(segments)),
+        "output": fmt["key"], "rate": str(rate), "channels": str(ch), "bits": str(fmt["bits"]),
+        "float": str(fmt["float"]).lower(), "dsd": fmt["dsd"] or "no", "outputs": str(len(segments)),
     }
     with open(raw, "rb") as f:
         # Silence at the start (the pause after a rate change), in ms.
@@ -470,7 +470,7 @@ def sound(sess, seconds):
                 lead += nz // ch
                 break
             lead += len(a) // ch
-        out["silencio"] = f"{lead * 1000 / rate:.0f}"
+        out["silence"] = f"{lead * 1000 / rate:.0f}"
         want = min(size, int(seconds * rate) * frame)
         f.seek(size - want)
         a = array("i")
@@ -478,7 +478,7 @@ def sound(sess, seconds):
     if not a:
         return out
     frames = len(a) // ch
-    out["duracion"] = f"{frames / rate:.2f}"
+    out["duration"] = f"{frames / rate:.2f}"
     if fmt["dsd"]:
         # DoP: the marker byte (0x05 / 0xFA, in turn) atop each word.
         top = [(v >> 24) & 0xFF for v in a[0::ch]]
@@ -486,24 +486,24 @@ def sound(sess, seconds):
         dsd_measures(out, a, ch, rate, fmt["dsd"] == "Dop")
         return out
     lsb = float(1 << (32 - fmt["quantizer"]))
-    for c, name in zip(range(min(ch, 2)), "id"):
+    for c, name in zip(range(min(ch, 2)), "lr"):
         x = a[c::ch]
         mean = sum(x) / frames
         rms = (sum(v * v for v in x) / frames) ** 0.5 / 2147483648.0
         peak = max(abs(v) for v in x) / 2147483648.0
         db = lambda v: 20 * __import__("math").log10(v) if v > 0 else -200.0
-        out[f"nivel-{name}"] = f"{db(rms * 2 ** 0.5):.1f}"
-        out[f"pico-{name}"] = f"{db(peak):.1f}"
-        out[f"desvio-{name}"] = f"{(sum((v - mean) ** 2 for v in x) / frames) ** 0.5 / lsb:.2f}"
+        out[f"level-{name}"] = f"{db(rms * 2 ** 0.5):.1f}"
+        out[f"peak-{name}"] = f"{db(peak):.1f}"
+        out[f"spread-{name}"] = f"{(sum((v - mean) ** 2 for v in x) / frames) ** 0.5 / lsb:.2f}"
         ups = [i - x[i - 1] / (x[i] - x[i - 1]) for i in range(1, frames) if x[i - 1] < 0 <= x[i]]
-        out[f"frec-{name}"] = f"{(len(ups) - 1) * rate / (ups[-1] - ups[0]):.1f}" if len(ups) > 2 and ups[-1] > ups[0] else "0"
+        out[f"freq-{name}"] = f"{(len(ups) - 1) * rate / (ups[-1] - ups[0]):.1f}" if len(ups) > 2 and ups[-1] > ups[0] else "0"
         # Pre-ringing of a click: the energy from 20 ms to 0.2 ms before the
         # loudest sample, in dB of the energy within 20 ms of it.
         p = max(range(frames), key=lambda i: abs(x[i]))
         lo, hi, lobe = max(0, p - rate // 50), min(frames, p + rate // 50), round(rate * 0.0002)
         pre = sum(v * v for v in x[lo:max(lo, p - lobe)])
         total = sum(v * v for v in x[lo:hi])
-        out[f"preeco-{name}"] = f"{10 * __import__('math').log10(pre / total):.1f}" if pre > 0 and total > 0 else "-200.0"
+        out[f"preecho-{name}"] = f"{10 * __import__('math').log10(pre / total):.1f}" if pre > 0 and total > 0 else "-200.0"
     return out
 
 
@@ -513,12 +513,12 @@ def dsd_measures(out, a, ch, rate, dop):
     does not matter for it), a third-order CIC down to ~11 kHz, then the same
     measures as PCM. 50 % modulation reads -6 dB (all ones is full scale, as
     DSD to PCM converts); the CIC's droop at the measured frequency is taken
-    back out. No desvio: there is no grid."""
+    back out. No spread: there is no grid."""
     import math
     bits = 16 if dop else 32
     mask = 0x00FFFF00 if dop else 0xFFFFFFFF
     m = max(1, round(rate / 11025))  # words per output sample
-    for c, name in zip(range(min(ch, 2)), "id"):
+    for c, name in zip(range(min(ch, 2)), "lr"):
         x = [(2 * bin(v & mask).count("1") - bits) / bits for v in a[c::ch]]
         for _ in range(3):  # moving averages of m words
             run, acc = [], 0.0
@@ -539,19 +539,19 @@ def dsd_measures(out, a, ch, rate, dop):
         rms = (sum(v * v for v in y) / len(y)) ** 0.5 / max(droop, 1e-9)
         peak = max(abs(v) for v in y)
         db = lambda v: 20 * math.log10(v) if v > 0 else -200.0
-        out[f"nivel-{name}"] = f"{db(rms * 2 ** 0.5):.1f}"
-        out[f"pico-{name}"] = f"{db(peak):.1f}"
-        out[f"frec-{name}"] = f"{freq:.1f}"
+        out[f"level-{name}"] = f"{db(rms * 2 ** 0.5):.1f}"
+        out[f"peak-{name}"] = f"{db(peak):.1f}"
+        out[f"freq-{name}"] = f"{freq:.1f}"
 
 
 def check_sound(sess, seconds, specs, timeout):
-    """Each spec: CLAVE=VALOR, CLAVE=N±T, CLAVE<N, CLAVE>N, CLAVE~REGEX,
-    CLAVE!=VALOR; all have to hold on the same measure."""
+    """Each spec: KEY=VALUE, KEY=N±T, KEY<N, KEY>N, KEY~REGEX,
+    KEY!=VALUE; all have to hold on the same measure."""
     parsed = []
     for spec in specs:
         m = re.match(r"([\w-]+)(!=|=|~|>|<)(.*)$", spec)
         if not m:
-            raise Fail(f"sonido mal escrito: {spec}")
+            raise Fail(f"malformed sound: {spec}")
         parsed.append(m.groups())
 
     def holds(got, op, want):
@@ -573,17 +573,17 @@ def check_sound(sess, seconds, specs, timeout):
 
     if not parsed:
         got = sound(sess, seconds)
-        sess.say("    sonido: " + " ".join(f"{k}={v}" for k, v in got.items()))
+        sess.say("    sound: " + " ".join(f"{k}={v}" for k, v in got.items()))
         return
     end = time.time() + timeout
     while True:
         got = sound(sess, seconds)
         if all(holds(got.get(k), op, w) for k, op, w in parsed):
-            sess.say("    sonido: " + " ".join(f"{k}={got.get(k)}" for k, _, _ in parsed))
+            sess.say("    sound: " + " ".join(f"{k}={got.get(k)}" for k, _, _ in parsed))
             return
         if time.time() > end:
-            shown = " ".join(f"{k}={got.get(k)}" for k in dict.fromkeys([k for k, _, _ in parsed] + ["salida", "tasa", "nivel-i", "nivel-d"]))
-            raise Fail(f"sonido {' '.join(specs)}: medido {shown}")
+            shown = " ".join(f"{k}={got.get(k)}" for k in dict.fromkeys([k for k, _, _ in parsed] + ["output", "rate", "level-l", "level-r"]))
+            raise Fail(f"sound {' '.join(specs)}: measured {shown}")
         time.sleep(0.2)
 
 
@@ -610,7 +610,7 @@ def saved_settings(conf):
 def check_saved(sess, spec, timeout):
     m = re.match(r"([\w/%-]+)(!=|!~|=|~)(.*)$", spec)
     if not m:
-        raise Fail(f"guardado mal escrito: {spec}")
+        raise Fail(f"malformed saved: {spec}")
     key, op, want = m.groups()
     end = time.time() + timeout
     while True:
@@ -620,7 +620,7 @@ def check_saved(sess, spec, timeout):
         if op == "~" and got is not None and re.search(want, got): return
         if op == "!~" and (got is None or not re.search(want, got)): return
         if time.time() > end:
-            raise Fail(f"guardado {spec}: quedó {key}={got!r} tras {timeout} s")
+            raise Fail(f"saved {spec}: {key}={got!r} after {timeout} s")
         time.sleep(0.05)
 
 
@@ -640,44 +640,44 @@ def run_scenario(path, app, scale, ui_scale, audio, tag):
         # A file the scenario needs and the machine may lack (an optional
         # test corpus): without it the scenario is skipped, not failed.
         for l in text:
-            if l.startswith("requiere "):
+            if l.startswith("requires "):
                 need = Path(l.split(None, 1)[1].strip().replace("{repo}", str(REPO)))
                 if not need.exists():
-                    return True, f"  OMITIDO {tag}: falta {need}"
+                    return True, f"  SKIPPED {tag}: {need} is missing"
         # Its own interface scale (one that a restart changes, for instance).
-        own_ui = [l.split()[1] for l in text if l.startswith("interfaz ")]
+        own_ui = [l.split()[1] for l in text if l.startswith("ui-scale ")]
         if own_ui:
             ui_scale = float(own_ui[-1])
-        settings = [l.split(None, 1)[1].strip() for l in text if l.startswith("ajuste ")]
-        env = [l.split(None, 1)[1].strip() for l in text if l.startswith("entorno ")]
-        prepare = [l.split(None, 1)[1].strip() for l in text if l.startswith("preparar ")]
-        screen = [l.split()[1:3] for l in text if l.startswith("pantalla ")]
+        settings = [l.split(None, 1)[1].strip() for l in text if l.startswith("setting ")]
+        env = [l.split(None, 1)[1].strip() for l in text if l.startswith("env ")]
+        prepare = [l.split(None, 1)[1].strip() for l in text if l.startswith("prepare ")]
+        screen = [l.split()[1:3] for l in text if l.startswith("screen ")]
         # shlex: a path with spaces goes between quotes
-        app_args = [a for l in text if l.startswith("argumentos ") for a in shlex.split(l)[1:]]
+        app_args = [a for l in text if l.startswith("args ") for a in shlex.split(l)[1:]]
         sess = Session(app, scale, ui_scale, audio, run_dir, say, settings, env, prepare,
                        screen=f"{screen[-1][0]}x{screen[-1][1]}" if screen else None, args=app_args,
-                       tap=any(l.split()[:1] == ["sonido"] for l in text),
-                       dnd=any(l.split()[:1] in (["soltar-encima"], ["soltar"]) for l in text))
+                       tap=any(l.split()[:1] == ["sound"] for l in text),
+                       dnd=any(l.split()[:1] in (["drag-over"], ["drop"]) for l in text))
         for n, raw in enumerate(text, 1):
             line = raw.split("#", 1)[0].strip()
             if not line:
                 continue
             cmd, *a = line.split()
-            if cmd in ("ajuste", "entorno", "preparar", "pantalla", "argumentos", "requiere", "interfaz"):
+            if cmd in ("setting", "env", "prepare", "screen", "args", "requires", "ui-scale"):
                 continue
             try:
-                if cmd == "esperar":
+                if cmd == "wait":
                     time.sleep(float(a[0]))
                 elif cmd == "sh":
                     done = subprocess.run(sess.expand(line.split(None, 1)[1]), shell=True, capture_output=True, text=True)
                     if done.returncode != 0:
-                        raise Fail(f"sh terminó con {done.returncode}: {done.stderr.strip()[:200]}")
-                elif cmd in ("mover", "clic", "dclic", "rclic"):
+                        raise Fail(f"sh exited with {done.returncode}: {done.stderr.strip()[:200]}")
+                elif cmd in ("move", "click", "dclick", "rclick"):
                     x, y = float(a[0]) * ui_scale, float(a[1]) * ui_scale
-                    extra = {"mover": [], "clic": ["click"], "dclic": ["dclick"], "rclic": ["rclick"]}[cmd]
+                    extra = {"move": [], "click": ["click"], "dclick": ["dclick"], "rclick": ["rclick"]}[cmd]
                     sess.input(f"move {x} {y}", *extra)
                     time.sleep(0.15)
-                elif cmd == "arrastrar":
+                elif cmd == "drag-window":
                     # A press that should move the window (a title bar, the
                     # mini player's empty space): the compositor must get
                     # xdg_toplevel.move.
@@ -688,8 +688,8 @@ def run_scenario(path, app, scale, ui_scale, audio, tag):
                     time.sleep(0.15)
                     now = sess.result_file.read_text() if sess.result_file.exists() else ""
                     if "moved toplevel" not in now[len(before):]:
-                        raise Fail("arrastrar: la ventana no pidió moverse")
-                elif cmd == "arrastre":
+                        raise Fail("drag-window: the window did not ask to move")
+                elif cmd == "drag":
                     # Press at X0 Y0, move to X1 Y1 in steps, let go (a slider,
                     # a point of the equalizer's graph).
                     x0, y0, x1, y1 = (float(v) * ui_scale for v in a[:4])
@@ -709,18 +709,18 @@ def run_scenario(path, app, scale, ui_scale, audio, tag):
                     say(f"    cpu {a[0]}: {pct:.1f} %")
                     if len(a) > 2 and pct > float(a[2]):
                         raise Fail(f"cpu {a[0]}: {pct:.1f} % > {a[2]} %")
-                elif cmd == "perfil":
+                elif cmd == "profile":
                     data = run_dir / f"{a[0]}.perf.data"
                     subprocess.run(["perf", "record", "-F", "999", "-g", "-o", str(data), "-p", str(sess.app_proc.pid), "--", "sleep", a[1]],
                                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                     top = subprocess.run(["perf", "report", "-i", str(data), "--stdio", "--no-children", "--percent-limit", "1.5",
                                           "--sort", "dso,symbol", "-g", "none"], capture_output=True, text=True).stdout
                     (run_dir / f"{a[0]}.txt").write_text(top)
-                    say(f"    perfil {a[0]}: {run_dir / (a[0] + '.txt')}")
-                elif cmd == "rueda":
+                    say(f"    profile {a[0]}: {run_dir / (a[0] + '.txt')}")
+                elif cmd == "wheel":
                     sess.input(f"move {float(a[0]) * ui_scale} {float(a[1]) * ui_scale}", f"axis {a[2]}")
                     time.sleep(0.15)
-                elif cmd == "soltar-encima":
+                elif cmd == "drag-over":
                     # Files dragged from a "file manager" over the window
                     # (Wayland: wl_data_device), to X Y.
                     from urllib.parse import quote
@@ -728,58 +728,58 @@ def run_scenario(path, app, scale, ui_scale, audio, tag):
                     uris = " ".join("file://" + quote(p) for p in paths)
                     sess.send(f"dnd-enter {float(a[0]) * ui_scale} {float(a[1]) * ui_scale} {uris}")
                     time.sleep(0.3)
-                elif cmd == "soltar":
+                elif cmd == "drop":
                     sess.send("dnd-drop")
                     time.sleep(0.3)
-                elif cmd == "soltar-fuera":
+                elif cmd == "drag-leave":
                     sess.send("dnd-leave")
                     time.sleep(0.2)
-                elif cmd == "tecla":
+                elif cmd == "key":
                     sess.input(f"key {a[0]}")
                     time.sleep(0.15)
-                elif cmd == "foco":
+                elif cmd == "focus":
                     sess.send(f"focus {a[0]}")
-                elif cmd == "escala":
+                elif cmd == "scale":
                     sess.send(f"scale {round(float(a[0]) * 1.2)}")
                     time.sleep(0.5)
-                elif cmd == "tamaño":
+                elif cmd == "resize":
                     sess.send(f"resize {a[0]} {a[1]}")
                     time.sleep(0.5)
-                elif cmd == "estado":
+                elif cmd == "state":
                     timeout = 3.0
                     if len(a) > 1 and re.fullmatch(r"[\d.]+", a[-1]):
                         timeout = float(a.pop())
                     check_state(sess, " ".join(a), timeout)
-                elif cmd == "sonido":
+                elif cmd == "sound":
                     seconds, timeout = 1.0, 5.0
                     if a and re.fullmatch(r"[\d.]+", a[0]):
                         seconds = float(a.pop(0))
                     if a and re.fullmatch(r"\d+(\.\d+)?s", a[-1]):
                         timeout = float(a.pop()[:-1])
                     check_sound(sess, seconds, a, timeout)
-                elif cmd == "guardado":
+                elif cmd == "saved":
                     timeout = 3.0
                     if len(a) > 1 and re.fullmatch(r"[\d.]+", a[-1]):
                         timeout = float(a.pop())
                     check_saved(sess, " ".join(a), timeout)
-                elif cmd == "ventanas":
+                elif cmd == "windows":
                     want, end = int(a[0]), time.time() + (float(a[1]) if len(a) > 1 else 3.0)
                     while True:
                         tops = [s for s in sess.surfaces() if s[1] == "toplevel" and int(s[2]) > 0]
                         if len(tops) == want:
                             break
                         if time.time() > end:
-                            raise Fail(f"ventanas: hay {len(tops)}, se esperaban {want}")
+                            raise Fail(f"windows: there are {len(tops)}, {want} expected")
                         time.sleep(0.1)
-                elif cmd == "latencia":
-                    sess.pending_lat = (a[0], float(a[1]), len(a) > 2 and a[2] == "ventana")
-                elif cmd == "captura":
+                elif cmd == "latency":
+                    sess.pending_lat = (a[0], float(a[1]), len(a) > 2 and a[2] == "window")
+                elif cmd == "capture":
                     captures += sess.capture(a[0])
-                elif cmd == "se-reinicia":
+                elif cmd == "restarts-itself":
                     sess.restarted_by_itself()
-                elif cmd == "carril":
+                elif cmd == "rail":
                     # The track and the panel beside it differ by a few
-                    # levels, too little for "centrado" (the mini's list frame is 3
+                    # levels, too little for "centered" (the mini's list frame is 3
                     # off): the track is the flat colour next to the thumb, ±1.
                     from PIL import Image
                     k = scale / 100 * ui_scale
@@ -799,12 +799,12 @@ def run_scenario(path, app, scale, ui_scale, audio, tag):
                         left += 1
                     while last + right + 1 < x1 and near(px(last + right + 1), track_r, 1):
                         right += 1
-                    say(f"    carril {a[0]}: barra de {last - first + 1} px, {left} px de carril a la izquierda, {right} a la derecha")
+                    say(f"    rail {a[0]}: a bar of {last - first + 1} px, {left} px of track on the left, {right} on the right")
                     if left != right or not near(track_l, track_r, 3):
-                        raise Fail(f"carril: {left} px a la izquierda y {right} a la derecha (en {run_dir / (a[0] + '-1.png')})")
-                elif cmd == "reiniciar":
+                        raise Fail(f"rail: {left} px on the left and {right} on the right (in {run_dir / (a[0] + '-1.png')})")
+                elif cmd == "restart":
                     sess.restart()
-                elif cmd == "liso":
+                elif cmd == "plain":
                     from PIL import Image
                     k = scale / 100 * ui_scale
                     path = run_dir / f"{a[0]}.png"
@@ -817,10 +817,10 @@ def run_scenario(path, app, scale, ui_scale, audio, tag):
                     want_plain = not (len(a) > 4 and a[4] == "no")
                     if want_plain and odd is not None:
                         c = img.getpixel((odd, y))
-                        raise Fail(f"liso: en y={a[1]}, #{c[0]:02x}{c[1]:02x}{c[2]:02x} en x={odd / k:.1f} sobre #{first[0]:02x}{first[1]:02x}{first[2]:02x} (en {path})")
+                        raise Fail(f"plain: at y={a[1]}, #{c[0]:02x}{c[1]:02x}{c[2]:02x} at x={odd / k:.1f} over #{first[0]:02x}{first[1]:02x}{first[2]:02x} (in {path})")
                     if not want_plain and odd is None:
-                        raise Fail(f"liso: en y={a[1]} todo es #{first[0]:02x}{first[1]:02x}{first[2]:02x}, de {a[2]} a {a[3]} (en {path})")
-                elif cmd == "centrado":
+                        raise Fail(f"plain: at y={a[1]} everything is #{first[0]:02x}{first[1]:02x}{first[2]:02x}, from {a[2]} to {a[3]} (in {path})")
+                elif cmd == "centered":
                     # X0 and X1 only need to be near the menu's inner edges: from
                     # the row's middle (inside the highlight) the highlight runs
                     # out to the menu's ground on each side, and the gap is the
@@ -834,16 +834,16 @@ def run_scenario(path, app, scale, ui_scale, audio, tag):
                     is_ground = lambda x: max(abs(u - v) for u, v in zip(img.getpixel((x, y)), ground)) <= 12
                     mid = (x0 + x1) // 2
                     if is_ground(mid):
-                        raise Fail(f"centrado: nada resaltado en el medio de y={a[1]}")
+                        raise Fail(f"centered: nothing highlighted in the middle of y={a[1]}")
                     first = mid
                     while first > 0 and not is_ground(first - 1):
                         first -= 1
                     last = mid
                     while last < img.width - 1 and not is_ground(last + 1):
                         last += 1
-                    # "bordes": X0 and X1 are the ground's own edges (a panel
+                    # "edges": X0 and X1 are the ground's own edges (a panel
                     # on a ground of nearly its colour, nothing to stop at).
-                    walls = len(a) > 4 and a[4] == "bordes"
+                    walls = len(a) > 4 and a[4] == "edges"
                     lo, hi = (x0, x1 - 1) if walls else (0, img.width - 1)
                     edge0, edge1 = first, last
                     while edge0 > lo and is_ground(edge0 - 1):
@@ -851,10 +851,10 @@ def run_scenario(path, app, scale, ui_scale, audio, tag):
                     while edge1 < hi and is_ground(edge1 + 1):
                         edge1 += 1
                     left, right = first - edge0, edge1 - last
-                    say(f"    centrado {a[0]}: {left} px a la izquierda, {right} a la derecha")
+                    say(f"    centered {a[0]}: {left} px on the left, {right} on the right")
                     if abs(left - right) > 1:
-                        raise Fail(f"centrado: {left} px a la izquierda y {right} a la derecha (en {run_dir / (a[0] + '-1.png')})")
-                elif cmd == "revisar":
+                        raise Fail(f"centered: {left} px on the left and {right} on the right (in {run_dir / (a[0] + '-1.png')})")
+                elif cmd == "check":
                     before = sess.result_file.read_text()
                     sess.send(f"check {a[0]}")
                     sess.surfaces()
@@ -862,22 +862,22 @@ def run_scenario(path, app, scale, ui_scale, audio, tag):
                     for l in sess.result_file.read_text()[len(before):].splitlines():
                         f = l.split()
                         if len(f) >= 7 and (int(f[-2]) or int(f[-1])):
-                            bad.append(f"{f[-6]} {f[-5]} {f[-4]}x{f[-3]}: {f[-2]} px transparentes, {f[-1]} px fuera del daño")
+                            bad.append(f"{f[-6]} {f[-5]} {f[-4]}x{f[-3]}: {f[-2]} transparent px, {f[-1]} px outside the damage")
                     if bad:
-                        raise Fail("revisar: " + "; ".join(bad) + f" (volcados en {run_dir})")
+                        raise Fail("check: " + "; ".join(bad) + f" (dumps in {run_dir})")
                 else:
-                    raise Fail(f"comando desconocido: {cmd}")
+                    raise Fail(f"unknown command: {cmd}")
             except Fail as e:
                 raise Fail(f"{path.name}:{n} «{raw.strip()}»: {e}")
         ok = True
     except Fail as e:
-        say(f"    FALLÓ {e}")
+        say(f"    FAILED {e}")
         try:
             if sess:
-                captures += sess.capture("al-fallar")
+                captures += sess.capture("on-failure")
                 st = sess.state()
                 if st:
-                    say("    estado: " + ", ".join(f"{k}={v}" for k, v in st.items() if v))
+                    say("    state: " + ", ".join(f"{k}={v}" for k, v in st.items() if v))
         except Exception:
             pass
         ok = False
@@ -888,7 +888,7 @@ def run_scenario(path, app, scale, ui_scale, audio, tag):
                     shutil.copy(sess.rt / log, run_dir / log)
         if sess and not sess.close():
             ok = False
-    lines.insert(0, f"  {'OK   ' if ok else 'FALLÓ'} {tag} ({time.time() - t0:.1f} s)" + (f" — capturas en {run_dir}" if captures else ""))
+    lines.insert(0, f"  {'OK    ' if ok else 'FAILED'} {tag} ({time.time() - t0:.1f} s)" + (f" — captures in {run_dir}" if captures else ""))
     return ok, "\n".join(lines)
 
 
@@ -899,14 +899,14 @@ def main():
     while args:
         x = args.pop(0)
         if x == "--app": app = args.pop(0)
-        elif x == "--escalas": scales = [float(s) for s in args.pop(0).split(",")]
-        elif x == "--interfaz": ui_scale = float(args.pop(0))
-        elif x == "--sin-audio": audio = False
-        elif x == "--hilos": workers = int(args.pop(0))
+        elif x == "--scales": scales = [float(s) for s in args.pop(0).split(",")]
+        elif x == "--ui-scale": ui_scale = float(args.pop(0))
+        elif x == "--no-audio": audio = False
+        elif x == "--jobs": workers = int(args.pop(0))
         elif x in ("-h", "--help"): print(__doc__); return 0
         else: files.append(Path(x))
     if not files:
-        files = sorted((REPO / "tools/escenarios").glob("*.txt"))
+        files = sorted((REPO / "tools/scenarios").glob("*.txt"))
     build_tools(audio)
     if app == "rust":
         subprocess.run(["cargo", "build", "--quiet", "--manifest-path", str(REPO / "Cargo.toml"), "-p", "sonkore"], check=True)
@@ -925,7 +925,7 @@ def main():
     for ok, report in results:
         print(report)
         failed += not ok
-    print(f"{'todo bien' if not failed else f'{failed} fallaron'}")
+    print(f"{'all good' if not failed else f'{failed} failed'}")
     return 1 if failed else 0
 
 

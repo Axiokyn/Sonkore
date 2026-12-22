@@ -31,8 +31,8 @@ pub const CATALOG: [ColumnDef; 21] = [
     ColumnDef { key: "year", title: "Year", width: 60.0, fixed: false, badge: false },
     ColumnDef { key: "trackNo", title: "Track", width: 60.0, fixed: false, badge: false },
     ColumnDef { key: "discNo", title: "Disc", width: 52.0, fixed: false, badge: false },
-    // Time and Format start out as the user set them (measured on their
-    // screenshots at 165 %, 2026-11-24 and 11-28): Format 113, never under
+    // Time and Format start out as requested (measured on screenshots at
+    // 165 %, 2026-11-24 and 11-28): Format 113, never under
     // its widest badge, and Time 79.
     ColumnDef { key: "duration", title: "Time", width: 79.0, fixed: false, badge: false },
     ColumnDef { key: "format", title: "Format", width: 113.0, fixed: false, badge: true },

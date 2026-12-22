@@ -26,7 +26,7 @@ finish-args:
   # The library may be anywhere (other disks, /run/media…), and it is only
   # read; lists and presets are saved through the file chooser portal.
   - --filesystem=host:ro
-  # Covers from the internet (Ajustes › Biblioteca).
+  # Covers from the internet (Settings › Library).
   - --share=network
   # MPRIS, which is also the single instance (a second launch hands its files
   # over); `.instance<pid>` when the name is taken.

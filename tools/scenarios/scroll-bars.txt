@@ -1,0 +1,18 @@
+# The scroll bars: hidden while the list is still, visible while it scrolls
+# and up to 0.9 s after. Rust left Slint's bar always in sight in Albums,
+# Artists/Genres and Now playing.
+resize 760 640
+wait 1
+click 70 214
+state page=albums
+wait 1.2
+capture albums-still
+wheel 400 300 3
+wait 0.3
+capture albums-scrolling
+wait 1.6
+capture albums-after
+click 70 94
+state page=playing
+wait 1.2
+capture playing-still

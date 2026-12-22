@@ -586,7 +586,7 @@ pub fn hinted_width(text: &str, px: f32, weight: u16, spacing: f32) -> f32 {
     let Some(face) = crate::fonts::face(weight) else { return text.chars().count() as f32 * px * 0.55 };
     let scale = px / face.units_per_em() as f32;
     // Inter's advances are hinted: a few glyphs are a pixel off the rounded
-    // design advance (tools/avances-hinteados.py).
+    // design advance (tools/hinted-advances.py).
     let inter = crate::fonts::is_inter();
     let w = [400u16, 500, 600, 700].into_iter().min_by_key(|w| w.abs_diff(weight)).unwrap_or(400);
     let hinted = |c: char| {

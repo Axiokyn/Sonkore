@@ -1,0 +1,22 @@
+# Settings › Interface scale back to 100 % and "Restart now": the new app has to
+# come up at 100 %. It inherited SLINT_SCALE_FACTOR_MULTIPLIER from the one that
+# was restarting, and main.rs only set it with a scale other than 100 %: it
+# stayed at 125 % and asked for a restart again (2026-12-13).
+ui-scale 1.25
+setting appearance/language=es
+windows 1
+state ui-scale=1.250
+key ctrl+comma
+windows 2
+focus last
+wait 0.8
+# Scale: 100 % is option 3 (256 + 43 + 3·32).
+click 807 256
+wait 0.4
+click 807 395
+saved appearance/uiScale=1
+wait 0.4
+# "Restart now", in the notice at the top.
+click 807 137
+restarts-itself
+state ui-scale=1.000

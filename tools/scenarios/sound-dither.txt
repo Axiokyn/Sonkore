@@ -1,0 +1,32 @@
+# Settings › Audio › Dither: with the DSP active (digital volume at 50 %), a
+# constant comes out constant without dither and with half an LSB of noise with
+# TPDF. 03-constant: 0.25 on both channels (tools/tones.py). PipeWire's output is
+# 24 bits: noise shaping only acts up to 20 bits and there it is TPDF.
+screen 2546 4200
+setting widgets/windows/settings=@Size(920 2700)
+setting appearance/language=es
+prepare python3 {repo}/tools/tones.py --library {rt}/p
+setting library/rescanOnStartup=true
+setting playback/repeat=2
+setting playback/volumeMode=0
+setting playback/volume=0.5
+setting playback/ditherMode=0
+args {repo}/target/ui-live/tones/03-constant.flac
+state playing=true 5
+key ctrl+comma
+windows 2
+focus last
+wait 0.8
+click 578 67
+wait 0.8
+sound spread-l=0 spread-r=0 peak-l=-18.1±0.1
+click 796 1687
+wait 0.4
+click 796 1762
+saved playback/ditherMode=1
+sound spread-l=0.5±0.1 spread-r=0.5±0.1
+click 796 1687
+wait 0.4
+click 796 1730
+saved playback/ditherMode=0
+sound spread-l=0 spread-r=0

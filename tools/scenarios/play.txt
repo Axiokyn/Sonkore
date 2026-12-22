@@ -1,0 +1,14 @@
+# A double click anywhere on the row plays it, and the audio comes out (it
+# reaches the test sink: the position advances). Window of 1320x840 logical px.
+state page=tracks
+state tracks=12
+latency double-click 150
+dclick 900 113            # row 1, on an empty area (not over the title)
+state playing=true
+state path~/01\.flac$
+state device~^pipewire\|test-sink$
+state position>1.0 5    # the output consumes: the audio really runs
+capture playing
+latency space 150
+key space
+state playing=false

@@ -1,0 +1,77 @@
+# The mini's list is laid out again when the density changes in Settings with
+# the mini open (bug of 2026-11-22: the covers' column stayed and the covers hid
+# the titles). Comfortable: covers, the first column at x=70; Compact: no
+# covers, x=36. From Compact to Comfortable, as it happened. It is the mini's own
+# density (Settings › Appearance › Mini player).
+setting ui/compactPlaylist=true
+setting appearanceCompact/values="{\"listDensity\":\"compact\"}"
+wait 1
+dclick 900 113
+state playing=true
+click 1028 797            # the mini
+wait 1.5
+state mini-x=36
+key ctrl+comma
+windows 2 5
+wait 1
+focus last
+click 363 67              # Appearance
+wait 0.6
+click 260 176             # Mini player
+wait 0.5
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wheel 460 500 60
+wait 0.6
+capture settings
+click 219 560             # List density: Comfortable
+state density=comfortable
+state mini-x=70
+focus main
+wait 0.5
+capture mini-comfortable

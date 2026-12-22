@@ -33,22 +33,22 @@ echo "corpus in $out"
 
 # A CD image and its sheet (the sheet names a .wav, the image is a .flac).
 mkdir -p "$out/cue"
-flac -s -f -o "$out/cue/imagen.flac" "$out/album/long.wav"
-cat > "$out/cue/imagen.cue" <<'CUE'
+flac -s -f -o "$out/cue/image.flac" "$out/album/long.wav"
+cat > "$out/cue/image.cue" <<'CUE'
 REM GENRE Rock
 REM DATE 1999
-PERFORMER "Banda CUE"
-TITLE "Disco CUE"
-FILE "imagen.wav" WAVE
+PERFORMER "CUE Band"
+TITLE "CUE Disc"
+FILE "image.wav" WAVE
   TRACK 01 AUDIO
-    TITLE "Uno"
+    TITLE "One"
     INDEX 01 00:00:00
   TRACK 02 AUDIO
-    TITLE "Dos"
+    TITLE "Two"
     INDEX 00 00:03:50
     INDEX 01 00:04:00
   TRACK 03 AUDIO
-    TITLE "Tres"
+    TITLE "Three"
     INDEX 01 00:08:37
 CUE
 
@@ -80,8 +80,8 @@ ff -i "$F/src-16-48.wav" -c:a libopus -b:a 128k "$F/opus-in-ogg.ogg"
 ff -i "$F/src-16-48.wav" -c:a libopus -b:a 128k "$F/opus.webm"
 # A WavPack CD image with its sheet (the sheet names a .wav).
 mkdir -p "$F/cue"
-ff -i "$out/album/long.wav" -c:a wavpack "$F/cue/imagen.wv"
-sed 's/^PERFORMER .*/PERFORMER "Banda WV"/' "$out/cue/imagen.cue" > "$F/cue/imagen.cue"
+ff -i "$out/album/long.wav" -c:a wavpack "$F/cue/image.wv"
+sed 's/^PERFORMER .*/PERFORMER "WV Band"/' "$out/cue/image.cue" > "$F/cue/image.cue"
 # The album's three tracks as WavPack: gapless through FFmpeg too.
 mkdir -p "$F/album"
 for i in 1 2 3; do ff -i "$out/album/part$i.wav" -c:a wavpack "$F/album/0$i.wv"; done

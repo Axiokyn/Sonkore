@@ -1,0 +1,17 @@
+# In the mini, a click outside the search box takes the keyboard away from it
+# (bug of 2026-11-22: it kept the focus).
+setting ui/compactPlaylist=true
+wait 1
+dclick 900 113
+state playing=true
+click 1028 797            # the mini
+wait 1.5
+key ctrl+f
+wait 0.4
+key a
+state mini-search=a
+click 300 140             # the toolbar, between buttons
+key b                  # it no longer types into the field
+wait 0.3
+state mini-search=a
+capture unfocused

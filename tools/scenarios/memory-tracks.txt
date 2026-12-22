@@ -1,0 +1,13 @@
+# "Play from memory" reads a window ahead (up to 32 MB), not the whole file:
+# with two 24/96 FLACs of 64 MB (the playing one and the next, opened for the
+# gapless join) its own memory does not go over 60 MB (~33 after 6 s). Both
+# files whole in RAM took 134 MB (335 MB with a real hi-res library), and with
+# the whole window from the start, 78: the next one waits with 8 MB and the
+# window grows with what is read (2026-12-03). The waveform reads from the disk.
+prepare python3 {repo}/tools/big-tracks.py
+setting playback/playFromMemory=true
+args {repo}/target/ui-live/big-tracks/1.flac {repo}/target/ui-live/big-tracks/2.flac
+state playing=true 10
+state position>4.0 15
+wait 2
+sh python3 {repo}/tools/memory.py {pid} playing --max-own 60

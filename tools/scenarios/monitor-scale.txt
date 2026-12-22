@@ -1,0 +1,23 @@
+# A window that goes to a monitor with another scale is drawn whole in its
+# first frame at the new size. softbuffer kept the buffer's age when it changed
+# its size: Sonkore repainted only what had changed on top of the old image read
+# with another width, and in KWin, with one monitor at 100 % and another at
+# 150 %, Settings was left striped and with copies piled up (2026-11-25).
+env SONKORE_FRAME_DUMP={rt}/frames
+setting appearance/language=es
+windows 1
+key ctrl+comma
+windows 2
+focus last
+wait 1
+# Something that changes, so that there are partial frames before the change of scale.
+click 365 67
+wait 0.6
+scale 100
+wait 1
+click 120 67
+wait 0.6
+scale 150
+wait 1
+capture settings
+sh python3 {repo}/tools/whole-frames.py {rt}/frames/frames.log

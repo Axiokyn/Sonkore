@@ -1,0 +1,10 @@
+# A click on the folder the music plays from opens the folder with the playing
+# track selected and in sight (requested on 2026-11-22).
+wait 1
+dclick 900 341            # row 5: the second track of "Light of the North"
+state playing=true
+click 110 452             # "Light of the North" in the sidebar
+wait 0.5
+state page=folders
+state cursor=1
+capture folder

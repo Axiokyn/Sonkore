@@ -1,0 +1,34 @@
+# Settings › Audio › Convolution: "Load…" asks with zenity (a fake one that
+# answers 10-impulse.wav: one sample at 0.5, −6 dB) and the filter is applied to
+# what is playing; "Remove" takes it out. 01-left: −12 dBFS (tools/tones.py).
+screen 2546 4200
+setting widgets/windows/settings=@Size(920 2700)
+setting appearance/language=es
+prepare python3 {repo}/tools/tones.py --library {rt}/p
+prepare mkdir -p {rt}/bin && printf '#!/bin/sh\necho "{repo}/target/ui-live/tones/10-impulse.wav"\n' > {rt}/bin/zenity && chmod +x {rt}/bin/zenity
+env PATH={rt}/bin:/usr/bin:/bin
+setting library/rescanOnStartup=true
+setting playback/repeat=2
+args {repo}/target/ui-live/tones/01-left.flac
+state playing=true 5
+key ctrl+comma
+windows 2
+focus last
+wait 0.8
+click 578 67
+wait 0.8
+sound level-l=-12±0.2
+click 835 1527
+saved playback/convolution=true
+saved playback/convolutionFile~10-impulse.wav
+sound level-l=-18±0.3 freq-l=1000±1
+# Once loaded, the row has a switch, "Change…" and "Remove".
+click 677 1527
+saved playback/convolution=false
+sound level-l=-12±0.2
+click 677 1527
+saved playback/convolution=true
+sound level-l=-18±0.3
+click 849 1527
+saved playback/convolutionFile=
+sound level-l=-12±0.2

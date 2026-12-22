@@ -1,0 +1,29 @@
+# Settings › General › Desktop integration: each switch is touched with the
+# mouse and gets saved. MPRIS applies right away (before, only at startup:
+# turning it off did nothing until a restart). The tray icon does not show in
+# the test (there is no session bus nor tray): what is tested is that it is
+# saved and that "Close to tray" becomes available with it.
+screen 2546 4200
+setting widgets/windows/settings=@Size(920 2700)
+setting appearance/language=es
+windows 1
+state mpris=true
+click 1074 795
+windows 2
+focus last
+wait 0.8
+# Close to tray is disabled without the icon: the click saves nothing.
+click 851 768
+wait 0.5
+saved ui/closeToTray!=true
+click 851 728
+saved ui/trayIcon=true
+click 851 768
+saved ui/closeToTray=true
+# The system's media controls (MPRIS): off and on, right away.
+click 851 808
+saved system/mpris=false
+state mpris=false
+click 851 808
+saved system/mpris=true
+state mpris=true

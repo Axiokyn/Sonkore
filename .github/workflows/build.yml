@@ -72,7 +72,7 @@ jobs:
         run: |
           export ALSA_CONFIG_PATH="$PWD/tests/pipewire/alsa-null.conf" SONKORE_TEST_CORPUS="$PWD/target/test-corpus"
           export SONKORE_LIBRARY_CORPUS="$PWD/target/library-corpus"
-          python3 tools/ci-fallas.py -- cargo test --workspace --no-fail-fast
+          python3 tools/ci-failures.py -- cargo test --workspace --no-fail-fast
       - uses: actions/upload-artifact@v4
         with:
           name: test-corpus
@@ -196,7 +196,7 @@ jobs:
           grep -qx 'org.freedesktop.ReserveDevice1.\*=own' perms.txt
           # FFmpeg (Opus, APE, WavPack…) comes from the runtime and its
           # codecs-extra: what the sandbox sees, as a notice of the run
-          # (tools/ci-fallas.py --corrida ID --avisos reads it).
+          # (tools/ci-failures.py --run ID --notices reads it).
           libs=$(flatpak run --command=sh com.axiokyn.Sonkore -c \
             'ls /usr/lib/x86_64-linux-gnu/libav*.so.* /usr/lib/x86_64-linux-gnu/*/lib/libav*.so.* /usr/lib/extensions/*/lib/libav*.so.* 2>/dev/null' | tr '\n' ' ')
           echo "::notice title=FFmpeg in the Flatpak::${libs:-none}"
@@ -248,10 +248,10 @@ jobs:
         run: choco install ffmpeg -y --no-progress
       - name: Tests
         # Each failure also becomes an annotation of the run, which the API
-        # shows without signing in (the log does not): tools/ci-fallas.py.
+        # shows without signing in (the log does not): tools/ci-failures.py.
         run: |
           $env:SONKORE_TEST_CORPUS = "$PWD\target\test-corpus"
-          python tools/ci-fallas.py -- cargo test --workspace --no-fail-fast
+          python tools/ci-failures.py -- cargo test --workspace --no-fail-fast
       - name: Output devices (WASAPI)
         # The runner may have no sound card: this only shows what is listed.
         run: cargo run --release -p sonkore-engine --example devices

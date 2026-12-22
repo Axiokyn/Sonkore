@@ -303,7 +303,7 @@ fn player_plays_the_queue_gapless_and_skips_bad_files() {
 #[test]
 fn cue_tracks_are_their_part_of_the_image() {
     let Some(c) = corpus() else { return };
-    let sheet = c.join("cue/imagen.cue");
+    let sheet = c.join("cue/image.cue");
     if !sheet.exists() {
         return;
     }

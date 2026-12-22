@@ -1,0 +1,47 @@
+# PCM to DSD on the DX1 of tests/asound (null ALSA: tests/pipewire/alsa-null.conf),
+# with the mouse in Settings › Audio › DSD while 04-tone-96k.flac plays (1 kHz at
+# -12 dBFS): the modulator takes PCM full scale to 45 % (-6.9 dB), so the tone
+# comes out at -18.9 dB in DSD. Native at DSD64, DoP at DSD128 and off (back to
+# PCM at 96 kHz). `sound` measures the tone from the density of ones in each
+# word (dsd_measures in tools/ui-live.py).
+screen 2546 4200
+setting widgets/windows/settings=@Size(920 2700)
+setting appearance/language=es
+prepare python3 {repo}/tools/tones.py --library {rt}/p
+setting library/rescanOnStartup=true
+setting playback/repeat=2
+setting playback/device="alsa|hw:CARD=DX1,DEV=0"
+args {repo}/target/ui-live/tones/04-tone-96k.flac
+state playing=true 5
+sound dsd=no rate=96000 freq-l=1000±1 level-l=-12±0.3
+key ctrl+comma
+windows 2
+focus last
+wait 0.8
+click 578 67
+wait 0.8
+# PCM to DSD › DSD64 (the DSD output is Native).
+click 796 1281
+wait 0.4
+click 796 1356
+saved playback/pcmToDsd=1
+sound dsd=NativeU32Be rate=88200 freq-l=1000±2 freq-r=1000±2 level-l=-18.9±0.3 level-r=-18.9±0.3
+state playing=true
+# DSD playback › DoP; then PCM to DSD › DSD128.
+click 807 1241
+wait 0.4
+click 807 1348
+saved playback/dsdOutput=2
+sound dsd=Dop dop=1 rate=176400 freq-l=1000±2 level-l=-18.9±0.3
+click 796 1281
+wait 0.4
+click 796 1388
+saved playback/pcmToDsd=2
+sound dsd=Dop dop=1 rate=352800 freq-l=1000±2 level-l=-18.9±0.3
+# Off: PCM again, at the track's rate.
+click 796 1281
+wait 0.4
+click 796 1324
+saved playback/pcmToDsd=0
+sound dsd=no rate=96000 freq-l=1000±1 level-l=-12±0.3
+state playing=true

@@ -1,0 +1,66 @@
+# Settings › Audio › Sample rate and output, changed while playing: the track
+# goes on where it was with the new setting. "Follow the track's rate" sets
+# clock.force-rate in PipeWire (tools/pw-setting.py). 01-left is 44.1 kHz and
+# 04-tone-96k is 96 kHz (tools/tones.py).
+screen 2546 4200
+setting widgets/windows/settings=@Size(920 2700)
+setting appearance/language=es
+prepare python3 {repo}/tools/tones.py --library {rt}/p
+setting library/rescanOnStartup=true
+setting playback/repeat=2
+args {repo}/target/ui-live/tones/01-left.flac {repo}/target/ui-live/tones/04-tone-96k.flac
+state playing=true 5
+key ctrl+comma
+windows 2
+focus last
+wait 0.8
+click 578 67
+wait 0.8
+sound rate=44100 level-l=-12±0.2
+sh XDG_RUNTIME_DIR={rt} pw-dump | python3 {repo}/tools/pw-setting.py clock.force-rate 44100
+click 851 784
+saved playback/followTrackRate=false
+state playing=true
+sound outputs=2 level-l=-12±0.2
+sh XDG_RUNTIME_DIR={rt} pw-dump | python3 {repo}/tools/pw-setting.py clock.force-rate 0
+click 851 784
+saved playback/followTrackRate=true
+sound outputs=3 level-l=-12±0.2
+sh XDG_RUNTIME_DIR={rt} pw-dump | python3 {repo}/tools/pw-setting.py clock.force-rate 44100
+# Buffer of 400 ms: the output is opened again with it.
+click 807 864
+wait 0.4
+click 807 1003
+saved playback/bufferMs=400
+state buffer-ms=400
+sound outputs=4 level-l=-12±0.2
+# Fixed rate: 96 kHz, then 88.2 kHz.
+click 693 992
+saved playback/fixedRate=96000
+sound rate=96000 freq-l=1000±1 level-l=-12±0.2
+click 807 1032
+wait 0.4
+click 807 1139
+saved playback/fixedRate=88200
+sound rate=88200 freq-l=1000±1
+# Upsampling ×2 and ×4.
+click 816 992
+saved playback/upsampling=1
+sound rate=88200 freq-l=1000±1
+click 807 1032
+wait 0.4
+click 807 1107
+saved playback/upsampling=2
+sound rate=176400 freq-l=1000±1
+# Original, and a pause of 1000 ms when the rate changes (the 96 kHz track).
+click 593 992
+saved playback/upsampling=0
+sound rate=44100
+click 807 1032
+wait 0.4
+click 807 1171
+saved playback/resyncDelayMs=1000
+focus main
+key ctrl+right
+state index=1
+sound rate=96000 silence=1020±60 level-l=-12±0.2

@@ -1,0 +1,60 @@
+# DSD and the direct DAC, on the DX1 of tests/asound (null ALSA:
+# tests/pipewire/alsa-null.conf). Settings › Audio › DSD playback changed while
+# 06-tone.dsf plays (DSD64, 1 kHz at half the modulation): native, DoP (0x05/0xFA
+# markers in every sample) and converted to PCM. With the DX1 the DAC's rows
+# show up: everything goes down ~95 px.
+# Then, Release DAC and Give the DAC back when paused (1.5 s in the test, one
+# minute in the app): the output closes and Play goes on where it was.
+screen 2546 4200
+setting widgets/windows/settings=@Size(920 2700)
+setting appearance/language=es
+prepare python3 {repo}/tools/tones.py --library {rt}/p
+setting library/rescanOnStartup=true
+setting playback/repeat=2
+setting playback/device="alsa|hw:CARD=DX1,DEV=0"
+env SONKORE_IDLE_RELEASE_MS=1500
+args {repo}/target/ui-live/tones/06-tone.dsf
+state playing=true 5
+key ctrl+comma
+windows 2
+focus last
+wait 0.8
+click 578 67
+wait 0.8
+sound dsd=NativeU32Be rate=88200 freq-l=1000±2 level-l=-6±0.3 level-r=-6±0.3
+click 807 1241
+wait 0.4
+click 807 1348
+saved playback/dsdOutput=2
+sound dsd=Dop dop=1 rate=176400 freq-l=1000±2 level-l=-6±0.3
+click 807 1241
+wait 0.4
+click 807 1284
+saved playback/dsdOutput=0
+sound dsd=no freq-l=1000±1 level-l=-6±0.3 level-r=-6±0.3
+# Release DAC: it closes and Play takes it again, at the same place.
+state format~rate
+click 825 690
+state format=
+state playing=false
+focus main
+key space
+state playing=true
+state format~rate
+sound dsd=no level-l=-6±0.3
+# Give the DAC back when paused.
+key space
+state playing=false
+state format= 4
+key space
+state playing=true
+sound dsd=no level-l=-6±0.3
+# Turned off, it stays taken.
+focus last
+click 851 730
+saved playback/releaseDacWhenIdle=false
+focus main
+key space
+state playing=false
+wait 3
+state format~rate

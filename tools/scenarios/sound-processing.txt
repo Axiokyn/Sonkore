@@ -1,0 +1,64 @@
+# Settings › Audio › Sound processing: each option is chosen with the mouse, has
+# to be saved and is measured on what the app sends to the output (`sound`,
+# crates/app/src/tap.rs). 01-left: 1 kHz at −12 dBFS only on the left
+# (tools/tones.py). Coordinates of the 2700 px Settings window with the PipeWire
+# output; the combos open downwards (y + 43 + 32·i).
+screen 2546 4200
+setting widgets/windows/settings=@Size(920 2700)
+setting appearance/language=es
+prepare python3 {repo}/tools/tones.py --library {rt}/p
+setting library/rescanOnStartup=true
+setting playback/repeat=2
+args {repo}/target/ui-live/tones/01-left.flac
+state playing=true 5
+key ctrl+comma
+windows 2
+focus last
+wait 0.8
+click 578 67
+wait 0.8
+sound level-l=-12±0.2 level-r<-100 freq-l=1000±1
+# Crossfeed: the right channel gets the left one; each kind at its own level.
+click 796 1567
+wait 0.4
+click 796 1642
+saved playback/crossfeed=1
+sound level-l=-14.9±0.3 level-r=-25.4±0.5
+click 796 1567
+wait 0.4
+click 796 1674
+saved playback/crossfeed=2
+sound level-l=-14.5±0.3 level-r=-26.4±0.5
+click 796 1567
+wait 0.4
+click 796 1706
+saved playback/crossfeed=3
+sound level-l=-13.7±0.3 level-r=-29.3±0.5
+# Manual headroom of −3.5 dB, written with a comma (with the crossfeed the DSP is active).
+click 833 1607
+key ctrl+a
+key minus
+key 3
+key comma
+key 5
+key enter
+saved playback/headroomDb=-3.5
+sound level-l=-17.2±0.3 level-r=-32.8±0.5
+# Automatic: 3 dB plus the largest boost of the EQ (turned off: 3 dB).
+click 714 1607
+wait 0.4
+click 714 1650
+saved playback/headroomAuto=true
+sound level-l=-16.7±0.3
+# (In automatic the field is hidden and the combo ends up on the right.)
+click 805 1607
+wait 0.4
+click 805 1682
+saved playback/headroomAuto=false
+sound level-l=-17.2±0.3
+# Without crossfeed the bit-perfect path comes back: the headroom no longer applies.
+click 796 1567
+wait 0.4
+click 796 1610
+saved playback/crossfeed=0
+sound level-l=-12±0.2 level-r<-100

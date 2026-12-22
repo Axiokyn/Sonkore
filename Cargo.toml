@@ -29,9 +29,9 @@ panic = "unwind"
 strip = true
 
 # Like release but built in seconds after a change (no fat LTO, parallel
-# codegen, incremental): for AppImages the user tries out while we work.
+# codegen, incremental): for AppImages to try out while working.
 # release (fat LTO, ~4 min per build) is only for publishing or measuring.
-[profile.diario]
+[profile.fast]
 inherits = "release"
 lto = false
 codegen-units = 16

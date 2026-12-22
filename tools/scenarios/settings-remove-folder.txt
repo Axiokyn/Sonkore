@@ -1,0 +1,26 @@
+# Settings › Library › removing the folder of the playing track: the track
+# leaves the queue, the player bar empties and the library loses its tracks,
+# as when it is removed from the sidebar (both ways go through
+# Controller::after).
+screen 2546 4200
+setting widgets/windows/settings=@Size(920 2700)
+setting appearance/language=es
+setting library/rescanOnStartup=true
+prepare python3 {repo}/tools/tones.py --library {rt}/p
+args {repo}/target/ui-live/tones/01-left.flac
+state playing=true 5
+state tracks=22 5
+state bar-title!=
+key ctrl+comma
+windows 2
+focus last
+wait 0.8
+click 785 67
+wait 0.8
+# The trash can of …/ui-live/tones and, in the dialog, "Remove folder".
+click 860 366
+wait 0.6
+click 590 1390
+state loaded=false
+state bar-title=
+state tracks=12 5

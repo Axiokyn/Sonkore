@@ -94,8 +94,8 @@ fn ffmpeg_formats_are_measured() {
     assert!(m.ok && (m.lufs - measure(&f("src-16-44.wav")).lufs).abs() < 0.3);
     // A WavPack CD image's track: its stretch, as the FLAC image's.
     for n in [1, 3] {
-        let wv = measure(&format!("{}#{n}", f("cue/imagen.cue")));
-        let flac = measure(&format!("{}#{n}", s(&c.join("cue/imagen.cue"))));
+        let wv = measure(&format!("{}#{n}", f("cue/image.cue")));
+        let flac = measure(&format!("{}#{n}", s(&c.join("cue/image.cue"))));
         assert!(wv.ok, "track {n}");
         assert_eq!((wv.lufs, wv.peak), (flac.lufs, flac.peak), "track {n}");
     }

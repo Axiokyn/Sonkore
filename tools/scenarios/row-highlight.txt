@@ -1,0 +1,20 @@
+# The playing row, highlighted with the same margin on both sides (4 px; on the
+# right, 4 px from the window's outline, which is drawn over the panel's edge),
+# in the large list and in the mini's (requested, 2026-11-27). Before: 8 and 14
+# in the large one, 4 and 16 in the mini. With a scroll bar the row ends 4 px
+# before it (the bar never covers it): that is why the library is left at 4
+# tracks, which fit without a bar.
+prepare python3 -c "import json,sys; p=sys.argv[1]+'/p/data/sonkore/library.json'; d=json.load(open(p)); d['tracks']=d['tracks'][:4]; json.dump(d,open(p,'w'))" {rt}
+setting library/rescanOnStartup=false
+setting ui/compactPlaylist=true
+state tracks=4 8
+dclick 900 113
+state playing=true
+wait 0.8
+capture large
+centered large 90 256 1320 edges
+click 1028 797
+state mini-on=true
+wait 1.5
+capture mini
+centered mini 237 8 472

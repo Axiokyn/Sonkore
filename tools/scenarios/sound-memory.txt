@@ -1,0 +1,28 @@
+# Settings › Audio › Play from memory: a thread reads the track ahead into RAM
+# (with pread: the file's position stays at 0); turned off, the decoder reads it
+# from the disk in one go (the position advances). Until 2026-12-03 it was read
+# whole and the file was closed; now it is a 32 MB window and it stays open
+# (scenarios/memory-tracks.txt measures the memory).
+screen 2546 4200
+setting widgets/windows/settings=@Size(920 2700)
+setting appearance/language=es
+prepare python3 {repo}/tools/tones.py --library {rt}/p
+setting library/rescanOnStartup=true
+setting playback/repeat=2
+args {repo}/target/ui-live/tones/01-left.flac
+state playing=true 5
+key ctrl+comma
+windows 2
+focus last
+wait 0.8
+click 578 67
+wait 0.8
+sh python3 {repo}/tools/open-file.py {pid} 01-left --memory
+click 851 824
+saved playback/playFromMemory=false
+sound outputs=2 level-l=-12±0.2
+sh python3 {repo}/tools/open-file.py {pid} 01-left --disk
+click 851 824
+saved playback/playFromMemory=true
+sound outputs=3 level-l=-12±0.2
+sh python3 {repo}/tools/open-file.py {pid} 01-left --memory

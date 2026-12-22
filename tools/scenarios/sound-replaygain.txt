@@ -1,0 +1,54 @@
+# Settings › Audio › ReplayGain: it is applied right away to the playing track.
+# 05-replaygain: −12 dBFS, track −6 dB, album −10 dB. 09-rg-high: −12 dBFS,
+# track +6 dB, peak 0.25: with +9 dB of pre-amplification it would go over
+# 0 dBFS, and "Prevent clipping" leaves it at −1 dBFS (tools/tones.py).
+screen 2546 4200
+setting widgets/windows/settings=@Size(920 2700)
+setting appearance/language=es
+prepare python3 {repo}/tools/tones.py --library {rt}/p
+setting library/rescanOnStartup=true
+setting playback/repeat=2
+args {repo}/target/ui-live/tones/05-replaygain.flac {repo}/target/ui-live/tones/09-rg-high.flac
+state playing=true 5
+key ctrl+comma
+windows 2
+focus last
+wait 0.8
+click 578 67
+wait 0.8
+sound level-l=-12±0.2
+click 807 1841
+wait 0.4
+click 807 1916
+saved playback/replayGain=1
+sound level-l=-18±0.2 level-r=-18±0.2
+click 807 1841
+wait 0.4
+click 807 1948
+saved playback/replayGain=2
+sound level-l=-22±0.2
+# Pre-amplification +3 dB.
+click 833 1881
+key ctrl+a
+key 3
+key enter
+saved playback/replayGainPreamp=3
+sound level-l=-19±0.2
+# Per track, +9 dB, and the track that would clip.
+click 807 1841
+wait 0.4
+click 807 1916
+saved playback/replayGain=1
+click 833 1881
+key ctrl+a
+key 9
+key enter
+saved playback/replayGainPreamp=9
+focus main
+key ctrl+right
+state index=1
+focus last
+sound peak-l=-1.0±0.15
+click 851 1919
+saved playback/replayGainPreventClipping=false
+sound peak-l>-0.1

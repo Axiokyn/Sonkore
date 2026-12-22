@@ -1,0 +1,35 @@
+# The sidebar, the search and the folders answer fast and lead to the right
+# page. Window of 1320x840 logical px. Coordinates taken from a ui-live
+# `capture` (not from ui-tour: with a PipeWire output the "System" label shows
+# up and the bottom bar shifts).
+state page=tracks
+latency albums 100
+click 73 221
+state page=albums
+latency artists 100
+click 73 260
+state page=artists
+latency genres 100
+click 73 298
+state page=genres
+latency favorites 100
+click 73 183
+state page=favorites
+latency now-playing 100
+click 73 107
+state page=playing
+click 105 419             # the "City Noise" folder
+state page=folders
+state argument~City Noise$
+click 73 145
+state page=tracks
+click 785 23              # the search box
+latency search-key 100
+key n
+key i
+key g
+key h
+key t
+state search=night
+capture search
+key escape

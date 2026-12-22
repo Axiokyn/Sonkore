@@ -1,0 +1,25 @@
+# With a scroll bar the playing row ends 4 px before it: with the pointer over
+# it (the bar at its larger width, 8 px, with its track) there is as much room
+# between the row and the bar as between the edge and the row. A bar on top of
+# the highlight was turned down, and so was one so thin that it was hard to grab
+# (2026-11-27). 12 tracks: the large list and the mini have a bar.
+# The bar, 8 px with the pointer, is centered in its 10 px rail, in screen
+# pixels: it grew only to the left and ended up against the edge of the rail
+# (reported with a screenshot, 165 %).
+setting ui/compactPlaylist=true
+state tracks=12 8
+dclick 900 113
+state playing=true
+move 1313 110
+wait 0.5
+capture large
+centered large 110 256 1320 edges
+rail large 110 1296 1320
+click 1028 797
+state mini-on=true
+wait 1.5
+move 470 237
+wait 0.5
+capture mini
+centered mini 237 8 472
+rail mini 237 452 480

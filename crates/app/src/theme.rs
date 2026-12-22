@@ -33,7 +33,7 @@ pub struct Look {
 }
 
 /// The mini player's own appearance values (appearanceCompact/values, JSON).
-/// Until they are first written the list goes as "Lista" (the user's choice,
+/// Until they are first written the list goes as "List" (as requested on
 /// 2026-12-04): its rows small, whatever the full view's are.
 pub fn compact_values(settings: &Settings) -> serde_json::Map<String, Json> {
     if settings.value("appearanceCompact/values").is_none() {

@@ -1,0 +1,19 @@
+# No transparent holes nor leftovers outside the damage (stray lines) when
+# moving the mouse, scrolling, opening menus and playing. Run it at several
+# scales: --scales 100,110,125,150,175,200
+move 600 150
+move 600 190
+move 600 230
+wheel 600 300 10
+wait 0.3
+wheel 600 300 -10
+wait 0.3
+dclick 900 113
+state playing=true
+wait 0.5
+rclick 600 230
+wait 0.3
+capture menu
+key escape
+wait 0.3
+check main

@@ -1,0 +1,36 @@
+# Folders that no longer exist, inherited from an old version's library
+# (0 tracks): removing them has to take them out of the tree right then. They
+# used to be deleted from library.json but the sidebar kept showing them until
+# a restart, because the change brought no tracks that refreshed the view
+# (Controller::change_library). One is removed from the tree and the other from
+# Settings.
+screen 2546 4200
+setting widgets/windows/settings=@Size(920 2700)
+setting library/rescanOnStartup=true
+prepare python3 -c "import json,sys; p=sys.argv[1]+'/p/data/sonkore/library.json'; d=json.load(open(p)); d['folders']+=['/does/not/exist/Old','/does/not/exist/Zeta']; json.dump(d,open(p,'w'))" {rt}
+state tracks=12 8
+state tree-roots=Old|Zeta|music
+# Right click on "Old" (the first row of the tree), "Remove folder" and the dialog.
+rclick 70 390
+wait 0.6
+click 180 411
+wait 0.6
+click 791 459
+state tree-roots=Zeta|music
+# Settings › Library: the trash can of the second folder (Zeta) and "Remove folder".
+key ctrl+comma
+windows 2
+focus last
+wait 0.8
+click 785 67
+wait 0.8
+capture settings
+click 860 366
+wait 0.6
+click 590 1390
+focus main
+state tree-roots=music
+click 1300 13
+restart
+wait 3
+state tree-roots=music

@@ -726,7 +726,7 @@ bands="@ByteArray([{\"enabled\":true,\"freq\":31.25,\"q\":1.41421356237,\"type\"
 
 [ui]
 compactColumns=fileName, format, duration
-lastFolder=/home/pc/M\xfasica
+lastFolder=/home/user/M\xfasica
 title="  spaced, and; odd  "
 at=@@home
 size=@Size(480 460)
@@ -780,7 +780,7 @@ empty=@Invalid()
             r#"[{"enabled":true,"freq":31.25,"q":1.41421356237,"type":"PK"}]"#
         );
         assert_eq!(v["ui/compactColumns"].as_list(), ["fileName", "format", "duration"]);
-        assert_eq!(v["ui/lastFolder"].as_text(), "/home/pc/Música");
+        assert_eq!(v["ui/lastFolder"].as_text(), "/home/user/Música");
         assert_eq!(v["ui/title"].as_text(), "  spaced, and; odd  ");
         assert_eq!(v["ui/at"].as_text(), "@home");
         assert_eq!(v["ui/size"], Value::Other("@Size(480 460)".into()));
@@ -797,7 +797,7 @@ empty=@Invalid()
     #[test]
     fn writes_compatibly() {
         let mut v = BTreeMap::new();
-        v.insert("ui/lastFolder".to_string(), Value::Text("/home/pc/Música".into()));
+        v.insert("ui/lastFolder".to_string(), Value::Text("/home/user/Música".into()));
         v.insert("ui/title".to_string(), Value::Text("a, b".into()));
         v.insert("ui/cols".to_string(), Value::List(vec!["x".into(), "y".into()]));
         v.insert("eq/bands".to_string(), Value::Bytes(br#"{"a":1}"#.to_vec()));
@@ -807,7 +807,7 @@ empty=@Invalid()
         let text = String::from_utf8(write(&v)).unwrap();
         assert_eq!(
             text,
-            "[General]\ntop=@@x\n\n[eq]\nbands=@ByteArray({\\\"a\\\":1})\ndeep\\key=1\nlist=\"@ByteArray([1,2])\"\n\n[ui]\ncols=x, y\nlastFolder=/home/pc/Música\ntitle=\"a, b\"\n"
+            "[General]\ntop=@@x\n\n[eq]\nbands=@ByteArray({\\\"a\\\":1})\ndeep\\key=1\nlist=\"@ByteArray([1,2])\"\n\n[ui]\ncols=x, y\nlastFolder=/home/user/Música\ntitle=\"a, b\"\n"
         );
     }
 

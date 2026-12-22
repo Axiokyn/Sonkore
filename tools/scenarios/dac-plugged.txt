@@ -1,0 +1,15 @@
+# A DAC that is unplugged and plugged back in: 1.5 s after /dev/snd changes the
+# list of outputs is read again and the status bar says so.
+# /dev/snd and /proc/asound are folders of the test (the cards of tests/asound;
+# number 2 is the DX1).
+prepare mkdir -p {rt}/snd && cp -r {repo}/tests/asound {rt}/asound
+env SONKORE_DEV_SND={rt}/snd
+env SONKORE_ASOUND_ROOT={rt}/asound
+windows 1
+wait 1
+sh head -4 {rt}/asound/cards > {rt}/cards && mv {rt}/cards {rt}/asound/cards && rm -r {rt}/asound/card2 && touch {rt}/snd/pcmC2D0p
+state message~^Dispositivo de sonido desconectado: .*DX1 5
+capture unplugged
+wait 3.5
+sh cp -r {repo}/tests/asound/. {rt}/asound/ && touch {rt}/snd/controlC2
+state message~^Dispositivo de sonido conectado: .*DX1 5

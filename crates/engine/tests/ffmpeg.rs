@@ -135,8 +135,8 @@ fn cue_tracks_of_a_wavpack_image_are_its_parts() {
     let Some(c) = corpus() else { return };
     // The same sheet over a FLAC image and over a WavPack one.
     for n in 1..=3 {
-        let (flac_info, flac) = decode_all(&PathBuf::from(format!("{}#{n}", c.join("cue/imagen.cue").display())));
-        let (wv_info, wv) = decode_all(&PathBuf::from(format!("{}#{n}", c.join("ffmpeg/cue/imagen.cue").display())));
+        let (flac_info, flac) = decode_all(&PathBuf::from(format!("{}#{n}", c.join("cue/image.cue").display())));
+        let (wv_info, wv) = decode_all(&PathBuf::from(format!("{}#{n}", c.join("ffmpeg/cue/image.cue").display())));
         assert_eq!(wv_info.total_frames, flac_info.total_frames, "track {n}");
         assert_eq!(wv.len(), flac.len(), "track {n}");
         assert!(wv == flac, "track {n}");

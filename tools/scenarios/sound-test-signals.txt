@@ -1,0 +1,50 @@
+# Settings › Audio › Test signals (sonkore_dsp::test_signals): the 1 kHz tone at
+# −20 dBFS at the chosen rate, the speakers in turn and the tone in DSD64. When
+# stopped or finished, what was playing comes back (01-left, where it was).
+# Combos of the row: y + 43 + 32·i.
+screen 2546 4200
+setting widgets/windows/settings=@Size(920 2700)
+setting appearance/language=es
+prepare python3 {repo}/tools/tones.py --library {rt}/p
+setting library/rescanOnStartup=true
+setting playback/repeat=2
+args {repo}/target/ui-live/tones/01-left.flac
+state playing=true 5
+key ctrl+comma
+windows 2
+focus last
+wait 0.8
+click 578 67
+wait 0.8
+sound level-l=-12±0.2 level-r<-100
+# 96 kHz, Play and Stop.
+click 684 1337
+wait 0.4
+click 684 1476
+click 817 1337
+state path~tone-1khz-96000
+sound rate=96000 freq-l=1000±1 level-l=-20±0.3 level-r=-20±0.3
+click 817 1337
+state path~01-left
+state playing=true
+sound rate=44100 level-l=-12±0.2 level-r<-100
+# Speakers (stereo): first the left one, then the right one, and it comes back by itself.
+click 817 1391
+state path~channels-48000-2ch
+sound 0.3 level-l=-20±0.5 level-r<-100
+sound 0.3 level-r=-20±0.5 level-l<-100
+state path~01-left 6
+state playing=true
+sound level-l=-12±0.2 level-r<-100
+# DSD64 (through PipeWire, converted to PCM). The modulator takes the input × 0.45
+# (−6.9 dB, to stay stable) and the conversion to PCM does not make up for it, as
+# with any DSD: the −20 dBFS come out at −26.9.
+click 684 1337
+wait 0.4
+click 684 1636
+click 817 1337
+state path~tone-1khz-dsd64
+sound freq-l=1000±2 level-l=-26.9±0.5 level-r=-26.9±0.5
+click 817 1337
+state path~01-left
+sound level-l=-12±0.2

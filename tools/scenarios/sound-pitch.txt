@@ -1,0 +1,56 @@
+# Pitch and tempo (the wave icon of the bar, with PipeWire at 738, 795), on
+# 01-left (1 kHz): pitch +12 semitones gives 2 kHz; rate 1.5 gives 1.5 kHz and
+# advances 1.5 times faster; tempo 1.5 leaves the frequency and also speeds it up
+# (tools/track-speed.py). Written with a comma, as in Spanish.
+prepare python3 {repo}/tools/tones.py --library {rt}/p
+setting library/rescanOnStartup=true
+setting playback/repeat=2
+args {repo}/target/ui-live/tones/01-left.flac
+state playing=true 5
+click 738 795
+windows 2
+focus last
+wait 0.8
+sound freq-l=1000±1
+click 525 71
+saved pitch/enabled=true
+click 313 161
+key ctrl+a
+key 1
+key 2
+key enter
+saved pitch/pitch=12
+sound freq-l=2000±2 level-l=-12±0.5
+sh python3 {repo}/tools/track-speed.py {rt}/state 1
+click 313 161
+key ctrl+a
+key 0
+key enter
+saved pitch/pitch=0
+click 313 285
+key ctrl+a
+key 1
+key comma
+key 5
+key enter
+saved pitch/rate=1.5
+sound freq-l=1500±2
+sh python3 {repo}/tools/track-speed.py {rt}/state 1.5
+click 313 285
+key ctrl+a
+key 1
+key enter
+saved pitch/rate=1
+click 313 223
+key ctrl+a
+key 1
+key comma
+key 5
+key enter
+saved pitch/tempo=1.5
+sound freq-l=1000±2
+sh python3 {repo}/tools/track-speed.py {rt}/state 1.5
+click 525 71
+saved pitch/enabled=false
+sound freq-l=1000±1
+sh python3 {repo}/tools/track-speed.py {rt}/state 1

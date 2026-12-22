@@ -1,0 +1,19 @@
+# Settings while scrolling: the options fade out under the tabs and a line
+# shows up between them (requested, 2026-12-13: the card was cut off sharply
+# and "Font" was split in half). At the very top, neither line nor fade. A
+# 920 px window: the line is at y=96 (a bar of 38 + 58; measured at its center,
+# 96.5), from x=28 to 892; the fade starts at y=97 and its first 6 px are the
+# color of the ground.
+setting appearance/language=es
+key ctrl+comma
+windows 2
+focus last
+wait 0.8
+capture top
+plain top-2 96.5 2 918
+wheel 460 400 60
+wheel 460 400 60
+wait 0.6
+capture bottom
+plain bottom-2 96.5 2 918 no
+plain bottom-2 99 2 918

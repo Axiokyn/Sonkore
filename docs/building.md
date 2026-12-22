@@ -26,7 +26,7 @@ Windows, FFmpeg's shared build's `avformat-*.dll`, `avcodec-*.dll` and
 `avutil-*.dll` next to `sonkore.exe` or on the PATH).
 
 For day-to-day work, `cargo build -p sonkore` (the dev profile is optimized
-enough to play music) and `--profile diario` (optimized, without the release
+enough to play music) and `--profile fast` (optimized, without the release
 profile's fat LTO) build in seconds; `--release` takes a few minutes.
 
 ## Windows
@@ -80,7 +80,7 @@ compositor (`tools/ui-live.py`).
 ## AppImage (Linux, any distribution)
 
 ```sh
-packaging/appimage.sh [--rapido] [runtime]
+packaging/appimage.sh [--fast] [runtime]
 # -> dist/Sonkore-x86_64.AppImage (+ .sha256)
 ```
 
@@ -104,7 +104,7 @@ The interface texts are translated in `i18n/<lang>.po` (gettext; Spanish,
 Brazilian Portuguese, French, German, Italian), with Slint's `{0}`
 placeholders; `crates/ui/build.rs` bundles them into the app. After changing interface text, add the
 translations to `i18n/translations_*.py` and run `python3 i18n/update.py`;
-`tools/textos-sin-traducir.py` lists what is missing.
+`tools/untranslated-texts.py` lists what is missing.
 
 ## Registering Sonkore with the desktop (Linux)
 

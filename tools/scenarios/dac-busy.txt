@@ -1,0 +1,12 @@
+# The direct DAC taken by another program (SONKORE_HELD_OUTPUT stands in for a
+# player that does not let go of it): the track does not play and the status
+# bar says who has it and what to do, with the output's name, in the chosen
+# language. It used to show the error of ALSA or D-Bus in English.
+setting playback/device="alsa|hw:CARD=DX1,DEV=0"
+env SONKORE_HELD_OUTPUT=Strawberry
+state tracks=12 8
+wait 1
+dclick 900 113
+state message=Topping DX1 · USB Audio está en uso por Strawberry. Cerralo o elegí otra salida. 5
+state loaded=false
+capture busy

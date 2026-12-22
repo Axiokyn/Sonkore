@@ -1,0 +1,25 @@
+# Each output keeps its sound (playback/soundPerOutput): when the output
+# changes, the one left saves its own and the chosen one gets its own back.
+# Test Sink starts with crossfeed 2 and the equalizer off; "System default"
+# already has a profile with crossfeed 0 and the equalizer on.
+# Outputs menu: with Test Sink the button is at (973, 795) and System default at
+# (960, 496); with System default the "System" label is not shown, the button
+# goes to (1036, 795) and Test Sink to (967, 528).
+setting playback/crossfeed=2
+# (Between quotes: the value has commas, as the app writes it.)
+setting soundProfiles/default="@ByteArray({\"crossfeed\":0,\"equalizer\":{\"enabled\":true}})"
+windows 1
+state crossfeed=2
+state eq=false
+click 973 795
+wait 0.4
+click 960 496
+state device= 3
+state crossfeed=0
+state eq=true
+click 1036 795
+wait 0.4
+click 967 528
+state device=pipewire|test-sink 3
+state crossfeed=2
+state eq=false

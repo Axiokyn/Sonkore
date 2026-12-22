@@ -1,0 +1,33 @@
+# The equalizer (Ctrl+E) on what is playing: turned on and flat it changes
+# nothing; the 1 kHz point dragged to +6 dB raises 6; the preamp at −6 dB gives
+# it back. 01-left: 1 kHz at −12 dBFS (tools/tones.py).
+# Window of 1000×630; in the graph, 0 dB is at y=311 and +6 at y=270.
+prepare python3 {repo}/tools/tones.py --library {rt}/p
+setting library/rescanOnStartup=true
+setting playback/repeat=2
+args {repo}/target/ui-live/tones/01-left.flac
+state playing=true 5
+key ctrl+e
+windows 2
+focus last
+wait 0.8
+sound level-l=-12±0.2
+click 941 73
+saved equalizer/enabled=true
+state eq=true
+sound level-l=-12±0.2
+drag 577 311 577 270
+saved equalizer/bands~freq.{0,3}:1000,.{0,3}gain.{0,3}:(5\.[5-9]|6)
+sound level-l=-6±0.5 freq-l=1000±1
+# (The field, when it takes the focus, scrolls the window: it goes last.)
+click 525 508
+key ctrl+a
+key minus
+key 6
+key enter
+saved equalizer/preamp~^-6
+sound level-l=-12±0.5
+click 941 73
+saved equalizer/enabled=false
+state eq=false
+sound level-l=-12±0.2

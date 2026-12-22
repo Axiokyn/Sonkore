@@ -1,0 +1,65 @@
+# Settings › Appearance: each option is touched with the mouse, gets saved and
+# the main window shows it (state "look"). A Settings window 2700 px tall; the
+# tab is scrolled 420 px (7 wheel steps of 60 px) so that everything from the
+# Islands theme to the density fits.
+screen 2546 4200
+setting widgets/windows/settings=@Size(920 2700)
+setting appearance/language=es
+windows 1
+state look~icons=solid transport=sonkore slider=line volume=line buttons=windows radius=4 outline=line backdrop=plain visualizer=bars
+click 1074 795
+windows 2
+focus last
+wait 0.8
+click 365 67
+wait 0.8
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wait 0.5
+# The Abyss theme and an accent of its own.
+click 565 1207
+saved appearance/skinIndex~^[1-9]
+click 593 1313
+saved appearance/accentOverride~^#
+state look~accent=#
+# Icons, player buttons, progress and volume bars.
+click 220 1407
+saved appearance/iconStyle=line
+state look~icons=line
+click 220 1527
+saved appearance/transportStyle=round
+state look~transport=round
+click 220 1647
+saved appearance/sliderStyle=pill
+state look~slider=pill
+click 220 1860
+saved appearance/volumeStyle=pill
+state look~volume=pill
+# Window: buttons, corners, outline.
+click 220 2013
+saved appearance/windowButtons=mac
+state look~buttons=mac
+click 460 2133
+saved appearance/windowRadius=12
+state look~radius=12
+click 420 2260
+saved appearance/windowOutline=highlight
+state look~outline=highlight
+# Backdrop and visualizer.
+click 220 2411
+saved appearance/backdrop=aurora
+state look~backdrop=aurora
+click 340 2533
+saved ui/visualizer=mirror
+state look~visualizer=mirror
+# Density: spacious.
+click 100 2673
+saved appearance/density=spacious
+focus main
+wait 0.5
+capture main

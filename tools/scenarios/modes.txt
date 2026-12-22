@@ -1,0 +1,23 @@
+# Ctrl+M goes back and forth between the full view and the mini every time, and
+# the shortcuts keep working (bug of 2026-11-22: the keyboard stayed in the view
+# that went away and the second Ctrl+M did nothing). When entering the mini, the
+# list shows the playing track.
+setting ui/compactPlaylist=true
+# Rows of 34 px in the mini: in "List", its default, all 12 fit.
+setting appearanceCompact/values="{\"listDensity\":\"comfortable\"}"
+wait 1
+dclick 900 626            # row 10
+state playing=true
+key ctrl+m
+state mini-on=true
+wait 1
+state mini-first>0      # the list went down to the playing track
+capture mini
+key ctrl+m
+state mini-on=false
+wait 0.8
+key ctrl+m
+state mini-on=true
+wait 0.8
+key space
+state playing=false

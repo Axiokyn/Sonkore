@@ -1,0 +1,18 @@
+# The mini, the first time, shows the list and shows it in the "List" density
+# (requested, 2026-12-04); the full view stays in "Comfortable". The mini's
+# density is its own (Settings › Appearance › Mini player), until it is changed
+# or "Use the full view's" is chosen.
+wait 1
+state density=comfortable
+dclick 900 113
+state playing=true
+key ctrl+m
+state mini-on=true
+state mini-list=true
+state density=list
+state mini-gap=0
+wait 0.5
+capture mini
+key ctrl+m
+state mini-on=false
+state density=comfortable

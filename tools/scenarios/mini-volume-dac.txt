@@ -1,0 +1,14 @@
+# In the mini, right click on the speaker › DAC: it is chosen and saved, as in
+# the full view. The row was always disabled (it depended on
+# `Mini.hardware-volume`, which was never filled in).
+setting ui/compactPlaylist=true
+setting playback/volumeMode=0
+dclick 900 113
+state playing=true
+key ctrl+m
+state mini-on=true
+wait 0.8
+rclick 320 131
+wait 0.6
+click 160 91
+saved playback/volumeMode=1

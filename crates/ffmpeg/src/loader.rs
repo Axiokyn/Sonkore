@@ -124,7 +124,7 @@ fn load() -> Result<Api, String> {
     }
     let mut missing = Vec::new();
     // SONKORE_FFMPEG_MAJOR=60: only that libavformat (the tests with older
-    // releases, tools/ffmpeg-versiones.sh).
+    // releases, tools/ffmpeg-versions.sh).
     let only = std::env::var("SONKORE_FFMPEG_MAJOR").ok().and_then(|v| v.parse::<u32>().ok());
     for &(f, c, u) in abi::RELEASES.iter().filter(|r| only.is_none_or(|m| r.0 == m)) {
         match load_release(f, c, u) {

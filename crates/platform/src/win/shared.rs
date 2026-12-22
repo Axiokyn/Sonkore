@@ -222,18 +222,18 @@ mod tests {
     #[test]
     fn menu_follows_the_player() {
         let labels = TrayLabels {
-            play: "Reproducir".into(),
-            pause: "Pausa".into(),
-            quit: "Salir & cerrar".into(),
+            play: "Play".into(),
+            pause: "Pause".into(),
+            quit: "Quit & close".into(),
             ..Default::default()
         };
         let menu = menu_entries(&labels, false);
         assert_eq!(menu.len(), 6);
-        assert_eq!(menu[0], Some((item::PLAY, "Reproducir".into())));
+        assert_eq!(menu[0], Some((item::PLAY, "Play".into())));
         assert_eq!(menu[3], None);
         assert_eq!(menu[4], Some((item::RAISE, "Sonkore".into())));
-        assert_eq!(menu[5], Some((item::QUIT, "Salir && cerrar".into())));
-        assert_eq!(menu_entries(&labels, true)[0], Some((item::PLAY, "Pausa".into())));
+        assert_eq!(menu[5], Some((item::QUIT, "Quit && close".into())));
+        assert_eq!(menu_entries(&labels, true)[0], Some((item::PLAY, "Pause".into())));
         let commands: Vec<_> = menu.iter().flatten().map(|(id, _)| menu_command(*id)).collect();
         assert_eq!(
             commands,

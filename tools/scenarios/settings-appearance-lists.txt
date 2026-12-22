@@ -1,0 +1,57 @@
+# Settings › Appearance, the end of the tab (list density, covers, alternating
+# rows): each option is touched with the mouse, gets saved and the main
+# window applies it. A Settings window 2700 px tall, scrolled to the bottom
+# (20 wheel steps: the scrolling stops at the end). The buttons of each row
+# are at x = 100, 220, 340, 460.
+screen 2546 4200
+setting widgets/windows/settings=@Size(920 2700)
+setting appearance/language=es
+windows 1
+state look~alternate=false
+state covers!=0
+click 1074 795
+windows 2
+focus last
+wait 0.8
+click 365 67
+wait 0.8
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wheel 460 1300 60
+wait 0.5
+# Cover art in track lists: without covers, and back.
+click 100 2500
+saved appearance/listCovers=false
+state covers=0
+click 220 2500
+saved appearance/listCovers=true
+state covers!=0
+# List density: Compact, then List (no covers).
+click 340 2380
+saved appearance/listDensity=compact
+state density=compact
+click 460 2380
+saved appearance/listDensity=list
+state density=list
+state covers=0
+# Alternating row colors.
+click 220 2620
+saved appearance/alternateRows=true
+state look~alternate=true

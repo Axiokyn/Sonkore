@@ -1,0 +1,21 @@
+# The separate windows (Settings, Equalizer) open fast, and so does the mini
+# player (Ctrl+M). Bottom bar with a PipeWire output (the "System" label shows
+# up): equalizer 935, outputs 973, mini 1037, settings 1074 (y=795).
+windows 1
+latency open-settings 300 window
+click 1074 795
+windows 2
+capture settings
+focus main
+latency open-equalizer 300 window
+click 935 795
+windows 3
+focus main
+latency outputs-menu 150
+click 973 795
+capture outputs
+key escape
+latency mini 200
+key ctrl+m
+wait 0.8
+capture mini

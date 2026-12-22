@@ -1,0 +1,32 @@
+# Pitch & tempo › Advanced SoundTouch: entering a numeric field and leaving it
+# without typing changes nothing. The field shows "64 taps"; when leaving, it was
+# read with to-float, which gave 0, and the minimum was left (8 taps, overlap
+# 1 ms, sequence and window on auto).
+setting appearance/language=es
+prepare python3 {repo}/tools/tones.py --library {rt}/p
+args {repo}/target/ui-live/tones/01-left.flac
+state playing=true 5
+click 738 795
+windows 2
+focus last
+wait 0.8
+click 525 71
+saved pitch/enabled=true
+# Typed: 32 taps.
+click 400 477
+key ctrl+a
+key 3
+key 2
+key enter
+saved soundtouch/aaFilterLength=32
+saved soundtouch/overlapMs=8
+# Entering and leaving both fields without typing.
+click 400 477
+wait 0.3
+click 150 30
+click 400 615
+wait 0.3
+click 150 30
+wait 2
+saved soundtouch/aaFilterLength=32
+saved soundtouch/overlapMs=8

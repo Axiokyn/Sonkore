@@ -1,0 +1,17 @@
+# Saving an equalizer profile shows "Saved “…”" in the main window, and the
+# notice goes away by itself after 3.2 s like all of them (it used to stay
+# forever: ctx.notify did not start the timer).
+key ctrl+e
+windows 2
+focus last
+wait 0.8
+click 941 73
+saved equalizer/enabled=true
+click 173 135
+wait 0.5
+key n
+key e
+key w
+key enter
+state message~new
+state message= 5

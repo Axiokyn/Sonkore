@@ -1,0 +1,18 @@
+# The shortcuts keep working after a menu is closed (bug found on 2026-11-22:
+# the menus' layer kept the keyboard, and Space, Ctrl+M, Ctrl+E… stopped
+# answering until a row was clicked).
+click 973 795             # the outputs menu
+wait 0.3
+key escape
+wait 0.3
+key ctrl+e
+windows 2
+focus main
+rclick 600 230            # a track's menu, closed with a click outside
+wait 0.3
+click 600 600
+wait 0.3
+dclick 900 113
+state playing=true
+key space
+state playing=false

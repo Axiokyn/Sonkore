@@ -29,7 +29,7 @@ fn without_ffmpeg_its_formats_say_they_need_it() {
         let e = decode::open(&c.join("ffmpeg/opus-in-ogg.ogg")).err().expect("no Opus decoder");
         assert_eq!(decode::ffmpeg_missing_file(&e.0), Some("opus-in-ogg.ogg"));
         // A WavPack CD image's tracks too.
-        let track = PathBuf::from(format!("{}#2", c.join("ffmpeg/cue/imagen.cue").display()));
+        let track = PathBuf::from(format!("{}#2", c.join("ffmpeg/cue/image.cue").display()));
         assert!(decode::ffmpeg_missing_file(&decode::open(&track).err().unwrap().0).is_some());
         // What symphonia plays is untouched.
         let mut d = decode::open(&c.join("album/01.flac")).unwrap();

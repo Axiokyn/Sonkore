@@ -1,0 +1,30 @@
+# Settings › Audio › Audio output: a click on the list changes the output and
+# the track goes on playing there (the DX1 of tests/asound goes to the null ALSA).
+screen 2546 4200
+setting widgets/windows/settings=@Size(920 2700)
+setting appearance/language=es
+prepare python3 {repo}/tools/tones.py --library {rt}/p
+setting library/rescanOnStartup=true
+setting playback/repeat=2
+args {repo}/target/ui-live/tones/01-left.flac
+state playing=true 5
+key ctrl+comma
+windows 2
+focus last
+wait 0.8
+click 578 67
+wait 0.8
+sound output=pipewire|test-sink level-l=-12±0.2
+# Topping DX1.
+click 62 645
+saved playback/device=alsa|hw:CARD=DX1,DEV=0
+state device=alsa|hw:CARD=DX1,DEV=0
+state playing=true
+sound output~DX1 bits=32 float=false level-l=-12±0.2
+# System default (PipeWire), and Test Sink.
+click 62 257
+saved playback/device=
+sound output!=alsa|hw:CARD=DX1 level-l=-12±0.2
+click 62 303
+saved playback/device=pipewire|test-sink
+sound output=pipewire|test-sink level-l=-12±0.2

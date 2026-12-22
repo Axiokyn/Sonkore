@@ -1,0 +1,19 @@
+# Right click on a folder of the sidebar's tree: the menu of its tracks and
+# "Remove folder from library", which asks first. The watched folder (music)
+# goes with its 12 tracks, and after quitting and starting again (rescan
+# turned on) it does not come back.
+setting library/rescanOnStartup=true
+state tracks=12 8
+rclick 70 390
+wait 0.6
+capture menu
+click 177 549
+wait 0.6
+capture dialog
+click 791 459
+state tracks=0 3
+click 1300 13
+restart
+wait 3
+state tracks=0 5
+capture reopened

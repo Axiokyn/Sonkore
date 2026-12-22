@@ -472,7 +472,7 @@ mod tests {
         let message = load_error(file.to_str().unwrap(), "decoder");
         assert_eq!(LoadProblem::of(&message), Some(LoadProblem::NotFound("Apex Legends Main Theme.flac")));
 
-        let gone = dir.join("Disco sin montar/OST");
+        let gone = dir.join("Unmounted disk/OST");
         let message = load_error(gone.join("a.flac").to_str().unwrap(), "decoder");
         assert_eq!(LoadProblem::of(&message), Some(LoadProblem::FolderGone(gone.to_str().unwrap())));
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds dist/Sonkore-x86_64.AppImage:
-#   packaging/appimage.sh [--rapido] [runtime]
-# --rapido: the "diario" profile (optimized, no fat LTO): seconds after a
+#   packaging/appimage.sh [--fast] [runtime]
+# --fast: the "fast" profile (optimized, no fat LTO): seconds after a
 # change instead of ~4 min, for AppImages to try out; publish with release.
 # `runtime`: an AppImage type 2 runtime, or any type 2 AppImage to take it
 # from (default: target/appimage-runtime-x86_64; get one from
@@ -13,7 +13,7 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
 profile=release
-if [ "${1:-}" = --rapido ]; then profile=diario; shift; fi
+if [ "${1:-}" = --fast ]; then profile=fast; shift; fi
 runtime="${1:-$root/target/appimage-runtime-x86_64}"
 [ -f "$runtime" ] || { echo "no AppImage runtime at $runtime (see the comment at the top)" >&2; exit 1; }
 work="${SONKORE_APPIMAGE_WORK:-$root/target/appimage}"
