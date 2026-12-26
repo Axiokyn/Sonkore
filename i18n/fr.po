@@ -635,10 +635,6 @@ msgid "{0} % speed and pitch (resampling)"
 msgstr "{0} % vitesse et hauteur (rééchantillonnage)"
 
 msgctxt "EditSoundtouch"
-msgid "A = {0} Hz · ratio {1} · {2} cents"
-msgstr "La = {0} Hz · rapport {1} · {2} cents"
-
-msgctxt "EditSoundtouch"
 msgid "Pitch & tempo"
 msgstr "Hauteur et tempo"
 
@@ -3673,4 +3669,20 @@ msgstr "Chaque fichier est chargé en RAM en avance sur la lecture (jusqu'à 32 
 msgctxt "SettingsPage"
 msgid "Each file is read into RAM ahead of where it plays (up to 32 MB ahead), so playback never waits on the disk. Uses about 45 MB at most, whatever the file's size."
 msgstr "Chaque fichier est chargé en RAM en avance sur la lecture (jusqu'à 32 Mo), la lecture n'attend donc jamais le disque. Utilise au plus environ 45 Mo, quelle que soit la taille du fichier."
+
+msgctxt "EditSoundtouch"
+msgid "Tuning"
+msgstr "Diapason"
+
+msgctxt "EditSoundtouch"
+msgid "ratio {0} · {1} cents"
+msgstr "rapport {0} · {1} cents"
+
+msgctxt "EditSoundtouch"
+msgid "A = {0} Hz"
+msgstr "La = {0} Hz"
+
+msgctxt "EditSoundtouch"
+msgid "{0} cents"
+msgstr "{0} cents"
 

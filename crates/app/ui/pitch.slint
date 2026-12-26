@@ -24,6 +24,9 @@ export global PitchUi {
     in property <string> pitch-hint;
     in property <string> tempo-hint;
     in property <string> rate-hint;
+    // The A that is heard, pitch and rate counted, and how far from 440 Hz.
+    in property <string> tuning-text;
+    in property <string> tuning-hint;
     in property <[string]> steps;
     in property <int> step-index;
     in property <string> step-text;           // "0.000001", for the tooltips
@@ -210,6 +213,44 @@ component Hint inherits Rectangle {
         text: root.text;
         font-size: 11px;
         color: Theme.text-dim;
+    }
+}
+
+// What the three fields give together: the A that is heard.
+component TuningRow inherits Rectangle {
+    height: 28px;
+    Text {
+        x: 0;
+        width: 76px;
+        height: root.height;
+        vertical-alignment: center;
+        text: @tr("EditSoundtouch" => "Tuning");
+        font-size: 13px;
+        font-weight: 600;
+        color: PitchUi.enabled ? Theme.text : Theme.text-faint;
+        overflow: elide;
+    }
+    HorizontalLayout {
+        x: 78px;
+        width: root.width - 78px;
+        height: root.height;
+        spacing: 10px;
+        Text {
+            vertical-alignment: center;
+            text: PitchUi.tuning-text;
+            font-family: Theme.tnum-family;
+            font-size: 15px;
+            font-weight: 600;
+            color: PitchUi.enabled ? Theme.accent : Theme.text-faint;
+        }
+        Text {
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+            text: PitchUi.tuning-hint;
+            font-family: Theme.tnum-family;
+            font-size: 11px;
+            color: Theme.text-dim;
+        }
     }
 }
 
@@ -514,7 +555,7 @@ export component PitchWindow inherits Window {
                             can-up: PitchUi.rate-up && PitchUi.enabled;
                         }
                         Hint { text: PitchUi.rate-hint; }
-                        Rectangle { height: 0px; }
+                        TuningRow { }
                         Rectangle {
                             height: 34px;
                             Text {

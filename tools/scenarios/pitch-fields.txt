@@ -13,7 +13,7 @@ wait 0.8
 click 525 71
 saved pitch/enabled=true
 # Typed: 32 taps.
-click 400 477
+click 400 505
 key ctrl+a
 key 3
 key 2
@@ -21,10 +21,10 @@ key enter
 saved soundtouch/aaFilterLength=32
 saved soundtouch/overlapMs=8
 # Entering and leaving both fields without typing.
-click 400 477
+click 400 505
 wait 0.3
 click 150 30
-click 400 615
+click 400 643
 wait 0.3
 click 150 30
 wait 2

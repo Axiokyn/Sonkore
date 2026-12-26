@@ -130,6 +130,12 @@ impl PitchSettings {
         self.overlap_ms = self.overlap_ms.clamp(1, 100);
     }
 
+    /// How much higher (> 1) or lower the music sounds: the pitch and the
+    /// rate together. The tempo keeps the pitch, and off nothing changes it.
+    pub fn tuning(&self) -> f64 {
+        if self.enabled { (self.semitones / 12.0).exp2() * self.rate } else { 1.0 }
+    }
+
     /// Pitch, tempo and rate neutral, the advanced settings at their
     /// defaults (on / off kept).
     pub fn reset(&mut self) {
@@ -374,17 +380,11 @@ impl PitchUi {
         g.set_tempo_up(s.tempo < RATIO.1);
         g.set_rate_down(s.rate > RATIO.0);
         g.set_rate_up(s.rate < RATIO.1);
-        // Reference A (standard tuning 440 Hz) after the pitch shift.
-        let ratio = (s.semitones / 12.0).exp2();
         g.set_pitch_hint(
             trf(
                 CTX,
-                "A = {0} Hz · ratio {1} · {2} cents",
-                &[
-                    &format_decimal(440.0 * ratio, 3),
-                    &format_decimal(ratio, 12),
-                    &format_decimal(s.semitones * 100.0, 5),
-                ],
+                "ratio {0} · {1} cents",
+                &[&format_decimal((s.semitones / 12.0).exp2(), 12), &format_decimal(s.semitones * 100.0, 5)],
             )
             .into(),
         );
@@ -394,6 +394,10 @@ impl PitchUi {
         g.set_rate_hint(
             trf(CTX, "{0} % speed and pitch (resampling)", &[&format_decimal((s.rate - 1.0) * 100.0, 5)]).into(),
         );
+        // What is heard: the reference A (440 Hz) with everything counted.
+        let tuning = s.tuning();
+        g.set_tuning_text(trf(CTX, "A = {0} Hz", &[&format_decimal(440.0 * tuning, 3)]).into());
+        g.set_tuning_hint(trf(CTX, "{0} cents", &[&format_decimal(tuning.log2() * 1200.0, 5)]).into());
         g.set_step_index(self.step.get() as i32);
         g.set_step_text(format_decimal(STEPS[self.step.get()], PRECISION).into());
         g.set_aa_filter(s.aa_filter);
@@ -417,6 +421,24 @@ impl PitchUi {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tuning_counts_pitch_and_rate() {
+        let a = |enabled, semitones, tempo, rate| {
+            let s = PitchSettings { enabled, semitones, tempo, rate, ..PitchSettings::default() };
+            format_decimal(440.0 * s.tuning(), 3)
+        };
+        assert_eq!(a(true, 0.0, 1.0, 1.0), "440.000");
+        // 432 Hz by the pitch, by the rate, and half by each.
+        assert_eq!(a(true, -0.317666, 1.0, 1.0), "432.000");
+        assert_eq!(a(true, 0.0, 1.0, 0.9818182), "432.000");
+        assert_eq!(a(true, -0.158833, 1.0, 0.9908674), "432.000");
+        // One undoes the other.
+        assert_eq!(a(true, 12.0, 1.0, 0.5), "440.000");
+        // The tempo keeps the pitch; off, nothing is applied.
+        assert_eq!(a(true, -0.317666, 1.25, 1.0), "432.000");
+        assert_eq!(a(false, -0.317666, 1.0, 0.9), "440.000");
+    }
 
     #[test]
     fn decimals_as_stored() {

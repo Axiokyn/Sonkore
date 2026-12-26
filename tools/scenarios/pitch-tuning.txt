@@ -1,0 +1,35 @@
+# Pitch & tempo: the "Tuning" row counts the pitch and the rate together. Typed
+# here: pitch -0.1 and rate 0.99 (A = 433.091 Hz; the numbers are pinned by the
+# test tuning_counts_pitch_and_rate, the capture shows the row).
+setting appearance/language=es
+prepare python3 {repo}/tools/tones.py --library {rt}/p
+args {repo}/target/ui-live/tones/01-left.flac
+state playing=true 5
+click 738 795
+windows 2
+focus last
+wait 0.8
+click 525 71
+saved pitch/enabled=true
+click 320 162
+key ctrl+a
+key minus
+key 0
+key period
+key 1
+key enter
+saved pitch/pitch~^-0\.1
+click 320 289
+key ctrl+a
+key 0
+key period
+key 9
+key 9
+key enter
+saved pitch/rate~^0\.9(9|89)
+click 150 30
+wait 0.3
+capture both
+click 525 71
+saved pitch/enabled=false
+capture off
