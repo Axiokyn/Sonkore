@@ -32,7 +32,7 @@ OUT = REPO / "target/close-corners"
 LIVE = REPO / "target/ui-live"
 
 # Each window: how it is opened and its width (logical px; the close button
-# is 39 x 27 in its top-right corner). A screen big enough at 200 % that no
+# is 46 x 32 in its top-right corner, whatever the interface scale). A screen big enough at 200 % that no
 # window is cut down to fit it.
 WINDOWS = {
     "main": ([], 1320),
@@ -84,8 +84,9 @@ def unpremultiply(p):
 
 
 def reddish(rgb):
+    """The button's red (#c42b1c), with room for the rounding of a faint pixel."""
     r, g, b = rgb
-    return r >= 0xc0 and r - max(g, b) >= 0x80
+    return r >= 0xa2 and r - max(g, b) >= 0x63
 
 
 def check(lit_path, unlit_path, radius):
@@ -161,11 +162,13 @@ def main():
         print("ui-live failed: no captures to measure")
         return 1
 
+    # ui-live names the captures of another interface scale apart.
+    suffix = f"-ui{float(args.ui_scale):g}" if args.ui_scale and float(args.ui_scale) != 1 else ""
     bad = 0
     for win in windows:
         for r in radii:
             for s in scales:
-                d = LIVE / f"close-{win}-{r}-{s}"
+                d = LIVE / f"close-{win}-{r}-{s}{suffix}"
                 # The window under test: the last surface (1 is the main one).
                 lit = sorted(d.glob("lit-*.png"))[-1]
                 unlit = d / lit.name.replace("lit", "unlit")

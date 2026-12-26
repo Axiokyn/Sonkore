@@ -29,9 +29,92 @@ export global WindowActions {
     // share of each pixel the upper one covers only in part): the red showed
     // a dark ring of the window's ground along the corner. While it is lit
     // the layers under it curve away 5 px further in (2 screen pixels along
-    // the diagonal at 100 %), inside its solid red, never below its 27 px.
+    // the diagonal at 100 %), inside its solid red, never below its 32 px.
     public pure function under-close(corner: length) -> length {
-        return close-lit && corner > 0 ? min(corner + 5px, 27px) : corner;
+        return close-lit && corner > 0 ? min(corner + 5px, 32px / Theme.interface-scale) : corner;
+    }
+}
+
+// The signs of Windows' style, the same as in the other Axiokyn apps: 10 px,
+// one pixel of the screen thick at any scale (two on the very dense ones). An
+// icon scaled with the rest comes out thick and blurred. The interface scale
+// does not count, as in the button.
+component WinSign inherits Rectangle {
+    in property <string> kind;          // minimize | maximize | close
+    in property <color> ink;
+    property <length> unit: 1px / Theme.interface-scale;
+    property <length> thin: max(1, floor(0.75 * unit / 1phx)) * 1phx;
+    property <length> side: round(10 * unit / 1phx) * 1phx;
+    property <length> step: round(2 * unit / 1phx) * 1phx;
+    width: side;
+    height: side;
+    if root.kind == "minimize": Rectangle {
+        y: round(parent.height / 2 / 1phx) * 1phx;
+        width: 100%;
+        height: root.thin;
+        background: root.ink;
+    }
+    if root.kind == "maximize" && !WindowActions.maximized: Rectangle {
+        border-width: root.thin;
+        border-color: root.ink;
+        border-radius: 1.5 * root.unit;
+    }
+    if root.kind == "maximize" && WindowActions.maximized: Rectangle {
+        // The one behind shows only over and at the right of the one in front.
+        Rectangle {
+            x: root.step;
+            y: 0;
+            width: parent.width - self.x;
+            height: root.step;
+            clip: true;
+            Rectangle {
+                y: 0;
+                height: root.side;
+                border-width: root.thin;
+                border-color: root.ink;
+                border-radius: 1.5 * root.unit;
+            }
+        }
+        Rectangle {
+            x: parent.width - root.step;
+            y: root.step;
+            width: root.step;
+            height: parent.height - 2 * root.step;
+            clip: true;
+            Rectangle {
+                x: parent.width - root.side;
+                y: -root.step;
+                width: root.side;
+                height: root.side - root.step;
+                border-width: root.thin;
+                border-color: root.ink;
+                border-radius: 1.5 * root.unit;
+            }
+        }
+        Rectangle {
+            x: 0;
+            y: root.step;
+            width: parent.width - root.step;
+            height: parent.height - root.step;
+            border-width: root.thin;
+            border-color: root.ink;
+            border-radius: 1.5 * root.unit;
+        }
+    }
+    if root.kind == "close": Path {
+        // Slint leaves half the stroke free inside the box.
+        property <length> out: self.stroke-width / 2;
+        x: -out;
+        y: -out;
+        width: parent.width + 2 * out;
+        height: parent.height + 2 * out;
+        viewbox-width: 100;
+        viewbox-height: 100;
+        // A slanted line is spread over more pixels: a little thicker, it
+        // weighs the same.
+        stroke-width: root.thin * 1.15;
+        stroke: root.ink;
+        commands: "M3 3L97 97M97 3L3 97";
     }
 }
 
@@ -48,17 +131,19 @@ component TitleButton inherits Rectangle {
     // Windows' close button lit: the window's layers clear its corner.
     property <bool> lit: danger && style == "windows" && (hot || down);
     changed lit => { WindowActions.close-lit = self.lit; }
-    width: style == "windows" ? 39px : style == "mac" ? 20px : style == "cinnamon" ? 28px : 30px;
-    height: style == "windows" ? 27px : 30px;
+    // Windows': 46 x 32 px as in the other Axiokyn apps, whatever the interface scale.
+    property <length> unit: 1px / Theme.interface-scale;
+    width: style == "windows" ? 46 * unit : style == "mac" ? 20px : style == "cinnamon" ? 28px : 30px;
+    height: style == "windows" ? 32 * unit : 30px;
     // Windows: the whole cell. The close button's corner is the window's
     // clip alone: a curve of its own, smoothed again by the clip, left the
     // red fainter along the corner than the window's own edge.
     if style == "windows": Rectangle {
-        // A window corner past 23 px reaches the 4 px one under it.
-        border-bottom-right-radius: root.kind == "close" && root.corner > 23px ? 0 : 4px;
-        border-bottom-left-radius: 4px;
-        background: root.down ? (root.danger ? #e81123.darker(15%) : Theme.border)
-                  : root.hot ? (root.danger ? #e81123 : Theme.hover) : transparent;
+        // A window corner past 20 px reaches the 8 px one under it.
+        border-bottom-right-radius: root.kind == "close" && root.corner > 20 * root.unit ? 0 : 8 * root.unit;
+        border-bottom-left-radius: 8 * root.unit;
+        background: root.down ? (root.danger ? #b32618 : Theme.border)
+                  : root.hot ? (root.danger ? #c42b1c : Theme.hover) : transparent;
     }
     if style == "cinnamon": Rectangle {
         width: root.danger ? 18px : 22px;
@@ -87,8 +172,14 @@ component TitleButton inherits Rectangle {
         border-radius: 13px;
         background: root.danger && root.hot ? (root.down ? #da4453.darker(15%) : #da4453) : Theme.text.with-alpha(root.down ? 0.18 : root.hot ? 0.12 : 0);
     }
-    if !(style == "mac" && !root.hot): Image {
-        property <length> size: root.style == "mac" ? 8px : root.style == "windows" || root.style == "breeze" ? 14px
+    if style == "windows": WinSign {
+        x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+        kind: root.kind;
+        ink: root.lit ? white : Theme.text;
+    }
+    if style != "windows" && !(style == "mac" && !root.hot): Image {
+        property <length> size: root.style == "mac" ? 8px : root.style == "breeze" ? 14px
                                  : root.style == "cinnamon" && root.danger ? 10px : 12px;
         width: self.size;
         height: self.size;
@@ -98,7 +189,7 @@ component TitleButton inherits Rectangle {
             : (root.kind == "close" ? Icons.close : root.kind == "minimize" ? Icons.win-min : WindowActions.maximized ? Icons.win-restore : Icons.win-max);
         colorize: root.style == "mac" ? #00000099
                 : root.style == "cinnamon" && root.danger ? white
-                : (root.style == "windows" || root.style == "breeze") && root.danger && root.hot ? white
+                : root.style == "breeze" && root.danger && root.hot ? white
                 : root.style == "minimal" && root.hot ? (root.danger ? #e81123 : Theme.accent)
                 : root.hot || root.style == "gnome" || root.style == "cinnamon" || root.style == "breeze" ? Theme.text : Theme.text-dim;
     }

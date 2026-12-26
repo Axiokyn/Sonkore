@@ -1196,7 +1196,7 @@ fn scale_value(scale: f64) -> &'static str {
 }
 
 /// The scale this run started with (main.rs sets SLINT_SCALE_FACTOR_MULTIPLIER from it).
-fn applied_scale() -> f64 {
+pub fn applied_scale() -> f64 {
     std::env::var("SLINT_SCALE_FACTOR_MULTIPLIER").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0)
 }
 

@@ -256,6 +256,7 @@ where
         if buttons.contains(&look.window_buttons.as_str()) { look.window_buttons.clone() } else { "windows".into() }
             .into(),
     );
+    t.set_interface_scale(crate::settings_ui::applied_scale() as f32);
     // Windows rounds the window itself (main.rs, desktop_identity).
     t.set_window_radius(if cfg!(windows) { 0.0 } else { look.window_radius as f32 });
     t.set_window_outline(look.window_outline.clone().into());

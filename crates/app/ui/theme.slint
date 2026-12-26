@@ -38,6 +38,9 @@ export global Theme {
     in property <string> volume-style: "line";
     in property <string> transport-style: "sonkore";
     in property <string> window-buttons: "windows";
+    // Settings › Interface scale, already in every px of this run. Windows' title
+    // buttons divide by it: they measure the same in all the Axiokyn apps.
+    in property <float> interface-scale: 1;
     in property <length> window-radius: 4px;
     in property <string> window-outline: "line";
     // The "Line" outline: lighter than the panels' borders on a dark theme

@@ -372,7 +372,7 @@ component MiniTitleButton inherits Rectangle {
         border-width: root.style == "mac" ? 1px * root.k : 0;
         border-color: #0000002e;
     }
-    property <length> size: (root.style == "windows" || root.style == "breeze" ? 14px : root.style == "cinnamon" && root.danger ? 10px : 12px) * root.k;
+    property <length> size: (root.style == "windows" ? 20px : root.style == "breeze" ? 14px : root.style == "cinnamon" && root.danger ? 10px : 12px) * root.k;
     if root.style != "mac": Image {
         x: (root.width - root.size) / 2;
         y: (root.height - root.size) / 2 + (root.style == "cinnamon" && root.kind == "minimize" ? 4px * root.k : 0px);
@@ -382,7 +382,7 @@ component MiniTitleButton inherits Rectangle {
             ? (root.kind == "close" ? Glyphs.breeze-close : root.kind == "minimize" ? Glyphs.breeze-min : Glyphs.breeze-max)
             : (root.kind == "close" ? Glyphs.close : root.kind == "minimize" ? Glyphs.win-min : Glyphs.win-max);
         colorize: root.style == "cinnamon" && root.danger ? white
-                : root.style == "gnome" || root.style == "cinnamon" || root.style == "breeze" ? Theme.text : Theme.text-dim;
+                : root.style == "minimal" ? Theme.text-dim : Theme.text;
     }
 }
 
@@ -390,8 +390,8 @@ component MiniTitleButton inherits Rectangle {
 component WindowButtonsPreview inherits Frame {
     in property <string> value;
     property <float> k: 0.68;
-    property <length> bw: (root.value == "windows" ? 39px : root.value == "mac" ? 20px : root.value == "cinnamon" ? 28px : 30px) * root.k;
-    property <length> bh: (root.value == "windows" ? 27px : 30px) * root.k;
+    property <length> bw: (root.value == "windows" ? 46px : root.value == "mac" ? 20px : root.value == "cinnamon" ? 28px : 30px) * root.k;
+    property <length> bh: (root.value == "windows" ? 32px : 30px) * root.k;
     property <length> gap: (root.value == "mac" ? 1px : 0px) * root.k;
     property <length> right: root.width - (root.value == "windows" ? 1px : 5px);
     property <length> top: root.value == "windows" ? 1px : 4px;
