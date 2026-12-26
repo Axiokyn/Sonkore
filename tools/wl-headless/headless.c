@@ -61,6 +61,7 @@ struct surface {
     struct wl_resource* held;
     struct wl_listener held_listener;
     int had_buffer;
+    char app_id[128]; // what a desktop matches with the .desktop file
 };
 
 #define MAXS 512
@@ -148,11 +149,13 @@ static void hold(struct surface* s, struct wl_resource* b)
 static const struct wl_region_interface region_impl = { .destroy = res_destroy, .add = (void*)noop, .subtract = (void*)noop };
 
 // --- surface
+static struct surface* kb_entered = NULL;
 static void surface_resource_destroy(struct wl_resource* r)
 {
     struct surface* s = wl_resource_get_user_data(r);
     if (focus == s) focus = NULL;
     if (entered == s) entered = NULL;
+    if (kb_entered == s) kb_entered = NULL;
     if (s->held) { wl_list_remove(&s->held_listener.link); s->held = NULL; }
     surfaces[s->index] = NULL;
     pixman_region32_fini(&s->dmg_surface);
@@ -335,9 +338,15 @@ static void toplevel_move(struct wl_client* c, struct wl_resource* r, struct wl_
     (void)c; (void)r; (void)seat; (void)serial;
     report("moved %s %g\n", "toplevel", 1);
 }
+static void toplevel_set_app_id(struct wl_client* c, struct wl_resource* r, const char* id)
+{
+    (void)c;
+    struct surface* s = wl_resource_get_user_data(r);
+    if (s) snprintf(s->app_id, sizeof s->app_id, "%s", id);
+}
 static const struct xdg_popup_interface popup_impl = { .destroy = res_destroy, .grab = (void*)popup_grab, .reposition = (void*)noop };
 static const struct xdg_toplevel_interface toplevel_impl = {
-    .destroy = res_destroy, .set_parent = (void*)noop, .set_title = (void*)noop, .set_app_id = (void*)noop,
+    .destroy = res_destroy, .set_parent = (void*)noop, .set_title = (void*)noop, .set_app_id = toplevel_set_app_id,
     .show_window_menu = (void*)noop, .move = toplevel_move, .resize = (void*)noop, .set_max_size = (void*)noop,
     .set_min_size = (void*)noop, .set_maximized = (void*)noop, .unset_maximized = (void*)noop,
     .set_fullscreen = (void*)noop, .unset_fullscreen = (void*)noop, .set_minimized = (void*)noop };
@@ -348,6 +357,7 @@ static void xdg_surface_get_toplevel(struct wl_client* c, struct wl_resource* r,
     wl_resource_set_implementation(t, &toplevel_impl, s, role_destroyed);
     s->role = ROLE_TOPLEVEL;
     s->role_res = t;
+    s->app_id[0] = 0;
     s->configured = 0;
     ++toplevel_count;
 }
@@ -485,7 +495,6 @@ static void seat_get_pointer(struct wl_client* c, struct wl_resource* r, uint32_
 }
 // --- keyboard (a US keymap from xkbcommon)
 static struct wl_resource* keyboard_res = NULL;
-static struct surface* kb_entered = NULL;
 static struct xkb_keymap* keymap = NULL;
 static char* keymap_text = NULL;
 static void keyboard_destroy(struct wl_resource* r) { if (r == keyboard_res) keyboard_res = NULL; }
@@ -786,7 +795,7 @@ static void handle_line(char* line)
     } else if (strncmp(line, "list", 4) == 0) {
         for (int i = 0; i < surface_count; ++i) {
             struct surface* s = surfaces[i];
-            if (s && s->role != ROLE_NONE) fprintf(stderr, "surface %d %s %dx%d%s\n", i, role_name(s->role), s->w, s->h, s == target() ? " (focus)" : "");
+            if (s && s->role != ROLE_NONE) fprintf(stderr, "surface %d %s %dx%d app=%s%s\n", i, role_name(s->role), s->w, s->h, s->app_id, s == target() ? " (focus)" : "");
         }
         fprintf(stderr, "list-end\n");
     } else if (sscanf(line, "key %1000s", name) == 1) {

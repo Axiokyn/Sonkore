@@ -610,6 +610,8 @@ pub struct WinitWindowAdapter {
     current_resize_direction: Cell<Option<ResizeDirection>>,
     /// Allocates small i32 finger ids for winit's per-device u64 touch ids.
     touch_finger_ids: RefCell<crate::touch_finger_id::TouchFingerIdAllocator>,
+    /// Sonkore: what the window was created with, hook included, for when it is shown again.
+    created_with: WindowAttributes,
 }
 
 impl WinitWindowAdapter {
@@ -622,6 +624,7 @@ impl WinitWindowAdapter {
         #[cfg(all(muda, target_os = "macos"))] muda_enable_default_menu_bar: bool,
     ) -> Rc<Self> {
         let self_rc = Rc::new_cyclic(|self_weak| Self {
+            created_with: window_attributes.clone(),
             shared_backend_data: shared_backend_data.clone(),
             window: corelib::api::Window::new(self_weak.clone() as _),
             self_weak: self_weak.clone(),
@@ -980,7 +983,9 @@ impl WinitWindowAdapter {
         // and the redraw that requests borrows `winit_window_or_none`.
         self.renderer().suspend()?;
 
-        let mut attributes = Self::window_attributes().unwrap_or_default();
+        // Sonkore: the same ones as the first time. `Self::window_attributes()` leaves out what the
+        // hook sets, and the window came back without its app_id (docks showed it as another app).
+        let mut attributes = self.created_with.clone();
         attributes.inner_size = Some(physical_size_to_winit(self.size.get()).into());
         attributes.position = last_window_rc.outer_position().ok().map(|pos| pos.into());
         *self.winit_window_or_none.borrow_mut() = WinitWindowOrNone::None(attributes.into());

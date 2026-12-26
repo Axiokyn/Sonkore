@@ -58,7 +58,8 @@ Scenario lines (coordinates in the app's logical pixels at Interface scale
                                 A scenario using it gets SONKORE_OUTPUT_TAP
                                 (crates/app/src/tap.rs).
                                 Without COND it prints every measure.
-    windows N [S]               waits until N toplevels are on screen
+    windows N [S]               waits until N toplevels are on screen, every one
+                                with Sonkore's app_id (the .desktop's name)
     latency NAME MAX_MS [window]  the next input must give a new frame
                                 within MAX_MS (window: the first frame of a
                                 new window or popup)
@@ -107,6 +108,7 @@ REPO = Path(__file__).resolve().parent.parent
 OUT = REPO / "target" / "ui-live"
 TOUR = REPO / "target" / "ui-tour" / "profile"
 WL = REPO / "target" / "wl-headless"
+APP_ID = "com.axiokyn.Sonkore"
 
 
 class Fail(Exception):
@@ -318,6 +320,7 @@ class Session:
             log = self.comp_log.read_text()
             if log.count("list-end") > before:
                 block = log.split("list-end")[before]
+                self.app_ids = dict(re.findall(r"surface (\d+) toplevel \d+x\d+ app=(\S*)", block))
                 return re.findall(r"surface (\d+) (\w+) (\d+)x(\d+)", block)
             time.sleep(0.02)
         raise Fail("the compositor does not answer")
@@ -771,6 +774,10 @@ def run_scenario(path, app, scale, ui_scale, audio, tag):
                         if time.time() > end:
                             raise Fail(f"windows: there are {len(tops)}, {want} expected")
                         time.sleep(0.1)
+                    # Without it a dock shows the window apart, with a generic icon.
+                    for s in tops:
+                        if sess.app_ids.get(s[0]) != APP_ID:
+                            raise Fail(f"windows: surface {s[0]} ({s[2]}x{s[3]}) has app_id “{sess.app_ids.get(s[0])}”, not {APP_ID}")
                 elif cmd == "latency":
                     sess.pending_lat = (a[0], float(a[1]), len(a) > 2 and a[2] == "window")
                 elif cmd == "capture":
