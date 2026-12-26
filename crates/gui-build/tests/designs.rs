@@ -111,8 +111,8 @@ fn window(inside: &str) -> String {
 fn mistake(design: &str) -> String {
     let f = Folder::new(design, "");
     let e = f.compile().err().unwrap_or_else(|| panic!("nothing wrong with {design}"));
-    let folder = format!("{}/main.ui:", f.0.display());
-    e.strip_prefix(&folder).unwrap_or_else(|| panic!("where is it? {e}")).to_string()
+    let file = format!("{}:", f.0.join("main.ui").display());
+    e.strip_prefix(&file).unwrap_or_else(|| panic!("where is it? {e}")).to_string()
 }
 
 #[test]
