@@ -32,7 +32,7 @@ corpus="$root/target/test-corpus"
 library_corpus="$root/target/library-corpus"
 [ -d "$library_corpus/Music" ] || crates/library/tests/make_library_corpus.sh "$library_corpus" >/dev/null
 
-# Warnings, also the ones Slint's compiler prints (a deprecated property…):
+# Warnings, also the ones the design's compiler prints (a deprecated property…):
 # cargo replays them on every build, so a warning stays until it is fixed.
 no_warnings() { # cargo subcommand, arguments... (--message-format goes
     local out     # right after the subcommand: after "--" it reaches rustc)

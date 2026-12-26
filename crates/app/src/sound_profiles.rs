@@ -141,7 +141,7 @@ pub fn restore(settings: &mut Settings, eq: &mut EqController, device: &str) -> 
     // settings (and the windows read them). Run at once, Settings › Audio
     // open, choosing an output with a profile panicked (RefCell already
     // mutably borrowed). Without an event loop (the tests) nobody listens.
-    let _ = slint::invoke_from_event_loop(|| ON_RESTORED.with(|l| l.borrow().iter().for_each(|f| f())));
+    let _ = gui::on_main_thread(|| ON_RESTORED.with(|l| l.borrow().iter().for_each(|f| f())));
     true
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Every text the app translates (@tr in the .slint files, tr/trf in the Rust
+"""Every text the app translates (@say in the .ui files, tr/trf in the Rust
 code) must have a translation in i18n/<lang>.po under the same context: a
 text worded differently, or under another context, shows in English.
 

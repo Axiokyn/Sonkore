@@ -52,4 +52,4 @@ To build it, see [docs/building.md](docs/building.md).
 
 ## License
 
-© Axiokyn. Free software under the [GNU General Public License v3.0 or later](LICENSE), written in Rust with [Slint](https://slint.dev). Third-party components (SoundTouch and libhdcd, ported to Rust; Symphonia; icons based on Feather and OFL fonts) and their copyright notices are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
+© Axiokyn. Free software under the [GNU General Public License v3.0 or later](LICENSE), written in Rust. Its interface is drawn by [an engine of its own](docs/gui.md). Third-party components (SoundTouch and libhdcd, ported to Rust; Symphonia; icons based on Feather and OFL fonts) and their copyright notices are listed in [THIRD-PARTY.md](THIRD-PARTY.md).

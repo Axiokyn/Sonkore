@@ -1,0 +1,181 @@
+// The playing track: the cover, titles, format and output, the signal path
+// under it, and the play queue beside it; on a narrow page (under 900 px)
+// the queue goes under the track.
+
+import { Theme } from "theme.ui";
+import { Icons } from "icons.ui";
+import { PillButton, Badge, OverlayScrollBar, ScrollPane } from "controls.ui";
+import { App } from "data.ui";
+import { Pages } from "pagedata.ui";
+import { CoverBox, Divider, SignalPathList, Quality } from "pagekit.ui";
+import { TrackTable } from "tracks.ui";
+
+// The track's column (it scrolls when taller than the page).
+component TrackColumn is Down {
+    given <length> cover-side;
+    // The cover 4 px down.
+    padding-top: 4px;
+    padding-bottom: 16px;
+    spacing: 12px;
+    align: start;
+    Across {
+        align: start;
+        CoverBox {
+            width: root.cover-side;
+            height: root.cover-side;
+            radius: Theme.radius;
+            icon-size: 64px;
+            source: Pages.now-cover;
+            has-cover: Pages.now-has-cover;
+        }
+    }
+    Text {
+        text: Pages.now-has ? Pages.now-title : @say("NowPlayingPage" => "Nothing playing");
+        font-size: 22px;
+        font-weight: 700;
+        color: Theme.text;
+        wrap: words;
+    }
+    if Pages.now-has: Text {
+        text: Pages.now-artist;
+        font-size: 15px;
+        color: Theme.text-dim;
+        wrap: words;
+    }
+    if !Pages.now-has: Text {
+        text: @say("NowPlayingPage" => "Pick something from your library: double-click a track, an album or a playlist.");
+        font-size: 13px;
+        color: Theme.text-dim;
+        wrap: words;
+    }
+    Across {
+        spacing: 6px;
+        align: start;
+        if Pages.now-has && Pages.now-format != "": Badge {
+            text: Pages.now-format;
+            tone: Theme.accent;
+        }
+        if Pages.now-has && Pages.now-output != "": Badge {
+            text: Pages.now-output;
+            tone: Pages.now-output-good ? Theme.good : Theme.text-dim;
+        }
+    }
+    if Pages.now-has: Across {
+        align: start;
+        PillButton {
+            has-icon: true;
+            icon: Icons.locate;
+            text: @say("NowPlayingPage" => "Show in library");
+            clicked => { Pages.show-in-library(); }
+        }
+    }
+    Down {
+        padding-top: 6px;
+        Divider { height: 1px; }
+    }
+    Across {
+        Text {
+            text: @say("NowPlayingPage" => "Signal path");
+            font-size: 15px;
+            font-weight: 600;
+            color: Theme.text;
+            grow-across: 1;
+        }
+        if Pages.stages.length > 0: Badge {
+            text: Pages.verdict;
+            tone: Quality.color(Pages.verdict-quality);
+        }
+    }
+    Across {
+        padding-right: 12px;
+        SignalPathList {
+            stages: Pages.stages;
+            empty-text: @say("SignalPathList" => "Nothing is playing.");
+            action(a) => { Pages.stage-action(a); }
+        }
+    }
+}
+
+// The queue: its title, save and clear, the list.
+component QueueColumn is Box {
+    head := Across {
+        x: 0;
+        y: 4px;
+        width: root.width;
+        height: 34px;
+        padding-right: 16px;
+        spacing: 8px;
+        Text {
+            text: @say("NowPlayingPage" => "Play queue");
+            font-size: 15px;
+            font-weight: 600;
+            color: Theme.text;
+            align-down: center;
+            grow-across: 1;
+        }
+        PillButton {
+            has-icon: true;
+            icon: Icons.save;
+            text: @say("NowPlayingPage" => "Save as playlist");
+            enabled: Pages.queue-has-tracks;
+            clicked => { Pages.save-queue(); }
+        }
+        PillButton {
+            has-icon: true;
+            icon: Icons.trash;
+            text: @say("NowPlayingPage" => "Clear");
+            enabled: Pages.queue-has-tracks;
+            clicked => { Pages.clear-queue(); }
+        }
+    }
+    TrackTable {
+        x: 0;
+        y: 4px + 34px + 8px;
+        width: root.width;
+        height: root.height - self.y;
+        joined: false;
+        sortable: false;
+    }
+}
+
+export component NowPlayingPage is Box {
+    // 28 px in, the page's 6 px heading.
+    own <length> left: 28px;
+    own <length> top: 6px;
+    own <length> page-width: root.width - root.left;
+    own <bool> stacked: root.width < 900px;
+    // The column: at most 420 px (40 % of the page, at least 300); the cover
+    // its width less 20 px, at most 380 (220 stacked).
+    own <length> pane-width: root.stacked ? root.width - 28px : max(300px, min(420px, floor(root.width * 0.4 / 1px) * 1px));
+    own <length> cover-side: max(60px, root.stacked ? min(220px, root.pane-width - 20px) : min(root.pane-width - 20px, 380px));
+    own <length> pane-height: root.stacked ? min(column.wanted-height, floor(root.height * 0.55 / 1px) * 1px) : root.height - root.top;
+    pane := ScrollPane {
+        x: root.left;
+        y: root.top;
+        width: root.pane-width;
+        height: root.pane-height;
+        content-width: self.visible-width;
+        content-height: column.wanted-height;
+        column := TrackColumn {
+            width: root.pane-width;
+            cover-side: root.cover-side;
+        }
+    }
+    own <length> pane-range: max(0px, pane.content-height - pane.visible-height);
+    if root.pane-range > 0: OverlayScrollBar {
+        x: pane.x + pane.width - 10px;
+        y: pane.y;
+        width: 10px;
+        height: pane.height;
+        position: -pane.content-y;
+        page: pane.visible-height;
+        range: root.pane-range;
+        scroll-to(y) => { pane.content-y = -clamp(y, 0px, root.pane-range); }
+    }
+    QueueColumn {
+        x: root.stacked ? root.left : root.left + root.pane-width + 28px;
+        y: root.stacked ? root.top + root.pane-height + 16px : root.top;
+        width: root.width - self.x;
+        height: root.height - self.y;
+    }
+}

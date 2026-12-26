@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use slint::{Model, ModelNotify, ModelRc, ModelTracker, SharedString, VecModel};
+use gui::{AnyRows, Model, RowList, SharedText, Watched, Watchers};
 
 use crate::i18n::tr;
 use crate::lib_shim::{Library, Track};
@@ -193,7 +193,7 @@ pub struct ListState {
 
 pub struct TrackListModel {
     pub state: RefCell<ListState>,
-    notify: ModelNotify,
+    notify: Watchers,
 }
 
 impl TrackListModel {
@@ -209,7 +209,7 @@ impl TrackListModel {
                 cover_side: 0.0,
                 cover_radius: 0.0,
             }),
-            notify: ModelNotify::default(),
+            notify: Watchers::default(),
         })
     }
 
@@ -262,7 +262,7 @@ impl Model for TrackListModel {
         self.state.borrow().indices.len()
     }
 
-    fn row_data(&self, row: usize) -> Option<TrackRow> {
+    fn row_at(&self, row: usize) -> Option<TrackRow> {
         let s = self.state.borrow();
         let lib = s.library.borrow();
         let t = lib.tracks.get(*s.indices.get(row)?)?;
@@ -270,33 +270,33 @@ impl Model for TrackListModel {
         let cells: Vec<Cell> = s
             .keys
             .iter()
-            .map(|k| Cell { text: SharedString::from(cell_text(k, t)), special: k == "format" && special })
+            .map(|k| Cell { text: SharedText::from(cell_text(k, t)), special: k == "format" && special })
             .collect();
         let cover = if s.cover_side > 0.0 { crate::covers::get(&t.path, s.cover_side, s.cover_radius) } else { None };
         Some(TrackRow {
-            number: SharedString::from((row + 1).to_string()),
-            path: SharedString::from(t.path.as_str()),
+            number: SharedText::from((row + 1).to_string()),
+            path: SharedText::from(t.path.as_str()),
             cover: cover.clone().unwrap_or_default(),
             has_cover: cover.is_some(),
-            cells: ModelRc::new(VecModel::from(cells)),
+            cells: AnyRows::new(RowList::from(cells)),
             playing: !s.playing.is_empty() && t.path == s.playing,
             missing: false,
             favorite: lib.favorites.contains(&t.path),
             selected: s.selected.contains(&row),
             artist_line: if s.artist_line {
-                SharedString::from(match (t.artist.is_empty(), t.album.is_empty()) {
+                SharedText::from(match (t.artist.is_empty(), t.album.is_empty()) {
                     (false, false) => format!("{} · {}", t.artist, t.album),
                     (false, true) => t.artist.clone(),
                     (true, false) => t.album.clone(),
                     _ => String::new(),
                 })
             } else {
-                SharedString::default()
+                SharedText::default()
             },
         })
     }
 
-    fn model_tracker(&self) -> &dyn ModelTracker {
+    fn watched(&self) -> &dyn Watched {
         &self.notify
     }
 }
@@ -336,7 +336,7 @@ fn width_of(key: &str, keys: &[String], saved: &serde_json::Map<String, serde_js
 }
 
 /// The columns laid out for rows whose cells share `list_w` px (from the
-/// row's left edge: the number, the cover, the columns; tracks.slint keeps
+/// row's left edge: the number, the cover, the columns; tracks.ui keeps
 /// what is right of them).
 pub fn layout_columns(
     keys: &[String],
@@ -406,8 +406,8 @@ pub fn layout_columns(
             let x = left;
             left += width;
             Column {
-                key: SharedString::from(k.as_str()),
-                title: SharedString::from(def.map(|c| tr("TrackColumns", c.title)).unwrap_or_default()),
+                key: SharedText::from(k.as_str()),
+                title: SharedText::from(def.map(|c| tr("TrackColumns", c.title)).unwrap_or_default()),
                 x,
                 width,
                 badge: def.is_some_and(|c| c.badge),

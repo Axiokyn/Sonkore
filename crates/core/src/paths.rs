@@ -98,8 +98,19 @@ pub fn stored_path(path: &str) -> String {
     }
 }
 
+/// What is left of `path` after `folder`, when it is inside it ("a/b.flac";
+/// both in the stored form). A drive's root ends with its '/' already ("/",
+/// "D:/"), the other folders do not.
+pub fn within<'a>(folder: &str, path: &'a str) -> Option<&'a str> {
+    let rest = path.strip_prefix(folder)?;
+    let rest = if folder.ends_with('/') { rest } else { rest.strip_prefix('/')? };
+    (!folder.is_empty() && !rest.is_empty()).then_some(rest)
+}
+
 #[cfg(test)]
 mod tests {
+    use super::within;
+
     #[test]
     #[cfg(windows)]
     fn stored_paths_use_slashes() {
@@ -112,5 +123,15 @@ mod tests {
     #[cfg(not(windows))]
     fn stored_paths_stay_on_unix() {
         assert_eq!(super::stored_path("/home/a/b\\c.flac"), "/home/a/b\\c.flac");
+    }
+
+    #[test]
+    fn within_a_folder() {
+        assert_eq!(within("/m/Rock", "/m/Rock/a.flac"), Some("a.flac"));
+        assert_eq!(within("/m/Rock", "/m/Rock 2/a.flac"), None);
+        assert_eq!(within("/m/Rock", "/m/Rock"), None);
+        assert_eq!(within("/", "/a.flac"), Some("a.flac"));
+        assert_eq!(within("D:/", "D:/Rock/a.flac"), Some("Rock/a.flac"));
+        assert_eq!(within("", "/a.flac"), None);
     }
 }

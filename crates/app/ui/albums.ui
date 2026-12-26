@@ -1,0 +1,229 @@
+// The album grid and one album: as many columns as 196 px fit (150 compact),
+// the cells sharing the width; under the pointer a cover grows a little and
+// a round play button shows on it. A click opens the album: back, the cover
+// beside its name, artist, details and buttons, then its tracks.
+
+import { Theme } from "theme.ui";
+import { Icons } from "icons.ui";
+import { IconButton, PillButton, SectionLabel, OverlayScrollBar, LongList } from "controls.ui";
+import { App } from "data.ui";
+import { Pages, AlbumTile, Menus } from "pagedata.ui";
+import { CoverBox } from "pagekit.ui";
+import { TrackTable } from "tracks.ui";
+
+// One tile: the cover 10 px in, the name 8 px under it,
+// "artist · year" 8 px under that.
+component Tile is Box {
+    given <AlbumTile> tile;
+    given <length> cell;
+    own <length> side: root.cell - 20px;
+    own <bool> hovered: area.under-mouse;
+    own <length> grow: root.hovered ? root.side * 0.01 : 0px;
+    width: root.cell;
+    height: root.cell + 58px;
+    area := Touch {
+        cursor: pointer;
+        clicked => {
+            // The play button plays the album, the rest of the tile opens it.
+            if (self.mouse-x >= root.side - 44px && self.mouse-x < root.side
+                    && self.mouse-y >= root.side - 44px && self.mouse-y < root.side) {
+                Pages.play-album(root.tile.key);
+            } else {
+                Pages.open-album(root.tile.key);
+            }
+        }
+    }
+    CoverBox {
+        x: 10px - root.grow;
+        y: 10px - root.grow;
+        width: root.side + 2 * root.grow;
+        height: root.side + 2 * root.grow;
+        radius: Theme.radius;
+        icon-size: max(14px, round(root.side / 1px * 0.32) * 1px);
+        source: root.tile.cover;
+        has-cover: root.tile.has-cover;
+    }
+    if root.hovered: Box {
+        x: root.side - 44px;
+        y: root.side - 44px;
+        width: 44px;
+        height: 44px;
+        roundness: 22px;
+        background: Theme.accent;
+        Image {
+            x: 13px;
+            y: 13px;
+            width: 18px;
+            height: 18px;
+            source: Icons.play;
+            recolor: Theme.on-accent;
+        }
+    }
+    title := Text {
+        x: 10px;
+        y: 10px + root.side + 8px;
+        width: root.side;
+        height: 17px;
+        text: root.tile.title;
+        font-size: 14px;
+        font-weight: 600;
+        color: Theme.text;
+        align-down: center;
+        overflow: cut-short;
+    }
+    Text {
+        x: 10px;
+        y: title.y + title.height + 8px;
+        width: root.side;
+        height: 14px;
+        text: root.tile.subtitle;
+        font-size: 12px;
+        color: Theme.text-dim;
+        align-down: center;
+        overflow: cut-short;
+    }
+}
+
+// The grid, 18 px in, out to the panel's edge (its scroll bar there).
+component AlbumGrid is Box {
+    own <int> columns: max(2, floor(root.width / (Theme.compact ? 150px : 196px)));
+    own <length> cell: max(60px, floor((root.width - 8px) / root.columns / 1px) * 1px);
+    own <int> row-count: ceil(Pages.albums.length / root.columns);
+    grid := LongList {
+        for r in root.row-count: Box {
+            height: root.cell + 58px;
+            for c in root.columns: Box {
+                own <int> index: r * root.columns + c;
+                x: c * root.cell;
+                width: root.cell;
+                if index < Pages.albums.length: Tile {
+                    x: 0;
+                    y: 0;
+                    cell: root.cell;
+                    tile: Pages.albums[index];
+                }
+            }
+        }
+    }
+    own <length> range: max(0px, grid.content-height - grid.visible-height);
+    if root.range > 0: OverlayScrollBar {
+        x: root.width - 10px;
+        width: 10px;
+        height: grid.height;
+        position: -grid.content-y;
+        page: grid.visible-height;
+        range: root.range;
+        scroll-to(y) => { grid.content-y = -clamp(y, 0px, root.range); }
+    }
+}
+
+// One album: back, the cover and what it is, its tracks.
+component AlbumView is Box {
+    own <length> cover-side: Theme.compact ? 140px : 210px;
+    IconButton {
+        x: 20px;
+        y: 4px;
+        icon: Icons.back;
+        icon-size: 18px;
+        tooltip: @say("AlbumsPage" => "Back to albums");
+        clicked => { Pages.close-album(); }
+    }
+    own <length> top: 4px + 34px + 18px;
+    CoverBox {
+        x: 28px;
+        y: root.top;
+        width: root.cover-side;
+        height: root.cover-side;
+        radius: Theme.radius;
+        source: Pages.album-cover;
+        has-cover: Pages.album-has-cover;
+    }
+    // Name, artist, details, buttons: centred on the cover.
+    info := Down {
+        x: 28px + root.cover-side + 26px;
+        y: root.top + max(0px, (root.cover-side - self.wanted-height) / 2);
+        width: max(0px, root.width - self.x - 28px);
+        height: self.wanted-height;
+        spacing: 6px;
+        SectionLabel {
+            text: @say("AlbumsPage" => "Album").in-capitals();
+            height: 12px;
+            align-down: center;
+        }
+        Text {
+            text: Pages.album-title;
+            font-size: Theme.compact ? 24px : 36px;
+            font-weight: 700;
+            color: Theme.text;
+            wrap: words;
+        }
+        Text {
+            text: Pages.album-artist;
+            font-size: 16px;
+            font-weight: 600;
+            color: Theme.text;
+            height: 19px;
+            align-down: center;
+        }
+        Text {
+            text: Pages.album-info;
+            font-size: 13px;
+            color: Theme.text-dim;
+            height: 16px;
+            align-down: center;
+        }
+        Box { height: 12px; }
+        Across {
+            spacing: 8px;
+            align: start;
+            PillButton {
+                has-icon: true;
+                icon: Icons.play;
+                text: @say("AlbumsPage" => "Play");
+                primary: true;
+                clicked => { Pages.album-play(); }
+            }
+            PillButton {
+                has-icon: true;
+                icon: Icons.shuffle;
+                text: @say("AlbumsPage" => "Shuffle");
+                clicked => { Pages.album-shuffle(); }
+            }
+            more := IconButton {
+                icon: Icons.more;
+                icon-size: 18px;
+                clicked => {
+                    Menus.anchor-x = self.window-position.x;
+                    Menus.anchor-y = self.window-position.y;
+                    Menus.anchor-width = self.width;
+                    Menus.anchor-height = self.height;
+                    Pages.album-more();
+                }
+            }
+        }
+    }
+    own <length> table-top: root.top + max(root.cover-side, info.wanted-height) + 18px;
+    TrackTable {
+        x: 8px;
+        y: root.table-top;
+        width: root.width - 8px;
+        height: root.height - root.table-top;
+        joined: false;
+        sortable: true;
+    }
+}
+
+export component AlbumsPage is Box {
+    if !Pages.album-open: AlbumGrid {
+        x: 18px;
+        y: 6px;
+        width: root.width - 18px;
+        height: root.height - 6px;
+    }
+    if Pages.album-open: AlbumView {
+        x: 0;
+        y: 6px;
+        width: root.width;
+        height: root.height - 6px;
+    }
+}

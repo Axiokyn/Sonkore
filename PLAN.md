@@ -1,6 +1,7 @@
 # Sonkore: status and pending work
 
-A hi-fi player in Rust with a Slint interface, for Linux and Windows. The
+A hi-fi player in Rust with an interface engine of its own
+(`docs/gui.md`), for Linux and Windows. The
 engine (threads, signal chain, constants, configuration keys) is described
 in `docs/engine.md`; the features, in `docs/features.md`; how to build and
 test, in `docs/building.md`.
@@ -86,10 +87,7 @@ test, in `docs/building.md`.
 ## Patched dependencies
 
 `vendor/` (`[patch.crates-io]`; the changes carry "Sonkore:" comments):
-`softbuffer` (ARGB buffers on Wayland: transparent corners),
-`i-slint-backend-winit` (`SLINT_SCALE_FACTOR_MULTIPLIER` multiplies the
-screen's scale; fill of the last row/column at fractional scales),
-`i-slint-renderer-software` (edges on whole screen pixels), `i-slint-core`
-(more dirty areas per frame) and `parley` (vertical metrics rounded to
-logical pixels). They have to be applied again when Slint is updated; the
+`softbuffer` (ARGB buffers on Wayland: transparent corners), `parley`
+(vertical metrics rounded to logical pixels) and three of Symphonia's crates
+(damaged files). They have to be applied again when those are updated; the
 details are in each patch's "Sonkore:" comments.

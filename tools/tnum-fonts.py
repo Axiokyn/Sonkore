@@ -1,6 +1,6 @@
 """Makes fonts/inter/tnum-<weight>.ttf: Inter with its tabular figures
 ("tnum") in place of the default ones, as a family of its own ("Inter Tnum").
-Slint cannot turn OpenType features on, and times, counts and list cells
+The interface cannot turn OpenType features on, and times, counts and list cells
 are drawn with "tnum" (the "1" with a foot, every digit as wide), so the
 app uses this family there (Theme.tnum-family).
 

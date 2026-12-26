@@ -1,0 +1,133 @@
+// Questions asked in the window: the window dimmed, a card in the middle;
+// a click outside or Escape cancels.
+
+import { Theme } from "theme.ui";
+import { PillButton } from "controls.ui";
+import { Dialogs } from "pagedata.ui";
+
+// The name's field: a rounded box in the raised surface, the accent's
+// outline while it has the focus; 36 px tall, the text 6 px in.
+component NameField is Box {
+    given <string> placeholder;
+    shared <string> text <-> input.text;
+    callback accepted();
+    callback cancelled();
+    height: 36px;
+    roundness: Theme.radius-small;
+    background: Theme.surface-hi;
+    border-width: 1px;
+    border-color: input.has-keys ? Theme.accent : Theme.border;
+    input := Input {
+        x: 6px;
+        width: parent.width - 12px;
+        height: parent.height;
+        align-down: center;
+        font-size: 13px;
+        color: Theme.text;
+        one-line: true;
+        selected-background: Theme.accent;
+        selected-color: Theme.on-accent;
+        accepted => { root.accepted(); }
+        key-typed(e) => {
+            if (e.text == Key.Escape) {
+                root.cancelled();
+                return accept;
+            }
+            reject
+        }
+        init => {
+            self.focus();
+            self.select-all();
+        }
+    }
+    if input.text == "": Text {
+        x: 6px;
+        height: parent.height;
+        text: root.placeholder;
+        font-size: 13px;
+        color: Theme.text-faint;
+        align-down: center;
+    }
+}
+
+export component DialogLayer is Box {
+    if Dialogs.kind != "": Box {
+        background: #00000073;
+        Touch {
+            mouse(e) => {
+                if (e.kind == MouseKind.down) { Dialogs.cancelled(); }
+            }
+        }
+        Keys {
+            init => {
+                if (Dialogs.kind == "confirm") { self.focus(); }
+            }
+            key-typed(e) => {
+                if (e.text == Key.Escape) {
+                    Dialogs.cancelled();
+                    return accept;
+                }
+                reject
+            }
+        }
+        // The card: 380 px for a name, up to 420 for a question.
+        card := Box {
+            own <length> w: Dialogs.kind == "name" ? 380px : min(420px, parent.width - 24px);
+            x: floor((parent.width - self.w) / 2 / 1px) * 1px;
+            y: floor((parent.height - self.height) / 2 / 1px) * 1px;
+            width: self.w;
+            height: body.wanted-height;
+            roundness: Theme.radius + 2px;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            Touch { }
+            body := Down {
+                padding: 20px;
+                spacing: 14px;
+                Text {
+                    text: Dialogs.title;
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: Theme.text;
+                    wrap: Dialogs.kind == "confirm" ? words : unbroken;
+                    overflow: cut-short;
+                }
+                if Dialogs.kind == "confirm": Text {
+                    text: Dialogs.text;
+                    font-size: 13px;
+                    color: Theme.text-dim;
+                    wrap: words;
+                }
+                if Dialogs.kind == "name": field := NameField {
+                    placeholder: Dialogs.placeholder;
+                    text <-> Dialogs.value;
+                    accepted => {
+                        if (Dialogs.valid(Dialogs.value)) { Dialogs.accepted(Dialogs.value); }
+                    }
+                    cancelled => { Dialogs.cancelled(); }
+                }
+                if Dialogs.kind == "name" && Dialogs.note != "": Text {
+                    text: Dialogs.note;
+                    font-size: 12px;
+                    color: Theme.text-dim;
+                    wrap: words;
+                }
+                Across {
+                    spacing: 8px;
+                    align: end;
+                    PillButton {
+                        text: Dialogs.kind == "name" ? @say("NameDialog" => "Cancel") : @say("ConfirmDialog" => "Cancel");
+                        clicked => { Dialogs.cancelled(); }
+                    }
+                    PillButton {
+                        text: Dialogs.accept-text;
+                        primary: true;
+                        enabled: Dialogs.kind != "name" || Dialogs.valid(Dialogs.value);
+                        clicked => { Dialogs.accepted(Dialogs.value); }
+                    }
+                }
+            }
+        }
+    }
+}

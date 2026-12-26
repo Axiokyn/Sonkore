@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use gui::{AnyRows, Handle, Model, RowList, SharedText};
 
 use super::Controller;
 use super::menus::{Entry, Menu, Pending, Place};
@@ -15,6 +15,7 @@ use crate::lib_shim::Track;
 use crate::playlists::Playlists;
 use crate::views::{self, UNKNOWN, tracks_text};
 use crate::{AlbumTile, App, BrowseEntry, Menus, Pages, PathStage};
+use sonkore_core::paths::within;
 
 /// What the pages keep between refreshes.
 #[derive(Default)]
@@ -301,7 +302,7 @@ impl Controller {
         let ui = self.ui.borrow();
         let w = self.window();
         let p = w.global::<Pages>();
-        p.set_albums(ModelRc::from(model));
+        p.set_albums(AnyRows::from(model));
         // The album open: its name, artist and details.
         let album = ui.album.as_ref().and_then(|k| ui.albums.iter().find(|a| &a.key == k));
         p.set_album_open(album.is_some());
@@ -357,7 +358,7 @@ impl Controller {
             all.iter().filter(|e| words.iter().all(|w| e.name.to_lowercase().contains(w.as_str()))).collect();
         let all_name = if genres { tr("ColumnBrowser", "All genres") } else { tr("ColumnBrowser", "All artists") };
         let mut rows = vec![BrowseEntry {
-            key: SharedString::default(),
+            key: SharedText::default(),
             name: all_name.as_str().into(),
             detail: trf("ColumnBrowser", "{0} items", &[&entries.len().to_string()]).into(),
             unknown: false,
@@ -399,9 +400,9 @@ impl Controller {
         // double click's first press).
         let current = p.get_entries();
         let same = current.row_count() == rows.len()
-            && rows.iter().enumerate().all(|(i, r)| current.row_data(i).as_ref() == Some(r));
+            && rows.iter().enumerate().all(|(i, r)| current.row_at(i).as_ref() == Some(r));
         if !same {
-            p.set_entries(ModelRc::new(VecModel::from(rows)));
+            p.set_entries(AnyRows::new(RowList::from(rows)));
         }
         p.set_selected(selected.into());
         p.set_browse_name(name.into());
@@ -704,7 +705,7 @@ impl Controller {
             if bit_perfect { tr("NowPlayingPage", "BIT-PERFECT") } else { quality_label(worst).to_uppercase() }.into(),
         );
         p.set_verdict_quality(worst.into());
-        p.set_stages(ModelRc::new(VecModel::from(stages)));
+        p.set_stages(AnyRows::new(RowList::from(stages)));
     }
 
     /// The track's description: "FLAC 24-bit · 96 kHz", or the
@@ -1320,10 +1321,10 @@ impl Controller {
                 });
             }};
         }
-        on!(pages, on_open_album, |c, key: SharedString| {
+        on!(pages, on_open_album, |c, key: SharedText| {
             c.open_album(&key);
         });
-        on!(pages, on_play_album, |c, key: SharedString| {
+        on!(pages, on_play_album, |c, key: SharedText| {
             let paths = c.album_paths(&key);
             c.play_list(paths, Some(0), false);
         });
@@ -1340,10 +1341,10 @@ impl Controller {
         on!(pages, on_album_more, |c| {
             c.album_more_menu();
         });
-        on!(pages, on_browse_select, |c, key: SharedString| {
+        on!(pages, on_browse_select, |c, key: SharedText| {
             c.browse_select(&key);
         });
-        on!(pages, on_browse_activate, |c, key: SharedString| {
+        on!(pages, on_browse_activate, |c, key: SharedText| {
             c.browse_select(&key);
             c.play_list(c.list.paths(), Some(0), false);
         });
@@ -1365,7 +1366,7 @@ impl Controller {
             let path = c.player.borrow().current_path().unwrap_or("").to_owned();
             c.reveal(&path);
         });
-        on!(pages, on_stage_action, |c, action: SharedString| {
+        on!(pages, on_stage_action, |c, action: SharedText| {
             // Automatic headroom on.
             if action == "headroomAuto" {
                 c.settings.borrow_mut().set_flag("playback/headroomAuto", true);
@@ -1383,7 +1384,7 @@ impl Controller {
             let paths = c.ui.borrow().list_paths.clone();
             c.play_list(paths, None, true);
         });
-        on!(pages, on_playlist_action, |c, action: SharedString| {
+        on!(pages, on_playlist_action, |c, action: SharedText| {
             c.playlist_action(&action);
         });
         on!(app, on_row_menu, |c, row: i32, x: f32, y: f32| {
@@ -1401,10 +1402,10 @@ impl Controller {
         on!(app, on_playlists_menu, |c| {
             c.playlists_menu();
         });
-        on!(app, on_playlist_menu, |c, name: SharedString| {
+        on!(app, on_playlist_menu, |c, name: SharedText| {
             c.playlist_menu(&name);
         });
-        on!(app, on_folder_menu, |c, path: SharedString| {
+        on!(app, on_folder_menu, |c, path: SharedText| {
             c.folder_menu(&path);
         });
         on!(app, on_show_outputs, |c| {
@@ -1433,14 +1434,14 @@ impl Controller {
         }
     }
 
-    /// "Remove “x” from the library?": a watched folder leaves the library,
-    /// one inside it is skipped from now on; the files stay on disk.
+    /// "Remove “x” from the library?": a library folder leaves it, one inside
+    /// it is skipped from now on; the files stay on disk.
     pub(crate) fn confirm_remove_folder(&self, folder: &str) {
-        let watched = self.library.borrow().inner().folders().iter().any(|f| f == folder);
+        let skipped = self.library.borrow().inner().folders().iter().any(|f| within(f, folder).is_some());
         let count = self.library.borrow().inner().folder_paths(folder).len();
-        let name = folder.rsplit('/').next().unwrap_or(folder).to_owned();
+        let name = folder.rsplit('/').find(|n| !n.is_empty()).unwrap_or(folder).to_owned();
         let title = trf("Main", "Remove “{0}” from the library?", &[&name]);
-        let text = if watched {
+        let text = if !skipped {
             trf(
                 "Main",
                 "Its {0} tracks disappear from Sonkore; the files stay on disk. You can add the folder again with +.",
@@ -1457,12 +1458,7 @@ impl Controller {
         self.confirm(&title, &text, &tr("Main", "Remove folder"), move |c| {
             let changes = c.player.borrow_mut().forget_folder(&folder);
             c.after(changes);
-            let f = folder.clone();
-            if watched {
-                c.change_library(move |l| l.remove_folder(&f));
-            } else {
-                c.change_library(move |l| l.exclude_folder(&f));
-            }
+            c.change_library(|l| l.take_out(&folder));
         });
     }
 
@@ -1481,7 +1477,7 @@ impl Controller {
             }
         }
         if let Some(n) = std::env::var("SONKORE_BROWSE").ok().and_then(|s| s.parse::<usize>().ok()) {
-            let key = self.window().global::<Pages>().get_entries().row_data(n).map(|e| e.key.to_string());
+            let key = self.window().global::<Pages>().get_entries().row_at(n).map(|e| e.key.to_string());
             if let Some(k) = key {
                 self.browse_select(&k);
             }
@@ -1489,7 +1485,7 @@ impl Controller {
         let Ok(what) = std::env::var("SONKORE_SHOW") else { return };
         let weak = Rc::downgrade(self);
         // After the window has its size (the menus are placed within it).
-        slint::Timer::single_shot(std::time::Duration::from_millis(30), move || {
+        gui::Timer::once(std::time::Duration::from_millis(30), move || {
             let Some(c) = weak.upgrade() else { return };
             let window = c.window();
             let m = window.global::<Menus>();
@@ -1606,15 +1602,15 @@ fn sheet_or_file(path: &str) -> &str {
     }
 }
 
-/// The album grid's tiles. A tile's cover is asked for when Slint shows it
-/// (the grid is a ListView: only the rows on screen). With every album's
+/// The album grid's tiles. A tile's cover is asked for when it is shown
+/// (the grid is a LongList: only the rows on screen). With every album's
 /// cover asked for at each refresh, a library with more albums than the
 /// cover cache holds decoded them again and again: the decoders never rested
 /// and the whole grid was rebuilt every 60 ms.
 pub struct AlbumTiles {
     tiles: Vec<AlbumTile>,
     covers: Vec<String>,
-    notify: slint::ModelNotify,
+    notify: gui::Watchers,
 }
 
 impl AlbumTiles {
@@ -1632,9 +1628,9 @@ impl Model for AlbumTiles {
         self.tiles.len()
     }
 
-    fn row_data(&self, row: usize) -> Option<AlbumTile> {
+    fn row_at(&self, row: usize) -> Option<AlbumTile> {
         let mut tile = self.tiles.get(row)?.clone();
-        // Tiles are about 200 px: one size for all, Slint fits it.
+        // Tiles are about 200 px: one size for all, the tile fits it.
         if let Some(cover) = crate::covers::get(self.covers.get(row)?, 220.0, 0.0) {
             tile.has_cover = true;
             tile.cover = cover;
@@ -1642,7 +1638,7 @@ impl Model for AlbumTiles {
         Some(tile)
     }
 
-    fn model_tracker(&self) -> &dyn slint::ModelTracker {
+    fn watched(&self) -> &dyn gui::Watched {
         &self.notify
     }
 }

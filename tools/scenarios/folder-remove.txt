@@ -12,13 +12,13 @@ state mini-on=true
 wait 0.8
 click 100 178
 wait 0.8
-click 150 327
+click 150 353
 wait 0.8
 click 100 178
 wait 0.8
-move 282 327
+move 282 353
 wait 0.3
-click 282 327
+click 282 353
 wait 0.8
 capture dialog
 click 370 277

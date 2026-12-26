@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Which options of the Settings window no live scenario tests.
 
-Every control in crates/app/ui/*.slint names the sonkore.conf key it writes
+Every control in crates/app/ui/*.ui names the sonkore.conf key it writes
 (`key: "playback/limiter"`, or `Appearance.edit("backdrop", …)` for
 appearance/backdrop), and a scenario proves the option with a real
 click plus `saved playback/limiter=…` (tools/scenarios/*.txt). This lists
@@ -34,7 +34,7 @@ KEY_SAVED = re.compile(r'^\s*saved\s+([a-zA-Z]+/[A-Za-z0-9/]+)', re.M)
 
 def ui_keys():
     keys = defaultdict(set)  # key -> files
-    for f in sorted(UI.glob("*.slint")):
+    for f in sorted(UI.glob("*.ui")):
         text = f.read_text(encoding="utf-8")
         for k in KEY_IN_UI.findall(text):
             keys[k].add(f.name)

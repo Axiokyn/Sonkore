@@ -12,8 +12,11 @@ focus last
 wait 0.8
 click 525 71
 saved pitch/enabled=true
+# The last card, below on a small screen.
+wheel 400 400 900
+wait 0.6
 # Typed: 32 taps.
-click 400 505
+click 400 445
 key ctrl+a
 key 3
 key 2
@@ -21,12 +24,25 @@ key enter
 saved soundtouch/aaFilterLength=32
 saved soundtouch/overlapMs=8
 # Entering and leaving both fields without typing.
-click 400 505
+click 400 445
 wait 0.3
 click 150 30
-click 400 643
+click 400 612
 wait 0.3
 click 150 30
 wait 2
 saved soundtouch/aaFilterLength=32
 saved soundtouch/overlapMs=8
+# The + of a field, and an arrow key while it is being written: the change stays
+# when the field is left (it went back to the number it had).
+click 535 612
+saved soundtouch/overlapMs=9
+click 400 612
+key up
+saved soundtouch/overlapMs=10
+click 150 30
+wait 1
+saved soundtouch/overlapMs=10
+click 285 612
+saved soundtouch/overlapMs=9
+capture fields

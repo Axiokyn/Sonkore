@@ -17,7 +17,7 @@ thread_local! {
     static REPORT: RefCell<Option<Report>> = const { RefCell::new(None) };
     static PENDING: Cell<bool> = const { Cell::new(false) };
     #[cfg(target_os = "linux")]
-    static SETTLE_TIMER: slint::Timer = slint::Timer::default();
+    static SETTLE_TIMER: gui::Timer = gui::Timer::default();
     #[cfg(target_os = "linux")]
     static WATCHER: RefCell<Option<notify::RecommendedWatcher>> = const { RefCell::new(None) };
 }
@@ -53,7 +53,7 @@ pub fn watch(report: impl Fn(&[String], &[String]) + 'static) {
         }
         let watcher = notify::recommended_watcher(|event: notify::Result<notify::Event>| {
             if event.is_ok_and(|e| plugged(&e.kind)) {
-                let _ = slint::invoke_from_event_loop(changed);
+                let _ = gui::on_main_thread(changed);
             }
         });
         let Ok(mut watcher) = watcher else { return };
@@ -78,7 +78,7 @@ fn plugged(kind: &notify::EventKind) -> bool {
 #[cfg(target_os = "linux")]
 fn changed() {
     SETTLE_TIMER.with(|t| {
-        t.start(slint::TimerMode::SingleShot, SETTLE, || {
+        t.start(gui::Times::Once, SETTLE, || {
             PENDING.with(|p| p.set(true));
             crate::settings_ui::list_devices();
         })

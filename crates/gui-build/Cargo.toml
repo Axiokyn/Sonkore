@@ -1,0 +1,13 @@
+[package]
+name = "sonkore-gui-build"
+description = "Turns the interface's design files into data for sonkore-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+# The tests run what they compile.
+[dev-dependencies]
+sonkore-gui = { path = "../gui" }

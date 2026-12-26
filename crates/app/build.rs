@@ -1,4 +1,4 @@
-//! Windows resources for Sonkore.exe. The interface (Slint) compiles in
+//! Windows resources for Sonkore.exe. The interface compiles in
 //! crates/ui.
 
 fn main() {

@@ -64,7 +64,8 @@ struct surface {
     char app_id[128]; // what a desktop matches with the .desktop file
 };
 
-#define MAXS 512
+// Every surface there ever was (a window with its pointers takes 6).
+#define MAXS 16384
 static struct surface* surfaces[MAXS];
 static int surface_count = 0;
 static int toplevel_count = 0;

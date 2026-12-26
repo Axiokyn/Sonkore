@@ -1,6 +1,8 @@
 //! The play queue: the tracks, the current one, the
 //! shuffle order and the repeat mode. Pure logic; the player plays it.
 
+use sonkore_core::paths::within;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Repeat {
     #[default]
@@ -295,9 +297,8 @@ impl Queue {
 
     /// Drops what is inside `folder`; true when the current track was there.
     pub fn forget_folder(&mut self, folder: &str) -> bool {
-        let prefix = if folder.ends_with('/') { folder.to_owned() } else { format!("{folder}/") };
-        let inside = |p: &String| p.starts_with(&prefix);
-        if self.current_path().is_some_and(|p| p.starts_with(&prefix)) {
+        let inside = |p: &String| within(folder, p).is_some();
+        if self.current_path().is_some_and(|p| within(folder, p).is_some()) {
             self.paths.retain(|p| !inside(p));
             self.current = None;
             self.rebuild_order();
@@ -306,6 +307,19 @@ impl Queue {
         let indices: Vec<usize> = self.paths.iter().enumerate().filter(|(_, p)| inside(p)).map(|(i, _)| i).collect();
         self.remove(&indices);
         false
+    }
+
+    /// The tracks where `to` says they are now, each in its row; true when
+    /// any changed place.
+    pub fn relocate(&mut self, to: impl Fn(&str) -> Option<String>) -> bool {
+        let mut any = false;
+        for p in &mut self.paths {
+            if let Some(new) = to(p) {
+                *p = new;
+                any = true;
+            }
+        }
+        any
     }
 }
 

@@ -8,9 +8,9 @@ state mini-on=true
 wait 0.8
 click 100 178
 wait 0.8
-click 150 327
+click 150 353
 wait 0.8
 click 100 178
 wait 0.8
 capture menu
-centered menu 327 13.4 296.6
+centered menu 353 13.4 296.6

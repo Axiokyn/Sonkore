@@ -1,7 +1,7 @@
 # The covers have a memory limit: going through a grid of 400 albums (covers of
 # 3000x3000) leaves no more than 60 MB of its own (heap and anonymous maps;
 # without the binary nor the window's buffers). Each cover used to be kept twice
-# (the library's cache and Slint's copy, up to 600 images): 98 MB at 150 % with
+# (the library's cache and the interface's copy, up to 600 images): 98 MB at 150 % with
 # covers of 1000x1000, and it did not go down. With the ones of 3000x3000, on
 # top of that, the glibc arenas of the decoding threads kept 108 MB (mmap
 # threshold fixed in main.rs, keep_freed_memory_out; 2026-12-03). Window of

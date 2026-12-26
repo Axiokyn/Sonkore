@@ -1,0 +1,51 @@
+# The mini's folders menu lists the library folder itself, with the ones inside
+# it, and its trash can takes it out (only the folders inside were listed, so
+# there was no way to remove it from there; reported with a screenshot,
+# 2026-12-26). So does that of a folder that is there for a file added by
+# itself (nothing happened). Neither comes back after starting again.
+setting library/rescanOnStartup=true
+setting library/watchFolders=true
+setting ui/compactPlaylist=true
+prepare python3 {repo}/tools/folder-profile.py {rt} --loose
+state tracks=13 8
+click 1028 797
+state mini-on=true
+wait 0.8
+# "Loose", the first row (the menu starts higher, to fit): its file leaves,
+# and nothing is skipped.
+click 60 178
+wait 0.8
+capture menu
+move 282 308
+wait 0.3
+click 282 308
+wait 0.8
+click 370 277
+state tracks=12 3
+sh ! grep -q "Loose" "{rt}/p/config/sonkore/sonkore.conf"
+wait 0.5
+# "Music" chosen: all of it is listed.
+click 60 178
+wait 0.8
+click 150 327
+wait 0.8
+saved ui/compactSource~/Music$
+# Its trash can.
+click 60 178
+wait 0.8
+move 282 327
+wait 0.3
+click 282 327
+wait 0.8
+capture dialog
+click 370 277
+state tracks=0 3
+state tree-roots=
+wait 0.5
+capture removed
+sh ls "{rt}/Music/City Noise/01.flac" "{rt}/Loose/one.flac"
+click 460 13
+restart
+wait 3
+state tracks=0
+state tree-roots=

@@ -1,5 +1,5 @@
-//! The translations (i18n/<lang>.po) for the text made in Rust; Slint's @tr
-//! texts use the same files, bundled by build.rs. Placeholders are Slint's:
+//! The translations (i18n/<lang>.po) for the text made in Rust; the design's @say
+//! texts use the same files, bundled by build.rs. Placeholders:
 //! {0}, {1}…, with literal braces doubled.
 
 use std::collections::HashMap;
@@ -62,15 +62,15 @@ pub fn differs_from_loaded(setting: &str) -> bool {
     file_language(&language(setting)).unwrap_or("en") != loaded()
 }
 
-/// Slint's texts (@tr) in the loaded language. Call it after the first
-/// component is created: before that Slint has no bundle to pick from
+/// The design's texts (@say) in the loaded language. Call it after the first
+/// component is created: before that there is no bundle to pick from
 /// (NoTranslationsBundled) and keeps the system's language.
-pub fn select_slint() {
+pub fn select_interface() {
     let lang = LANG.get().map(String::as_str).unwrap_or("en");
     let result = match file_language(lang) {
-        Some(file) => slint::select_bundled_translation(file),
+        Some(file) => gui::use_language(file),
         // English: the texts as written.
-        None => slint::select_bundled_translation(""),
+        None => gui::use_language(""),
     };
     if let Err(e) = result {
         eprintln!("sonkore: interface language {lang}: {e}");
@@ -82,7 +82,7 @@ pub fn decimal_comma() -> bool {
     LANG.get().is_some_and(|l| ["es", "de", "fr", "it", "pt"].contains(&l.split('_').next().unwrap_or("")))
 }
 
-/// A number typed in a field, or sent by Slint (which writes the language's
+/// A number typed in a field, or sent by the interface (which writes the language's
 /// decimal comma): "3,5" and "3.5" alike. These fields never group thousands.
 pub fn parse_number(text: &str) -> Option<f64> {
     text.trim().replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite())
@@ -146,7 +146,7 @@ fn po_string(lines: &[&str]) -> String {
     out
 }
 
-/// (msgctxt, msgid) -> msgstr, with Slint's doubled braces made single, as
+/// (msgctxt, msgid) -> msgstr, with the design's doubled braces made single, as
 /// the Rust texts write them. Untranslated entries are left out.
 fn parse(po: &str) -> HashMap<(String, String), String> {
     // Entries end at a blank line. Line by line, so "\r\n" (a Windows

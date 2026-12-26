@@ -1,0 +1,146 @@
+// What the pages, menus, dialogs and popups show and ask for (set and
+// handled in Rust: src/pages.rs, src/menus.rs, src/dialogs.rs).
+
+// An album of the grid: its name, "artist · year", the cover.
+export struct AlbumTile {
+    key: string,
+    title: string,
+    subtitle: string,
+    cover: image,
+    has-cover: bool,
+}
+
+// An artist or a genre of the browse pages: the name
+// over "3 albums · 41 tracks"; the unknown one dim.
+export struct BrowseEntry {
+    key: string,
+    name: string,
+    detail: string,
+    unknown: bool,
+}
+
+// A stage of the signal path.
+export struct PathStage {
+    stage: string,
+    detail: string,
+    quality: string,   // lossless | high | enhanced | warning | low
+    label: string,     // the quality's name
+    action: string,    // a one-click fix it offers ("headroomAuto")
+}
+
+// A row of a menu.
+export struct MenuEntry {
+    id: string,        // what Rust runs when it is picked
+    text: string,
+    separator: bool,
+    checkable: bool,
+    checked: bool,
+    enabled: bool,
+    submenu: bool,     // opens Menus.sub-items beside it
+    // The subfolder levels: the text, "− N +" (1 … maximum) and a switch; its
+    // buttons act at once (Menus.kept with id + "-", "+", "t") and the menu stays.
+    levels: bool,
+    on: bool,
+    value: int,
+    maximum: int,
+}
+
+export global Pages {
+    // --- Albums (AlbumsPage).
+    given <[AlbumTile]> albums;
+    given <bool> album-open;          // one album shown (its tracks are App.rows)
+    given <string> album-title;
+    given <string> album-artist;
+    given <string> album-info;
+    given <image> album-cover;
+    given <bool> album-has-cover;
+    callback open-album(string);
+    callback play-album(string);
+    callback close-album();
+    callback album-play();
+    callback album-shuffle();
+    callback album-more();                  // the ⋯ button (Menus.anchor set)
+
+    // --- Artists / genres (BrowsePage).
+    given <[BrowseEntry]> entries;
+    given <string> selected;          // "" = all
+    given <string> browse-name;
+    given <string> browse-count;
+    given <bool> browse-playable;
+    callback browse-select(string);
+    callback browse-activate(string);       // double click: select and play
+    callback browse-play();
+    callback browse-shuffle();
+
+    // --- The queue (QueuePage, Now playing).
+    given <bool> queue-has-tracks;
+    callback save-queue();
+    callback clear-queue();
+
+    // --- Now playing (NowPlayingPage).
+    given <bool> now-has;
+    given <string> now-title;
+    given <string> now-artist;
+    given <string> now-format;
+    given <string> now-output;
+    given <bool> now-output-good;     // bit-perfect: the output badge in "good"
+    given <string> verdict;           // "BIT-PERFECT", "LOSSLESS"…
+    given <string> verdict-quality;
+    given <image> now-cover;
+    given <bool> now-has-cover;
+    given <[PathStage]> stages;
+    callback show-in-library();
+    callback stage-action(string);          // a stage's one-click fix
+
+    // --- A playlist (PlaylistPage).
+    given <string> playlist-name;
+    given <string> playlist-subtitle;
+    given <bool> playlist-empty;
+    callback playlist-play();
+    callback playlist-shuffle();
+    callback playlist-action(string);       // add-folder | add-files | rename | export | delete
+}
+
+// The menu shown (one at a time): its rows, where it is, its sub-menu.
+// Rust lays it out (src/menus.rs): sizes from the text, the
+// place from the anchor the button left in anchor-*.
+export global Menus {
+    given <bool> open;
+    given <[MenuEntry]> items;
+    given <length> x;
+    given <length> y;
+    given <length> width: 220px;
+    given <[MenuEntry]> sub-items;
+    given <length> sub-x;
+    given <length> sub-y;
+    given <length> sub-width: 220px;
+    shared <bool> sub-open;
+    // What asked for the menu, in window coordinates (set by the button).
+    shared <length> anchor-x;
+    shared <length> anchor-y;
+    shared <length> anchor-width;
+    shared <length> anchor-height;
+    callback activated(string);
+    callback kept(string);                    // a control in a row: done, the menu stays
+    callback dismissed();
+
+    // The signal path popup.
+    given <bool> path-open;
+    given <length> path-x;
+    given <length> path-bottom;   // its bottom edge (it grows upwards)
+    callback path-dismissed();
+}
+
+// A card over the window, the rest dimmed.
+export global Dialogs {
+    given <string> kind;          // "" | "name" | "confirm"
+    given <string> title;
+    given <string> text;          // confirm: the question's text
+    given <string> placeholder;
+    given <string> note;          // name: a line under the field
+    given <string> accept-text;
+    shared <string> value;     // name: the field's text
+    pure callback valid(string) -> bool;   // name: not blank
+    callback accepted(string);          // name: the text (Rust trims it)
+    callback cancelled();
+}

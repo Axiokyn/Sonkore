@@ -1,0 +1,43 @@
+# Folders added, skipped and removed from Settings, with the main window
+# showing the same at once (each window kept its own idea of them).
+env PATH={rt}/bin:/usr/bin:/bin
+setting library/rescanOnStartup=true
+setting library/watchFolders=true
+prepare python3 {repo}/tools/folder-profile.py {rt}
+state tracks=12 8
+state rows=12
+# "Night Without End" skipped from the sidebar's tree: Settings knows.
+rclick 126 485
+wait 0.6
+capture menu
+click 177 644
+wait 0.6
+click 791 459
+state tracks=9 5
+saved library/excludedFolders~Night.Without.End
+key ctrl+comma
+windows 2
+focus last
+wait 0.8
+click 785 67
+wait 0.8
+capture skipped
+# "Verdigris" skipped too, from here: both are, and its rows leave.
+sh echo "{rt}/Music/Verdigris" > "{rt}/choose"
+click 132 451
+wait 0.5
+saved library/excludedFolders~Night.Without.End
+saved library/excludedFolders~Verdigris
+state tracks=6
+state rows=6
+# A folder that is inside the library already: not a second one.
+sh echo "{rt}/Music/City Noise" > "{rt}/choose"
+click 120 367
+wait 1
+state tree-roots=Music
+state tracks=6
+# A new one, with no music: it shows at once.
+sh mkdir "{rt}/Empty" && echo "{rt}/Empty" > "{rt}/choose"
+click 120 367
+state tree-roots=Empty|Music
+capture added

@@ -19,7 +19,7 @@ key period
 key 1
 key enter
 saved pitch/pitch~^-0\.1
-click 320 289
+click 320 280
 key ctrl+a
 key 0
 key period

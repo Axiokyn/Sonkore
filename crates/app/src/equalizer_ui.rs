@@ -9,7 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use gui::{AnyRows, Handle, Model, RowList, SharedText};
 
 use crate::i18n::{tr, trf};
 use crate::{AutoEqRow, EqBand, EqMark, EqMenuEntry, EqUi, EqualizerWindow, WindowActions};
@@ -135,12 +135,12 @@ pub struct EqualizerUi {
     /// Called after every change made in the window (the player bar's EQ
     /// button, the signal path…).
     pub on_change: RefCell<Option<Box<dyn Fn()>>>,
-    bands: Rc<VecModel<EqBand>>,
+    bands: Rc<RowList<EqBand>>,
     menu_names: RefCell<Vec<Option<String>>>,
     /// The dragged point's frequency limits and the graph's size.
     limits: Cell<(f64, f64)>,
     graph: Cell<(f64, f64)>,
-    poll: slint::Timer,
+    poll: gui::Timer,
     me: std::rc::Weak<EqualizerUi>,
 }
 
@@ -170,7 +170,7 @@ fn axis(hz: f64) -> f64 {
 }
 
 impl EqualizerUi {
-    pub fn new(model: Rc<RefCell<dyn EqModel>>, notify: Rc<dyn Fn(&str)>) -> Result<Rc<Self>, slint::PlatformError> {
+    pub fn new(model: Rc<RefCell<dyn EqModel>>, notify: Rc<dyn Fn(&str)>) -> Result<Rc<Self>, gui::ScreenError> {
         let window = EqualizerWindow::new()?;
         install_metrics(&window);
         let ui = Rc::new_cyclic(|me| EqualizerUi {
@@ -180,14 +180,14 @@ impl EqualizerUi {
             notify,
             pick_file: RefCell::new(system_file_picker()),
             on_change: RefCell::new(None),
-            bands: Rc::new(VecModel::default()),
+            bands: Rc::new(RowList::default()),
             menu_names: RefCell::new(Vec::new()),
             limits: Cell::new((20.0, 20000.0)),
             graph: Cell::new((900.0, GRAPH_HEIGHT)),
-            poll: slint::Timer::default(),
+            poll: gui::Timer::default(),
         });
         let eq = ui.window.global::<EqUi>();
-        eq.set_bands(ModelRc::from(ui.bands.clone()));
+        eq.set_bands(AnyRows::from(ui.bands.clone()));
         let marks: Vec<EqMark> = [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000]
             .iter()
             .map(|&m| EqMark {
@@ -195,7 +195,7 @@ impl EqualizerUi {
                 label: if m >= 1000 { format!("{}k", m / 1000) } else { m.to_string() }.into(),
             })
             .collect();
-        eq.set_freq_marks(ModelRc::new(VecModel::from(marks)));
+        eq.set_freq_marks(AnyRows::new(RowList::from(marks)));
         let risk = trf(CTX, "CLIP RISK +{0} dB", &["99.9"]);
         let none = tr(CTX, "NO CLIPPING");
         eq.set_clip_reserve(if risk.chars().count() >= none.chars().count() { risk } else { none }.into());
@@ -207,10 +207,10 @@ impl EqualizerUi {
 
     /// Opens the window 1000 wide, never taller than its
     /// content (nor than `available` less 80 px).
-    pub fn open(&self, available: f32) -> Result<(), slint::PlatformError> {
+    pub fn open(&self, available: f32) -> Result<(), gui::ScreenError> {
         let full = self.window.get_full_height();
         let h = full.min((available - 80.0).max(480.0));
-        self.window.window().set_size(slint::LogicalSize::new(1000.0, h));
+        self.window.window().set_size(gui::LogicalSize::new(1000.0, h));
         self.window.show()
     }
 
@@ -452,8 +452,8 @@ impl EqualizerUi {
 
         // The bands.
         let types = m.filter_types();
-        let labels: Vec<SharedString> = types.iter().map(|k| tr("EqController", &m.type_label(k)).into()).collect();
-        eq.set_filter_types(ModelRc::new(VecModel::from(labels)));
+        let labels: Vec<SharedText> = types.iter().map(|k| tr("EqController", &m.type_label(k)).into()).collect();
+        eq.set_filter_types(AnyRows::new(RowList::from(labels)));
         let rows: Vec<EqBand> = bands
             .iter()
             .map(|b| {
@@ -487,8 +487,8 @@ impl EqualizerUi {
             self.bands.set_vec(rows);
         } else {
             for (i, row) in rows.into_iter().enumerate() {
-                if self.bands.row_data(i).as_ref() != Some(&row) {
-                    self.bands.set_row_data(i, row);
+                if self.bands.row_at(i).as_ref() != Some(&row) {
+                    self.bands.put_row(i, row);
                 }
             }
         }
@@ -502,7 +502,7 @@ impl EqualizerUi {
             marks.push(db as f32);
             db += 6.0;
         }
-        eq.set_db_marks(ModelRc::new(VecModel::from(marks)));
+        eq.set_db_marks(AnyRows::new(RowList::from(marks)));
         let plot = GRAPH_HEIGHT - K_BOTTOM - K_TOP;
         let y_of = |db: f64| K_TOP + plot * (r - db) / (2.0 * r);
         let points = m.response();
@@ -529,7 +529,7 @@ impl EqualizerUi {
             entries.push(EqMenuEntry { kind: 1, text: name.clone().into(), checked: name == profile });
             names.push(Some(name));
         }
-        entries.push(EqMenuEntry { kind: 2, text: SharedString::new(), checked: false });
+        entries.push(EqMenuEntry { kind: 2, text: SharedText::new(), checked: false });
         names.push(None);
         let mine = if users.is_empty() { tr(CTX, "My profiles — none saved yet") } else { tr(CTX, "My profiles") };
         entries.push(EqMenuEntry { kind: 0, text: mine.into(), checked: false });
@@ -538,7 +538,7 @@ impl EqualizerUi {
             entries.push(EqMenuEntry { kind: 1, text: name.clone().into(), checked: name == profile });
             names.push(Some(name));
         }
-        eq.set_menu(ModelRc::new(VecModel::from(entries)));
+        eq.set_menu(AnyRows::new(RowList::from(entries)));
         *self.menu_names.borrow_mut() = names;
 
         // AutoEQ.
@@ -552,7 +552,7 @@ impl EqualizerUi {
                     .into(),
             })
             .collect();
-        eq.set_autoeq_results(ModelRc::new(VecModel::from(results)));
+        eq.set_autoeq_results(AnyRows::new(RowList::from(results)));
         let busy = m.autoeq_busy();
         eq.set_autoeq_busy(busy);
         eq.set_autoeq_status(m.autoeq_status().into());
@@ -570,7 +570,7 @@ impl EqualizerUi {
             return;
         }
         let me = self.me.clone();
-        self.poll.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(100), move || {
+        self.poll.start(gui::Times::Forever, std::time::Duration::from_millis(100), move || {
             let Some(ui) = me.upgrade() else { return };
             let changed = ui.model.borrow_mut().poll();
             if changed {
@@ -635,17 +635,17 @@ pub fn hinted_tnum_width(text: &str, px: f32, weight: u16) -> f32 {
 
 /// Gives a window's `TextMetrics` global its widths. Each reads
 /// `Theme.font-family`, so what was measured is measured again when the
-/// font changes (Slint keeps a pure callback's result until a property it
+/// font changes (the engine keeps a pure callback's result until a property it
 /// read changes).
 pub fn install_metrics<C>(window: &C)
 where
-    C: ComponentHandle + 'static,
-    for<'a> crate::TextMetrics<'a>: slint::Global<'a, C>,
-    for<'a> crate::Theme<'a>: slint::Global<'a, C>,
+    C: Handle + 'static,
+    for<'a> crate::TextMetrics<'a>: gui::Global<'a, C>,
+    for<'a> crate::Theme<'a>: gui::Global<'a, C>,
 {
     let g = window.global::<crate::TextMetrics>();
     let font = {
-        let weak = window.as_weak();
+        let weak = window.weak();
         move || {
             if let Some(w) = weak.upgrade() {
                 let _ = w.global::<crate::Theme>().get_font_family();
@@ -672,17 +672,17 @@ where
 /// with its own `WindowActions` global: close hides it.
 pub fn connect_frame<C>(window: &C)
 where
-    C: ComponentHandle + 'static,
-    for<'a> WindowActions<'a>: slint::Global<'a, C>,
+    C: Handle + 'static,
+    for<'a> WindowActions<'a>: gui::Global<'a, C>,
 {
     let actions = window.global::<WindowActions>();
-    let weak = window.as_weak();
+    let weak = window.weak();
     actions.on_minimize(move || {
         if let Some(w) = weak.upgrade() {
             crate::window_drag::minimize(&w);
         }
     });
-    let weak = window.as_weak();
+    let weak = window.weak();
     actions.on_toggle_maximize(move || {
         if let Some(w) = weak.upgrade() {
             let on = !w.window().is_maximized();
@@ -690,13 +690,13 @@ where
             w.global::<WindowActions>().set_maximized(on);
         }
     });
-    let weak = window.as_weak();
+    let weak = window.weak();
     actions.on_close(move || {
         if let Some(w) = weak.upgrade() {
             let _ = w.hide();
         }
     });
-    let weak = window.as_weak();
+    let weak = window.weak();
     actions.on_start_move(move || {
         if let Some(w) = weak.upgrade() {
             if crate::window_drag::start_move(&w) {
@@ -706,7 +706,7 @@ where
             }
         }
     });
-    let weak = window.as_weak();
+    let weak = window.weak();
     actions.on_start_resize(move |edge| {
         if let Some(w) = weak.upgrade() {
             crate::window_drag::start_resize(&w, edge.as_str());
@@ -721,7 +721,7 @@ where
 pub fn screenshot(
     which: &str,
     settings: sonkore_core::settings::Settings,
-    off: &slint::platform::software_renderer::MinimalSoftwareWindow,
+    off: &gui::platform::pictures::PictureWindow,
     path: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use crate::{Skins, theme};
@@ -732,7 +732,7 @@ pub fn screenshot(
     match which {
         "pitch" | "soundtouch" => {
             let ui = crate::pitch_ui::PitchUi::new(settings.clone())?;
-            crate::i18n::select_slint();
+            crate::i18n::select_interface();
             let look = theme::Look::load(&settings.borrow(), ui.window.global::<Skins>().get_list().iter().count());
             theme::apply(&ui.window, &look);
             ui.refresh();
@@ -748,7 +748,7 @@ pub fn screenshot(
             let model = crate::equalizer_model::EqAdapter::new(settings.clone());
             let model: Rc<RefCell<dyn EqModel>> = Rc::new(RefCell::new(model));
             let ui = EqualizerUi::new(model, notify)?;
-            crate::i18n::select_slint();
+            crate::i18n::select_interface();
             let look = theme::Look::load(&settings.borrow(), ui.window.global::<Skins>().get_list().iter().count());
             theme::apply(&ui.window, &look);
             ui.window.show()?;

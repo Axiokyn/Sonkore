@@ -12,9 +12,9 @@
 //!
 //! While something is dragged over the window the overlay says which.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-use slint::ComponentHandle;
+use gui::Handle;
 
 use super::Controller;
 use crate::Drops;
@@ -110,26 +110,7 @@ impl Controller {
                     let changes = self.player.borrow_mut().play_paths(files, 0);
                     self.after(changes);
                 }
-                let mut shown = None;
-                let mut added = Vec::new();
-                for folder in &s.folders {
-                    let known =
-                        self.library.borrow().inner().folders().iter().any(|f| Path::new(folder).starts_with(f));
-                    if known {
-                        shown = Some(folder.clone());
-                    } else {
-                        self.ctx.library.borrow_mut().add_folder(folder);
-                        added.push(
-                            Path::new(folder).file_name().map_or(folder.clone(), |n| n.to_string_lossy().into_owned()),
-                        );
-                    }
-                }
-                if !added.is_empty() {
-                    self.show_message(&trf("Drops", "Adding to the library: {0}", &[&added.join(", ")]));
-                } else if let Some(folder) = shown {
-                    // Already there: its tracks.
-                    self.open("folders", &folder);
-                }
+                self.add_folders(&s.folders);
             }
         }
     }

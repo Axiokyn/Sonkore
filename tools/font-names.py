@@ -4,7 +4,7 @@ looks them up by (src/fonts.rs): the family name ("Manrope") and the weight.
 
 They were cut from variable fonts and kept the name of the variable font's
 first instance ("Manrope ExtraLight", "Outfit Thin", "Nunito Sans 12pt
-ExtraLight 12pt"), so Slint never found "Manrope" and drew with Inter. The
+ExtraLight 12pt"), so the interface never found "Manrope" and drew with Inter. The
 names follow Inter's: name 1/2 as the four-style family ("Manrope" Regular,
 "Manrope Medium" Regular, "Manrope SemiBold" Regular, "Manrope" Bold),
 name 16/17 the whole family and the weight.
@@ -72,7 +72,7 @@ def main():
             font.save(path)
             print(f"{path.relative_to(ROOT.parent)}: {family} {WEIGHTS[weight]}")
     if wrong:
-        print("With names Slint does not find (python3 tools/font-names.py):")
+        print("With names the interface does not find (python3 tools/font-names.py):")
         print("\n".join("  " + w for w in wrong))
         sys.exit(1)
 

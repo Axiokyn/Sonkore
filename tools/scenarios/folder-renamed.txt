@@ -1,0 +1,59 @@
+# A music folder renamed or moved while the app is open: what is kept by path
+# (the favourite, the playlist, the queue, the folder shown) follows it, what
+# plays goes on, and nothing appears twice (requested on 2026-12-26: each track
+# stayed at the old path, "File not found", or was listed twice).
+env PATH={rt}/bin:/usr/bin:/bin
+setting library/rescanOnStartup=true
+setting library/watchFolders=true
+prepare python3 {repo}/tools/folder-profile.py {rt}
+state tracks=12 8
+state tree-roots=Music
+# "City Noise" shown and playing.
+click 102 421
+state argument~/Music/City.Noise$
+dclick 900 113
+state playing=true
+state queue=3
+# The album's folder renamed.
+sh mv "{rt}/Music/City Noise" "{rt}/Music/Noise of the City"
+state argument~/Music/Noise.of.the.City$ 10
+state page=folders
+state rows=3
+state tracks=12
+state playing=true
+sh grep -q "Music/Noise of the City/02.flac" "{rt}/p/data/sonkore/favorites.json"
+sh grep -q "Music/Noise of the City/01.flac" "{rt}/p/data/sonkore/playlists.json"
+sh ! grep -q "City Noise" "{rt}/p/data/sonkore/playlists.json"
+# The whole library folder renamed.
+sh mv "{rt}/Music" "{rt}/Songs"
+state tree-roots=Songs 10
+state argument~/Songs/Noise.of.the.City$
+state tracks=12
+state rows=3
+capture renamed
+# The next track opens where it is now.
+dclick 900 170
+state playing=true
+state bar-title!=
+state message=
+# Moved out of sight: nobody says where, what was known stays.
+sh mkdir -p "{rt}/Disk/Deep" && mv "{rt}/Songs" "{rt}/Disk/Deep/Tunes"
+wait 4
+state tree-roots=Songs
+state tracks=12
+# Added where it is now ("+" of the sidebar): in the place of the old one.
+sh echo "{rt}/Disk/Deep/Tunes" > "{rt}/choose"
+click 227 352
+state tree-roots=Tunes 8
+state tracks=12
+sh grep -q "Deep/Tunes/Noise of the City/02.flac" "{rt}/p/data/sonkore/favorites.json"
+sh [ $(grep -c "Deep/Tunes" "{rt}/p/data/sonkore/playlists.json") = 4 ]
+# After starting again, the queue plays.
+click 1300 13
+restart
+state tracks=12 5
+state tree-roots=Tunes
+state queue=3
+key space
+state playing=true
+state message=

@@ -3,7 +3,7 @@
 #   cargo install cargo-deny --locked
 #   cargo deny check                 # everything
 #   cargo deny check licenses        # one section (advisories, bans, sources)
-# Sonkore is GPL-3.0-or-later: every dependency's license has to be one a
+# Sonkore's code is GPL-3.0-or-later: every dependency's license has to be one a
 # GPL-3.0 program can include.
 
 [graph]
@@ -21,7 +21,7 @@ feature-depth = 1
 [advisories]
 # RUSTSEC advisories: vulnerabilities fail; unmaintained crates are reported
 # for the dependencies Sonkore uses directly ("workspace"), not for every
-# crate deep in Slint's or winit's tree.
+# crate deep in winit's tree.
 unmaintained = "workspace"
 yanked = "warn"
 ignore = [
@@ -36,11 +36,8 @@ ignore = [
 # warning). Others a new dependency may bring and that are fine to add:
 # LGPL-2.1-or-later, LGPL-3.0-or-later, MIT-0, OFL-1.1, Unicode-DFS-2016,
 # bzip2-1.0.6. Never: GPL-2.0-only, AGPL, SSPL, proprietary.
-# Slint is offered as "GPL-3.0-only OR LicenseRef-Slint-…": the GPL-3.0-only
-# branch is the one Sonkore takes.
 allow = [
     "GPL-3.0-or-later",
-    "GPL-3.0-only",
     "MPL-2.0",
     "MIT",
     "Apache-2.0",

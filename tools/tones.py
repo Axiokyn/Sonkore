@@ -26,6 +26,7 @@ All of them are album "Test tones", artist "Sonkore", 10 s (the DSF 4 s).
                                   profile DIR (DIR/data/sonkore/library.json),
                                   for an app started with rescanOnStartup=true
 """
+import fcntl
 import json
 import math
 import shutil
@@ -96,6 +97,14 @@ def dsf(path, seconds=4):
 
 
 def make():
+    # One at a time: several scenarios start at once and share the files.
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    with open(OUT.parent / ".tones.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        make_tones()
+
+
+def make_tones():
     stamp = OUT / ".version"
     if stamp.exists() and stamp.read_text() == VERSION:
         return

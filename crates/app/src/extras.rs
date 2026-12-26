@@ -5,8 +5,8 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use slint::winit_030::WinitWindowAccessor;
-use slint::{ComponentHandle, Timer, TimerMode};
+use gui::native::DesktopWindow;
+use gui::{Handle, Timer, Times};
 use sonkore_platform::{Bus, Tray, TrayCommand, TrayLabels};
 
 use crate::controller::Controller;
@@ -19,7 +19,7 @@ use crate::settings_ui::{AudioStatus, LibraryStatus, SettingsHooks};
 use crate::{App, MainWindow, Skins, WindowActions, theme};
 
 pub struct Extras {
-    window: slint::Weak<MainWindow>,
+    window: gui::Weak<MainWindow>,
     controller: Rc<Controller>,
     equalizer: RefCell<Option<Rc<EqualizerUi>>>,
     pitch: RefCell<Option<Rc<PitchUi>>>,
@@ -32,7 +32,7 @@ pub struct Extras {
 /// The screen's height the windows open within (logical px).
 fn available_height(window: &MainWindow) -> f32 {
     let mut h = 1000.0;
-    window.window().with_winit_window(|w| {
+    window.window().with_desktop_window(|w| {
         if let Some(m) = w.current_monitor() {
             h = m.size().height as f32 / m.scale_factor() as f32;
         }
@@ -43,7 +43,7 @@ fn available_height(window: &MainWindow) -> f32 {
 impl Extras {
     pub fn new(window: &MainWindow, controller: Rc<Controller>, mini: &Rc<MiniUi>) -> Rc<Extras> {
         let extras = Rc::new(Extras {
-            window: window.as_weak(),
+            window: window.weak(),
             controller,
             equalizer: RefCell::new(None),
             pitch: RefCell::new(None),
@@ -118,7 +118,7 @@ impl Extras {
         }));
         extras.update_tray();
         let weak = Rc::downgrade(&extras);
-        extras.timer.start(TimerMode::Repeated, Duration::from_millis(100), move || {
+        extras.timer.start(Times::Forever, Duration::from_millis(100), move || {
             if let Some(e) = weak.upgrade() {
                 e.tick();
             }
@@ -132,7 +132,7 @@ impl Extras {
 
     fn look(&self) -> Option<theme::Look> {
         let w = self.main()?;
-        let count = slint::Model::row_count(&w.global::<Skins>().get_list());
+        let count = gui::Model::row_count(&w.global::<Skins>().get_list());
         Some(theme::Look::load(&self.controller.ctx.settings.borrow(), count))
     }
 
@@ -225,12 +225,10 @@ impl Extras {
             directory: true,
             ..Default::default()
         };
-        let ctx = self.controller.ctx.clone();
-        let weak = Rc::downgrade(&ctx);
+        let weak = Rc::downgrade(&self.controller);
         crate::file_dialog::ask(request, move |paths| {
-            let Some(ctx) = weak.upgrade() else { return };
-            for p in paths {
-                ctx.library.borrow_mut().add_folder(&p);
+            if let Some(c) = weak.upgrade() {
+                c.add_folders(&paths);
             }
         });
     }
@@ -348,8 +346,8 @@ impl Hooks {
         self.extras.upgrade().map(|e| e.controller.ctx.clone())
     }
     fn library(&self, f: impl FnOnce(&mut sonkore_library::Library) -> Vec<sonkore_library::Event>) {
-        if let Some(ctx) = self.ctx() {
-            ctx.library.borrow_mut().with(f);
+        if let Some(e) = self.extras.upgrade() {
+            e.controller.change_library(f);
         }
     }
 }
@@ -476,10 +474,7 @@ impl SettingsHooks for Hooks {
             output_reserved: crate::audio::output_reserved()
                 || (e.device_format().is_some() && sonkore_engine::output::is_direct_key(e.device_key())),
             effective_headroom_db: Some(e.dsp().snapshot().headroom_db),
-            components: Some(format!(
-                "Symphonia · ALSA · PipeWire · SoundTouch (Rust) · rubato · Slint {}",
-                slint_version()
-            )),
+            components: Some(format!("Symphonia · ALSA · PipeWire · SoundTouch (Rust) · rubato · {INTERFACE}")),
             hardware_volume_supported: Some(true),
             test_signal_playing: self.extras.upgrade().is_some_and(|x| x.controller.test_signal_playing()),
             current_gain_db: self.extras.upgrade().and_then(|x| x.controller.current_gain_db()),
@@ -577,11 +572,11 @@ impl SettingsHooks for Hooks {
         // main window's refresh must not meet its borrows.
         let weak = self.extras.clone();
         let path = path.to_owned();
-        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+        gui::Timer::once(std::time::Duration::ZERO, move || {
             let Some(e) = weak.upgrade() else { return };
             let changes = e.controller.ctx.player.borrow_mut().forget_folder(&path);
             e.controller.after(changes);
-            e.controller.change_library(move |l| l.remove_folder(&path));
+            e.controller.change_library(move |l| l.take_out(&path));
         });
     }
 
@@ -594,9 +589,8 @@ impl SettingsHooks for Hooks {
     }
 }
 
-fn slint_version() -> &'static str {
-    "1.19"
-}
+/// What draws the interface, as the About card says it.
+pub const INTERFACE: &str = "Sonkore GUI";
 
 impl Hooks {
     /// Quits as the close button does (the session, the window's size and
@@ -609,7 +603,7 @@ impl Hooks {
                 w.global::<WindowActions>().invoke_close();
             }
         }
-        let _ = slint::quit_event_loop();
+        let _ = gui::quit_loop();
         if let Ok(exe) = std::env::current_exe() {
             // Without arguments: files would play again, and a command
             // (--play-pause…) would go to this instance, still on the bus.
@@ -621,5 +615,5 @@ impl Hooks {
 fn raise(w: &MainWindow) {
     w.window().set_minimized(false);
     let _ = w.show();
-    w.window().with_winit_window(|ww| ww.focus_window());
+    w.window().with_desktop_window(|ww| ww.focus_window());
 }

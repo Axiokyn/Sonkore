@@ -1,10 +1,10 @@
 //! The look: the appearance settings — the mini player's own values over
 //! the full view's while it is the mini player — resolved into the colours
 //! and sizes the
-//! Slint `Theme` global shows.
+//! `Theme` global shows.
 
+use gui::{Color, Handle, Model};
 use serde_json::Value as Json;
-use slint::{Color, ComponentHandle, Model};
 use sonkore_core::settings::Settings;
 
 use crate::{Skin, Skins, Theme};
@@ -130,7 +130,7 @@ fn luminance(c: Color) -> f64 {
 }
 
 /// Darker (factor·100 %): the HSV value divided by the factor.
-fn darker(c: Color, factor: f64) -> Color {
+fn deeper(c: Color, factor: f64) -> Color {
     let (r, g, b) = (c.red() as f64 / 255.0, c.green() as f64 / 255.0, c.blue() as f64 / 255.0);
     let max = r.max(g).max(b);
     let min = r.min(g).min(b);
@@ -158,7 +158,7 @@ fn darker(c: Color, factor: f64) -> Color {
         _ => (c2, 0.0, x),
     };
     let to = |f: f64| ((f + m) * 255.0).round().clamp(0.0, 255.0) as u8;
-    Color::from_rgb_u8(to(r1), to(g1), to(b1))
+    Color::rgb(to(r1), to(g1), to(b1))
 }
 
 /// The frame (sidebar, bars) and pane (behind the lists) of a skin: the
@@ -166,9 +166,9 @@ fn darker(c: Color, factor: f64) -> Color {
 pub fn tones(skin: &Skin, inverted: bool) -> (Color, Color) {
     let (bg, side) = (skin.bg, skin.sidebar);
     let apart = |c: Color| luminance(side) - luminance(c) >= 0.0157;
-    let mut pane = if luminance(bg) < luminance(side) { bg } else { darker(side, if skin.dark { 1.35 } else { 1.05 }) };
+    let mut pane = if luminance(bg) < luminance(side) { bg } else { deeper(side, if skin.dark { 1.35 } else { 1.05 }) };
     if !apart(pane) {
-        pane = darker(side, 1.6);
+        pane = deeper(side, 1.6);
     }
     if !apart(pane) {
         pane = if luminance(bg) - luminance(side) >= 0.0157 { bg } else { skin.surface };
@@ -180,8 +180,8 @@ fn parse_color(s: &str) -> Option<Color> {
     let hex = s.trim().strip_prefix('#')?;
     let v = u32::from_str_radix(hex, 16).ok()?;
     match hex.len() {
-        6 => Some(Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8)),
-        8 => Some(Color::from_argb_u8((v >> 24) as u8, (v >> 16) as u8, (v >> 8) as u8, v as u8)),
+        6 => Some(Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)),
+        8 => Some(Color::argb((v >> 24) as u8, (v >> 16) as u8, (v >> 8) as u8, v as u8)),
         _ => None,
     }
 }
@@ -190,12 +190,12 @@ fn parse_color(s: &str) -> Option<Color> {
 /// `Theme` global).
 pub fn apply<C>(window: &C, look: &Look)
 where
-    C: ComponentHandle,
-    for<'a> Skins<'a>: slint::Global<'a, C>,
-    for<'a> Theme<'a>: slint::Global<'a, C>,
+    C: Handle,
+    for<'a> Skins<'a>: gui::Global<'a, C>,
+    for<'a> Theme<'a>: gui::Global<'a, C>,
 {
     let skins = window.global::<Skins>().get_list();
-    let Some(skin) = skins.row_data(look.skin_index).or_else(|| skins.row_data(0)) else { return };
+    let Some(skin) = skins.row_at(look.skin_index).or_else(|| skins.row_at(0)) else { return };
     let t = window.global::<Theme>();
     let inverted = look.inverted_skins.iter().any(|n| *n == skin.name.as_str());
     let (frame, pane) = tones(&skin, inverted);
@@ -203,9 +203,9 @@ where
     let on_accent = if look.accent_override.is_empty() {
         skin.on_accent
     } else if luminance(accent) > 0.55 {
-        Color::from_rgb_u8(0, 0, 0)
+        Color::rgb(0, 0, 0)
     } else {
-        Color::from_rgb_u8(255, 255, 255)
+        Color::rgb(255, 255, 255)
     };
     t.set_font_family(look.font.as_str().into());
     t.set_dark(skin.dark);
@@ -270,8 +270,8 @@ mod tests {
 
     #[test]
     fn darker_matches_reference() {
-        // "#0e0e11" darker by 135 % (Sonkore's default skin pane).
-        let c = darker(Color::from_rgb_u8(0x0e, 0x0e, 0x11), 1.35);
+        // "#0e0e11" deeper by 135 % (Sonkore's default skin pane).
+        let c = deeper(Color::rgb(0x0e, 0x0e, 0x11), 1.35);
         assert_eq!((c.red(), c.green(), c.blue()), (10, 10, 13));
     }
 }

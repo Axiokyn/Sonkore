@@ -26,7 +26,7 @@ pub fn engine() -> Engine {
     // Another program wants the card: the device closes before the answer.
     reservation.set_on_release_requested(|| {
         let (done, wait) = std::sync::mpsc::channel();
-        let asked = slint::invoke_from_event_loop(move || {
+        let asked = gui::on_main_thread(move || {
             PLAYER.with(|p| {
                 if let Some(player) = p.borrow().upgrade() {
                     player.borrow_mut().release_output();

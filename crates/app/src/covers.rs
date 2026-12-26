@@ -1,7 +1,7 @@
 //! Covers for the interface: decoded off the
 //! interface's thread at the size they are drawn (physical pixels, corners
 //! rounded) by sonkore-library's cache, which hands each one over once; kept
-//! here as Slint images, bounded in bytes; the views ask again when one
+//! here as the interface's images, bounded in bytes; the views ask again when one
 //! arrives.
 
 use std::cell::{Cell, RefCell};
@@ -9,12 +9,12 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use slint::{Image, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode};
+use gui::{Image, PixelBuffer, PixelRgba, Timer, Times};
 use sonkore_library::covers::CoverCache;
 
 struct Covers {
     cache: CoverCache,
-    /// The decoded pictures as Slint images (shared, not copied per row).
+    /// The decoded pictures as the interface's images (shared, not copied per row).
     images: RefCell<Images>,
     listeners: RefCell<Vec<Rc<dyn Fn()>>>,
     scale: Cell<f32>,
@@ -31,7 +31,7 @@ thread_local! {
         // its covers arrived): 24 MB at most, 2 decoders.
         let cache = CoverCache::new(24 << 20, 2);
         cache.set_ready(|_path| {
-            let _ = slint::invoke_from_event_loop(|| COVERS.with(|c| c.arrived()));
+            let _ = gui::on_main_thread(|| COVERS.with(|c| c.arrived()));
         });
         Rc::new(Covers {
             cache,
@@ -53,7 +53,7 @@ impl Covers {
             return;
         }
         let me = Rc::downgrade(self);
-        self.timer.start(TimerMode::SingleShot, Duration::from_millis(60), move || {
+        self.timer.start(Times::Once, Duration::from_millis(60), move || {
             let Some(c) = me.upgrade() else { return };
             c.pending.set(false);
             let listeners: Vec<Rc<dyn Fn()>> = c.listeners.borrow().clone();
@@ -74,7 +74,7 @@ pub fn set_scale(scale: f32) {
 pub fn follow_scale(scale: impl Fn() -> Option<f32> + 'static) {
     COVERS.with(|c| {
         let me = Rc::downgrade(c);
-        c.scale_timer.start(TimerMode::Repeated, Duration::from_millis(500), move || {
+        c.scale_timer.start(Times::Forever, Duration::from_millis(500), move || {
             let (Some(c), Some(s)) = (me.upgrade(), scale()) else { return };
             let s = s.max(0.5);
             if (c.scale.get() - s).abs() > 1e-3 {
@@ -101,9 +101,8 @@ pub fn get(path: &str, side: f32, radius: f32) -> Option<Image> {
             return Some(img);
         }
         let picture = c.cache.take(path, px, r)?;
-        let buffer =
-            SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(picture.as_raw(), picture.width(), picture.height());
-        let image = Image::from_rgba8_premultiplied(premultiply(buffer));
+        let buffer = PixelBuffer::<PixelRgba>::clone_from_slice(picture.as_raw(), picture.width(), picture.height());
+        let image = Image::from_premultiplied(premultiply(buffer));
         c.images.borrow_mut().insert(key, image.clone());
         Some(image)
     })
@@ -169,8 +168,8 @@ impl Images {
     }
 }
 
-fn premultiply(mut buffer: SharedPixelBuffer<Rgba8Pixel>) -> SharedPixelBuffer<Rgba8Pixel> {
-    for p in buffer.make_mut_slice() {
+fn premultiply(mut buffer: PixelBuffer<PixelRgba>) -> PixelBuffer<PixelRgba> {
+    for p in buffer.pixels_mut() {
         if p.a != 255 {
             let a = p.a as u16;
             p.r = ((p.r as u16 * a + 127) / 255) as u8;
@@ -205,6 +204,16 @@ pub fn forget(paths: &[String]) {
         c.images.borrow_mut().retain(|(path, _, _)| !set.contains(path.as_str()));
         c.cache.forget(paths);
         c.arrived();
+    });
+}
+
+/// Waits for the covers asked for, where no event loop tells of them
+/// (screenshot.rs).
+pub fn settle() {
+    COVERS.with(|c| {
+        if c.cache.wait(Duration::from_secs(3)) {
+            c.arrived();
+        }
     });
 }
 

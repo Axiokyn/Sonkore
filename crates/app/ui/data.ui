@@ -1,0 +1,199 @@
+// What the interface shows and asks for, set and handled in Rust
+// (src/controller.rs): the player, the library's lists, the sidebar.
+
+export struct NavItem {
+    id: string,          // playing | tracks | favorites | albums | artists | genres
+    icon: image,
+    label: string,
+    badge: string,
+}
+
+export struct FolderRow {
+    path: string,
+    name: string,
+    depth: int,
+    has-children: bool,
+    expanded: bool,
+    count: string,
+    selected: bool,
+    holds-playing: bool,
+    playing-here: bool,
+    show-bars: bool,
+}
+
+export struct PlaylistRow {
+    name: string,
+    count: string,
+    current: bool,
+}
+
+// A column of the track lists, its width already laid out.
+export struct Column {
+    key: string,
+    title: string,
+    x: length,          // its left edge, from the first column's
+    width: length,
+    badge: bool,
+    flex: bool,
+}
+
+export struct Cell {
+    text: string,
+    special: bool,   // a badge in the accent (hi-res, DSD)
+}
+
+export struct TrackRow {
+    number: string,
+    path: string,
+    cover: image,
+    has-cover: bool,
+    cells: [Cell],
+    playing: bool,
+    missing: bool,
+    favorite: bool,
+    selected: bool,
+    artist-line: string,   // under the title when there is no artist column
+}
+
+export global App {
+    // --- Navigation.
+    given <string> page: "tracks";
+    given <string> page-argument;
+    given <[NavItem]> nav;
+    given <[FolderRow]> folders;
+    given <[PlaylistRow]> playlists;
+    given <string> heading;
+    given <string> subheading;
+    given <bool> searchable: true;
+    given <string> search-placeholder;
+    given <length> sidebar-width: 248px;
+    callback navigate(string, string);
+    callback search(string);
+    callback toggle-folder(string);
+    callback sidebar-resized(length);
+    callback add-folder();               // the folders' + (a folder dialog)
+    callback rescan-library();
+    callback subfolders-menu();          // the sliders button (Menus.anchor-* set)
+    callback playlists-menu();           // the playlists' + (Menus.anchor-* set)
+    callback playlist-menu(string);      // right-click on a playlist (Menus.anchor-x/y)
+    callback folder-menu(string);        // right-click on a folder of the tree (Menus.anchor-x/y)
+    // The sidebar's sections (ui/libraryHeight: -1 = all the entries;
+    // ui/playlistsHeight: the playlists' list under its band).
+    shared <length> library-height: -1px;
+    shared <length> playlists-height: 150px;
+    callback sidebar-sections-changed(length, length);
+
+    // --- The track list of the page shown.
+    given <[Column]> columns;
+    given <[TrackRow]> rows;
+    given <int> playing-row: -1;
+    given <string> sort-key;
+    given <bool> sort-descending;
+    given <string> empty-title;
+    given <string> empty-text;
+    given <length> list-width;
+    given <length> cover-width;    // the cover column (0 when it does not fit)
+    callback list-resized(length);       // what the rows' cells share (tracks.ui)
+    callback activate-row(int);
+    callback select-row(int, bool, bool);   // row, ctrl, shift
+    callback toggle-favorite(int);
+    callback sort-by(string);
+    callback row-menu(int, length, length);   // row, x, y in the window
+    callback sort-menu();                     // the ≡ button (Menus.anchor-* set)
+    callback columns-menu();                  // right-click on the header (Menus.anchor-x/y)
+
+    // --- The player.
+    given <bool> loaded;
+    given <bool> playing;
+    given <string> title;
+    given <string> artist;
+    given <string> format;
+    given <bool> format-special;
+    given <image> cover;
+    given <bool> has-cover;
+    given <float> position;        // 0..1
+    given <string> elapsed: "0:00";
+    given <float> duration;            // seconds
+    given <string> total: "0:00";
+    given <float> volume: 1;       // slider position 0..1
+    given <bool> muted;
+    given <bool> shuffle;
+    given <int> repeat;            // 0 off, 1 all, 2 one
+    given <bool> bit-perfect;
+    given <string> path-summary;
+    given <string> path-quality;   // lossless | high | enhanced | low | warning
+    given <bool> eq-on;
+    given <bool> pitch-on;
+    given <bool> settings-open;
+    // The window's shortcuts and the list's keys: true when handled.
+    callback key(string, bool) -> bool;
+    // The header: a divider dragged to `width` (commit: let
+    // go), clicked-twice (its default width), a column moved; where a column
+    // dropped at `x` (from the first column's left edge) would go.
+    callback column-resize(int, length, bool);
+    callback column-reset-width(int);
+    callback column-move(int, int);
+    pure callback column-target(length) -> int;
+    // Tracks carried from a list: the pointer in the
+    // window, what is under it ("playing" / "playlist:<name>" over the
+    // sidebar's items, "list" / "new-playlist" over the areas), the row of
+    // a reorderable list it would go before.
+    shared <bool> dragging;
+    shared <length> drag-x;
+    shared <length> drag-y;
+    shared <string> drop-item;
+    shared <string> drop-area;
+    shared <int> drop-row;
+    given <bool> reorderable;          // the queue, Now playing, a playlist
+    given <string> drag-label;         // "3 tracks", beside the pointer
+    callback drag-started();
+    // A wheel notch over a list: `wheel-amount` px down,
+    // eased; ui/wheelStep px a notch.
+    shared <int> wheel-serial;
+    shared <length> wheel-amount;
+    given <length> wheel-step: 180px;
+    callback drop-tracks();
+    callback quit();
+    // Bumped to give the keyboard back to the window (a row clicked, Esc in
+    // the search) / to put it in the search field (Ctrl+F).
+    shared <int> focus-request;
+    shared <int> search-request;
+    given <bool> show-search: true;       // ui/searchBar
+    shared <bool> search-summoned;     // Ctrl+F while it is hidden
+    // The list scrolled so that this row shows (bump reveal-serial).
+    given <int> reveal-row;
+    given <int> reveal-serial;
+    given <bool> reveal-centred;        // in the middle
+    given <bool> stop-button;              // ui/stopButton
+    given <bool> output-loaded;            // the engine holds a track
+    given <bool> volume-fixed;             // at 100 %, set on the DAC: a padlock pill
+    given <string> volume-kind;            // "DAC" / "System": where the volume acts
+    given <string> volume-tooltip;
+    given <string> output-description;     // the output button's tooltip
+    given <[float]> spectrum;
+    given <string> message;
+    callback toggle-play();
+    callback previous();
+    callback next();
+    callback stop();
+    callback seek(float);
+    callback seek-drag(float);               // while the bar is dragged (live seek)
+    callback step-volume(int);               // a wheel notch over the volume: ±1 dB
+    callback set-volume(float);
+    callback toggle-mute();
+    callback toggle-shuffle();
+    callback cycle-repeat();
+    callback open-equalizer();
+    callback open-settings();
+    callback open-pitch();
+    callback open-mini();
+    // Seconds on the playing bars' clock (moved with the visualizer's frames).
+    given <float> bars-time;
+    // The list's cover column or density changed: its columns laid out again.
+    callback list-look-changed();
+    // The decorated ground needs painting again (size, style, colours).
+    callback ground-changed();
+    callback show-signal-path();             // Menus.anchor-* set by the button
+    callback show-outputs();
+    callback volume-menu();                  // right-click on the volume button
+}

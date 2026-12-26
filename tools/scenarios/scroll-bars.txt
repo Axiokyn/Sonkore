@@ -1,5 +1,5 @@
 # The scroll bars: hidden while the list is still, visible while it scrolls
-# and up to 0.9 s after. Rust left Slint's bar always in sight in Albums,
+# and up to 0.9 s after. Rust left the widgets' bar always in sight in Albums,
 # Artists/Genres and Now playing.
 resize 760 640
 wait 1

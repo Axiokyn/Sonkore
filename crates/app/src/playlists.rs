@@ -148,6 +148,22 @@ impl Playlists {
         }
     }
 
+    /// The entries where `to` says they are now, each in its row; true when
+    /// any changed place.
+    pub fn relocate(&mut self, to: impl Fn(&str) -> Option<String>) -> bool {
+        let mut any = false;
+        for path in self.list.iter_mut().flat_map(|p| &mut p.paths) {
+            if let Some(new) = to(path) {
+                *path = new;
+                any = true;
+            }
+        }
+        if any {
+            self.save();
+        }
+        any
+    }
+
     /// Exports a playlist: an extended M3U, UTF-8; `info` gives a
     /// library track's (seconds, artist, title) for its #EXTINF line.
     pub fn export_m3u(

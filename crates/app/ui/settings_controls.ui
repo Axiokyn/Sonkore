@@ -1,0 +1,534 @@
+// The controls of the settings window: their sizes, colours and line
+// heights (the ascent and the descent each rounded).
+
+import { Theme, TextMetrics } from "theme.ui";
+import { Icons } from "icons.ui";
+
+// An option of a combo box, a segmented control or a picker: its text and
+// the value it stands for (as text; Rust reads it back).
+export struct Opt {
+    text: string,
+    value: string,
+}
+
+// What the window shows above everything: the explanation of an "i" and the
+// confirmation card.
+export global SettingsOverlay {
+    shared <string> tip-text;
+    shared <length> tip-x;
+    shared <length> tip-y;
+    shared <int> tip-owner: -1;
+    shared <int> next-owner: 0;
+    shared <length> window-height: 760px;
+    shared <bool> confirm-shown: false;
+    shared <string> confirm-title;
+    shared <string> confirm-text;
+    shared <string> confirm-accept;
+    shared <string> confirm-action;
+    shared <string> confirm-arg;
+}
+
+// Text on a whole-pixel line height (ascent and descent each rounded to
+// the pixel), so stacked labels land on whole pixels.
+export component UiText is Text {
+    // The line height with full hinting; the vendored parley lays
+    // every text out with these metrics already (Cargo.toml).
+    shown <length> font-line: round(self.letter-sizes.ascent / 1px) * 1px + round(-self.letter-sizes.descent / 1px) * 1px;
+    color: Theme.text;
+}
+
+// A wrapping label: a size, a colour, a weight.
+// Its height whole lines of that height (the text's own is a fraction more).
+export component Label is UiText {
+    wrap: words;
+    font-size: 13px;
+    own <int> lines: max(1, round(self.wanted-height / self.font-line));
+    height: self.lines * self.font-line;
+}
+
+// Small, bold, upper case, faint.
+export component Section is UiText {
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+    color: Theme.text-faint;
+}
+
+// The icon (16 px) 6 px before the text, centred; the
+// accent when primary; half-transparent when disabled.
+export component Pill is Box {
+    given <image> icon;
+    given <bool> has-icon: false;
+    given <string> text;
+    given <bool> primary: false;
+    given <bool> enabled: true;
+    callback clicked();
+    own <bool> hovered: area.under-mouse && root.enabled;
+    own <length> row-w: (root.has-icon ? 22px : 0px) + TextMetrics.width(root.text, 13px, 600);
+    width: ceil((self.row-w + (Theme.compact ? 20px : 28px)) / 1px) * 1px;
+    height: Theme.compact ? 28px : 34px;
+    roundness: Theme.radius <= 2px ? Theme.radius-small : self.height / 2;
+    opacity: root.enabled ? 1 : 0.45;
+    background: root.primary ? (area.pressed ? Theme.accent.deeper(15%) : root.hovered ? Theme.accent.lighter(8%) : Theme.accent)
+              : area.pressed ? Theme.border : root.hovered ? Theme.hover : Theme.surface-hi;
+    border-width: root.primary ? 0 : 1px;
+    border-color: Theme.border;
+    own <length> row-h: max(16px, label.font-line);
+    own <length> x0: round((self.width - self.row-w) / 2px) * 1px;
+    own <length> y0: round((self.height - self.row-h) / 2px) * 1px;
+    if root.has-icon: Image {
+        x: root.x0;
+        y: root.y0 + round((root.row-h - 16px) / 2px) * 1px;
+        width: 16px;
+        height: 16px;
+        source: root.icon;
+        recolor: root.primary ? Theme.on-accent : Theme.text;
+    }
+    label := UiText {
+        x: root.x0 + (root.has-icon ? 22px : 0px);
+        y: root.y0 + round((root.row-h - self.font-line) / 2px) * 1px;
+        text: root.text;
+        font-size: 13px;
+        font-weight: 600;
+        color: root.primary ? Theme.on-accent : Theme.text;
+    }
+    area := Touch {
+        enabled: root.enabled;
+        cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A glyph in a square 16 px larger, a round hover.
+export component IconBtn is Box {
+    given <image> icon;
+    given <length> icon-size: 18px;
+    given <bool> enabled: true;
+    callback clicked();
+    width: self.icon-size + 16px;
+    height: self.icon-size + 16px;
+    roundness: self.height / 2;
+    background: !root.enabled ? transparent : area.pressed ? Theme.border : area.under-mouse ? Theme.hover : transparent;
+    Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.icon-size;
+        height: root.icon-size;
+        source: root.icon;
+        sampling: smooth;
+        recolor: !root.enabled ? Theme.text-faint : area.under-mouse ? Theme.text : Theme.text-dim;
+    }
+    area := Touch {
+        enabled: root.enabled;
+        cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// 6 px of padding around the 38 × 22 track; the knob
+// slides, the colour follows it.
+export component Toggle is Box {
+    shared <bool> checked;
+    given <bool> enabled: true;
+    callback toggled(bool);
+    width: 50px;
+    height: 34px;
+    opacity: root.enabled ? 1 : 0.5;
+    own <bool> square: Theme.radius <= 2px;
+    Box {
+        x: 6px;
+        y: (parent.height - 22px) / 2;
+        width: 38px;
+        height: 22px;
+        roundness: root.square ? 3px : 11px;
+        background: root.checked ? Theme.accent : Theme.border;
+        animate background { duration: 140ms; }
+        Box {
+            x: root.checked ? 38px - 16px - 3px : 3px;
+            y: 3px;
+            width: 16px;
+            height: 16px;
+            roundness: root.square ? 2px : 8px;
+            background: white;
+            animate x { duration: 140ms; curve: slowing; }
+        }
+    }
+    Touch {
+        enabled: root.enabled;
+        cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+// An 18 px rounded square, the text 10 px after it.
+export component Check is Box {
+    shared <bool> checked;
+    given <bool> enabled: true;
+    given <string> text;
+    callback toggled(bool);
+    height: max(18px, label.font-line) + 12px;
+    opacity: root.enabled ? 1 : 0.45;
+    own <bool> hovered: area.under-mouse && root.enabled;
+    Box {
+        x: 6px;
+        y: 6px + (root.height - 12px - 18px) / 2;
+        width: 18px;
+        height: 18px;
+        roundness: 5px;
+        background: root.checked ? Theme.accent : root.hovered ? Theme.hover : transparent;
+        border-width: root.checked ? 0 : 2px;
+        border-color: root.hovered ? Theme.text-dim : Theme.text-faint;
+        if root.checked: Image {
+            x: 2px;
+            y: 2px;
+            width: 14px;
+            height: 14px;
+            source: @picture("../icons/check.svg");
+            recolor: Theme.on-accent;
+        }
+    }
+    label := UiText {
+        x: 34px;
+        y: 6px + (root.height - 12px - self.font-line) / 2;
+        width: max(0px, root.width - 34px - 6px);
+        text: root.text;
+        font-size: 13px;
+        color: root.checked ? Theme.text : Theme.text-dim;
+        overflow: cut-short;
+    }
+    area := Touch {
+        enabled: root.enabled;
+        cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+// A rounded field, the chevron at the right; its list
+// in a rounded card under it (above when there is no room).
+export component Combo is Box {
+    given <[Opt]> options;
+    given <string> current;
+    given <length> preferred: 120px;
+    given <bool> enabled: true;
+    callback activated(string);
+    width: root.preferred;
+    height: Theme.compact ? 28px : Theme.spacious ? 38px : 34px;
+    roundness: Theme.radius <= 2px ? Theme.radius-small : min(self.height / 2, Theme.radius);
+    opacity: root.enabled ? 1 : 0.5;
+    own <bool> open: popup.is-shown;
+    background: root.open ? Theme.border : area.under-mouse ? Theme.hover : Theme.surface-hi;
+    border-width: 1px;
+    border-color: Theme.border;
+    own <length> row-h: Theme.compact ? 26px : Theme.spacious ? 36px : 32px;
+    for o in root.options: UiText {
+        visible: o.value == root.current;
+        x: 12px;
+        y: round((root.height - self.font-line) / 2px) * 1px;
+        width: root.width - 12px - 30px;
+        text: o.text;
+        font-size: 13px;
+        overflow: cut-short;
+    }
+    Image {
+        x: root.width - 24px;
+        y: floor((root.height - 14px) / 2px) * 1px;
+        width: 14px;
+        height: 14px;
+        source: Icons.chevron-down;
+        recolor: Theme.text-dim;
+    }
+    area := Touch {
+        enabled: root.enabled;
+        cursor: pointer;
+        clicked => { popup.show(); }
+    }
+    own <length> list-h: min(root.options.length * root.row-h + 12px, 360px);
+    popup := Popup {
+        x: 0;
+        y: root.window-position.y + root.height + 4px + root.list-h > SettingsOverlay.window-height ? -4px - root.list-h : root.height + 4px;
+        width: max(root.width, 160px);
+        height: root.list-h;
+        closes: click-outside;
+        Box {
+            roundness: Theme.radius;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            Mover {
+                x: 6px;
+                y: 6px;
+                width: parent.width - 12px;
+                height: parent.height - 12px;
+                content-height: root.options.length * root.row-h;
+                for o[i] in root.options: Box {
+                    y: i * root.row-h;
+                    height: root.row-h;
+                    roundness: Theme.radius-small;
+                    background: row-area.under-mouse ? Theme.hover : transparent;
+                    UiText {
+                        x: 6px;
+                        y: round((root.row-h - self.font-line) / 2px) * 1px;
+                        width: parent.width - 12px;
+                        text: o.text;
+                        font-size: 13px;
+                        font-weight: o.value == root.current ? 600 : 400;
+                        color: o.value == root.current ? Theme.accent : Theme.text;
+                        overflow: cut-short;
+                    }
+                    row-area := Touch {
+                        cursor: pointer;
+                        // Answer first: closing the popup drops this row,
+                        // and nothing after close() runs.
+                        clicked => {
+                            root.activated(o.value);
+                            popup.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A right-aligned number (fixed decimals) with a faint
+// unit, re-formatted when it loses focus.
+export component NumField is Box {
+    given <float> value;
+    given <float> from: -24;
+    given <float> to: 0;
+    given <int> decimals: 1;
+    given <string> suffix: "dB";
+    callback edited(float);
+    width: 84px;
+    height: Theme.compact ? 26px : 32px;
+    roundness: Theme.radius-small;
+    background: Theme.surface-hi;
+    border-width: 1px;
+    border-color: input.has-keys ? Theme.accent : Theme.border;
+    own <bool> acceptable: input.text.is-number() && input.text.as-number() >= root.from && input.text.as-number() <= root.to;
+    if root.suffix != "": unit := UiText {
+        x: root.width - 8px - self.wanted-width;
+        y: round((root.height - self.font-line) / 2px) * 1px;
+        text: root.suffix;
+        font-size: 11px;
+        color: Theme.text-faint;
+    }
+    input := Input {
+        x: 4px;
+        width: root.width - 4px - (root.suffix == "" ? 8px : 30px) + 2px;
+        height: root.height;
+        align-across: right;
+        align-down: center;
+        font-family: Theme.tnum-family; // tabular figures ("tnum")
+        font-size: 13px;
+        one-line: true;
+        color: root.acceptable ? Theme.text : Theme.warn;
+        selected-background: Theme.accent;
+        selected-color: Theme.on-accent;
+        text: root.format(root.value);
+        accepted => {
+            if (root.acceptable) { root.edited(clamp(self.text.as-number(), root.from, root.to)); }
+            self.text = root.format(root.value);
+            self.unfocus();
+        }
+        changed has-keys => {
+            if (!self.has-keys) {
+                if (root.acceptable) { root.edited(clamp(self.text.as-number(), root.from, root.to)); }
+                self.text = root.format(root.value);
+            }
+        }
+    }
+    // Fixed-point, with 0 or 1 decimals (the fields here).
+    pure function format(v: float) -> string {
+        return root.decimals == 0 ? round(v) : (v < 0 && round(v * 10) == 0 ? (0).with-decimals(1) : (round(v * 10) / 10).with-decimals(1));
+    }
+}
+
+// A row of buttons, the chosen one filled with the
+// accent (the text bold), 6 px apart.
+export component Segmented is Across {
+    given <[Opt]> options;
+    given <string> current;
+    callback picked(string);
+    spacing: 6px;
+    align: start;
+    for o in root.options: Box {
+        own <bool> active: o.value == root.current;
+        width: ceil(label.wanted-width / 1px) * 1px + 24px;
+        height: 30px;
+        roundness: Theme.radius-small;
+        background: self.active ? Theme.accent : seg-area.under-mouse ? Theme.hover : Theme.surface-hi;
+        border-width: 1px;
+        border-color: self.active ? Theme.accent : Theme.border;
+        label := UiText {
+            x: round((parent.width - self.wanted-width) / 2px) * 1px;
+            y: round((30px - self.font-line) / 2px) * 1px;
+            text: o.text;
+            font-size: 13px;
+            font-weight: parent.active ? 600 : 400;
+            color: parent.active ? Theme.on-accent : Theme.text;
+        }
+        seg-area := Touch {
+            cursor: pointer;
+            clicked => { root.picked(o.value); }
+        }
+    }
+}
+
+// A small "i"; its explanation under it while the
+// pointer rests on it (or after a click), drawn by the window.
+export component InfoTip is Box {
+    given <string> text;
+    width: 14px;
+    height: 14px;
+    own <int> me: -1;
+    own <bool> shown: root.me >= 0 && SettingsOverlay.tip-owner == root.me;
+    Image {
+        width: 14px;
+        height: 14px;
+        source: Icons.info;
+        recolor: tip-area.under-mouse || root.shown ? Theme.text : Theme.text-faint;
+    }
+    function show() {
+        if (root.me < 0) {
+            root.me = SettingsOverlay.next-owner;
+            SettingsOverlay.next-owner += 1;
+        }
+        SettingsOverlay.tip-text = root.text;
+        SettingsOverlay.tip-x = root.window-position.x - 8px;
+        SettingsOverlay.tip-y = root.window-position.y + root.height + 6px;
+        SettingsOverlay.tip-owner = root.me;
+    }
+    tip-area := Touch {
+        cursor: help;
+        clicked => {
+            if (root.shown) { SettingsOverlay.tip-owner = -1; } else { root.show(); }
+        }
+        changed under-mouse => {
+            if (!self.under-mouse && root.shown) { SettingsOverlay.tip-owner = -1; }
+        }
+    }
+    Timer {
+        interval: 250ms;
+        running: tip-area.under-mouse && !root.shown;
+        triggered => {
+            if (tip-area.under-mouse) { root.show(); }
+        }
+    }
+}
+
+// A rounded surface, the icon and the title
+// (and a subtitle) at the top, the settings under it, 6 px apart.
+export component Card is Box {
+    given <string> title;
+    given <image> icon;
+    given <string> subtitle;
+    background: Theme.surface;
+    roundness: Theme.radius;
+    border-width: 1px;
+    border-color: Theme.border;
+    Down {
+        padding: 16px;
+        spacing: 12px;
+        Across {
+            spacing: 10px;
+            Down {
+                align: center;
+                Image {
+                    width: 20px;
+                    height: 20px;
+                    source: root.icon;
+                    recolor: Theme.accent;
+                }
+            }
+            Down {
+                spacing: 1px;
+                align: center;
+                grow-across: 1;
+                UiText {
+                    text: root.title;
+                    font-size: 15px;
+                    font-weight: 600;
+                }
+                if root.subtitle != "": Label {
+                    text: root.subtitle;
+                    font-size: 12px;
+                    color: Theme.text-dim;
+                }
+            }
+        }
+        Down {
+            spacing: 6px;
+            @inside
+        }
+    }
+}
+
+// The title (an "i" 6 px after it with the
+// long text) and a description on the left, the control on the right,
+// vertically centred; half-transparent when it does not apply.
+export component Row is Box {
+    given <string> title;
+    given <string> description;
+    given <string> details;
+    given <bool> dimmed: false;
+    opacity: root.dimmed ? 0.5 : 1;
+    // A grid row as tall as the taller side; the
+    // text between two stretches (the odd pixel goes to the one
+    // above: ceil), the control centred (floor). Whole pixels.
+    own <length> row-h: max(block.wanted-height, control.wanted-height);
+    Across {
+        spacing: 16px;
+        Down {
+            grow-across: 1;
+            align: start;
+            padding-top: ceil((root.row-h - block.wanted-height) / 2px) * 1px;
+          block := Down {
+            spacing: 2px;
+            Across {
+                spacing: 6px;
+                align: start;
+                title-text := Label {
+                    text: root.title;
+                    font-weight: 500;
+                    min-width: 40px;
+                    // Disabled, the title takes the palette's disabled colour.
+                    color: root.dimmed ? Theme.text-faint : Theme.text;
+                }
+                if root.details != "": Down {
+                    padding-top: 2px;
+                    align: start;
+                    InfoTip {
+                        text: root.details;
+                    }
+                }
+            }
+            if root.description != "": Label {
+                text: root.description;
+                font-size: 12px;
+                color: Theme.text-dim;
+            }
+          }
+        }
+        Down {
+            align: start;
+            padding-top: floor((root.row-h - control.wanted-height) / 2px) * 1px;
+            control := Across {
+                align: end;
+                @inside
+            }
+        }
+    }
+}
+
+// A row of controls 8 px apart, at their own sizes.
+export component Line is Across {
+    spacing: 8px;
+    align: start;
+}

@@ -374,7 +374,7 @@ fn first_available_font<B: Brush>(
 /// box then has its rounded ascent + descent centred there, the baseline at
 /// the rounded ascent; a top-aligned one has its baseline at the top plus the
 /// rounded ascent; and a line is the rounded ascent + descent tall (a hair
-/// under, as Slint rounds a text's height up). `scale` is the layout's scale
+/// under, as a text's height is rounded up). `scale` is the layout's scale
 /// factor (the metrics are in device pixels).
 fn full_hinting_metrics(m: FontMetrics, line_height: f32, scale: f32) -> (FontMetrics, f32) {
     if !(scale > 0.0) {

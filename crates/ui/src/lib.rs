@@ -1,4 +1,5 @@
-//! The interface written in Slint (crates/app/ui), compiled to Rust by
-//! build.rs. The app re-exports all of it (`pub use sonkore_ui::*`).
+//! The interface designed in crates/app/ui, as build.rs prepared it for the
+//! engine that draws it (crates/gui). The app re-exports all of it
+//! (`pub use sonkore_ui::*`).
 
-slint::include_modules!();
+include!(concat!(env!("OUT_DIR"), "/ui.rs"));

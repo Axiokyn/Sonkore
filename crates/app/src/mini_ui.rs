@@ -1,4 +1,4 @@
-//! The mini player (and entering and fitting compact mode): the same window shows ui/mini.slint instead of the full
+//! The mini player (and entering and fitting compact mode): the same window shows ui/mini.ui instead of the full
 //! view and takes the player's size — its width (ui/compactWidth), and the
 //! list's height when it shows (ui/compactHeight), both kept once the size
 //! has settled. The list shows the play queue or a library folder
@@ -12,7 +12,8 @@ use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use std::time::Duration;
 
-use slint::{ComponentHandle, Model, ModelNotify, ModelRc, ModelTracker, SharedString, Timer, TimerMode, VecModel};
+use gui::{AnyRows, Handle, Model, RowList, SharedText, Timer, Times, Watched, Watchers};
+use sonkore_core::paths::within;
 use sonkore_engine::Changes;
 
 use crate::context::Ctx;
@@ -96,7 +97,7 @@ struct ListData {
 struct RowsModel {
     data: RefCell<ListData>,
     library: Rc<RefCell<Library>>,
-    notify: ModelNotify,
+    notify: Watchers,
 }
 
 impl Model for RowsModel {
@@ -107,7 +108,7 @@ impl Model for RowsModel {
         d.entries.len().saturating_sub(d.first).min(d.count)
     }
 
-    fn row_data(&self, row: usize) -> Option<MiniRow> {
+    fn row_at(&self, row: usize) -> Option<MiniRow> {
         let d = self.data.borrow();
         let row = d.first + row;
         let e = d.entries.get(row)?;
@@ -142,14 +143,14 @@ impl Model for RowsModel {
             number: format!("{}.", if d.queue { e.index } else { row } + 1).into(),
             has_cover: cover.is_some(),
             cover: cover.unwrap_or_default(),
-            cells: ModelRc::new(VecModel::from(cells)),
+            cells: AnyRows::new(RowList::from(cells)),
             current,
             missing: d.queue && !std::path::Path::new(&e.path).exists(),
             favorite: lib.favorites.contains(&e.path),
         })
     }
 
-    fn model_tracker(&self) -> &dyn ModelTracker {
+    fn watched(&self) -> &dyn Watched {
         &self.notify
     }
 }
@@ -177,21 +178,29 @@ struct FolderNode {
     path: String,
     name: String,
     label: String,
+    /// How far in it is drawn: 0 for a library folder.
     depth: i32,
+    /// How deep it is for "Subfolders" (0: always listed): the folders right
+    /// inside a library folder count as it does.
+    level: i32,
     total: usize,
     last: bool,
+    /// The depths of the folders above it that have more folders below: their
+    /// lines go on beside it.
+    guides: Vec<i32>,
 }
 
-/// The folder tree: the folders that hold music, named from their
-/// library folder, as a tree with the tracks under each.
+/// The folder tree: each library folder with the folders inside it that hold
+/// music, and the tracks under each. The folders of files added one by one
+/// are listed beside them.
 fn folder_tree(lib: &Library) -> Vec<FolderNode> {
     // The folders that hold tracks.
-    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
     for t in &lib.tracks {
         if let Some((dir, _)) = t.path.rsplit_once('/') {
-            if !dir.is_empty() {
-                *counts.entry(dir.to_owned()).or_default() += 1;
-            }
+            // (A file right in "/" or "C:/": their slash is kept.)
+            let dir = if dir.is_empty() || dir.ends_with(':') { &t.path[..dir.len() + 1] } else { dir };
+            *counts.entry(dir).or_default() += 1;
         }
     }
     struct Node {
@@ -199,70 +208,80 @@ fn folder_tree(lib: &Library) -> Vec<FolderNode> {
         name: String,
         label: String,
         depth: i32,
+        level: i32,
         total: usize,
         children: Vec<usize>,
     }
-    let mut nodes: Vec<Node> = Vec::new();
-    let mut by_path: HashMap<String, usize> = HashMap::new();
-    let mut roots: Vec<usize> = Vec::new();
-    for (dir, count) in &counts {
-        let mut name = dir.rsplit('/').next().unwrap_or(dir).to_owned();
-        for root in &lib.folders {
-            if dir == root {
-                break;
-            }
-            if let Some(rest) = dir.strip_prefix(&format!("{root}/")) {
-                name = rest.to_owned();
-                break;
-            }
-        }
-        let base = &dir[..dir.len() - name.len()];
-        let parts: Vec<&str> = name.split('/').collect();
-        let mut parent: Option<usize> = None;
+    let top = |path: &str| {
+        let name = path.rsplit('/').find(|n| !n.is_empty()).unwrap_or(path).to_owned();
+        Node { path: path.to_owned(), label: name.clone(), name, depth: 0, level: 0, total: 0, children: Vec::new() }
+    };
+    let mut nodes: Vec<Node> = lib.folders.iter().map(|f| top(f)).collect();
+    let mut by_path: HashMap<String, usize> = nodes.iter().enumerate().map(|(n, f)| (f.path.clone(), n)).collect();
+    let mut roots: Vec<usize> = (0..nodes.len()).collect();
+    for (&dir, count) in &counts {
+        let inside = lib.folders.iter().enumerate().find_map(|(n, root)| Some((n, root, within(root, dir)?)));
+        let Some((root, root_path, rest)) = inside else {
+            let n = *by_path.entry(dir.to_owned()).or_insert_with(|| {
+                nodes.push(top(dir));
+                roots.push(nodes.len() - 1);
+                nodes.len() - 1
+            });
+            nodes[n].total += count;
+            continue;
+        };
+        nodes[root].total += count;
+        let parts: Vec<&str> = rest.split('/').collect();
+        let mut parent = root;
         for i in 0..parts.len() {
-            let p = format!("{base}{}", parts[..=i].join("/"));
-            let n = match by_path.get(&p) {
+            let path = format!("{}/{}", root_path.trim_end_matches('/'), parts[..=i].join("/"));
+            let n = match by_path.get(&path) {
                 Some(&n) => n,
                 None => {
                     let n = nodes.len();
                     nodes.push(Node {
-                        path: p.clone(),
+                        path: path.clone(),
                         name: parts[i].to_owned(),
                         label: parts[..=i].join("  ›  "),
-                        depth: i as i32,
+                        depth: i as i32 + 1,
+                        level: i as i32,
                         total: 0,
                         children: Vec::new(),
                     });
-                    by_path.insert(p, n);
-                    match parent {
-                        Some(pa) => nodes[pa].children.push(n),
-                        None => roots.push(n),
-                    }
+                    by_path.insert(path, n);
+                    nodes[parent].children.push(n);
                     n
                 }
             };
             nodes[n].total += count;
-            parent = Some(n);
+            parent = n;
         }
     }
     let mut out = Vec::new();
-    fn walk(nodes: &[Node], mut list: Vec<usize>, out: &mut Vec<FolderNode>) {
+    fn walk(nodes: &[Node], mut list: Vec<usize>, guides: &[i32], out: &mut Vec<FolderNode>) {
         list.sort_by(|&a, &b| natural_cmp(&nodes[a].name.to_lowercase(), &nodes[b].name.to_lowercase()));
         let n = list.len();
         for (i, &k) in list.iter().enumerate() {
             let node = &nodes[k];
+            let last = i + 1 == n;
             out.push(FolderNode {
                 path: node.path.clone(),
                 name: node.name.clone(),
                 label: node.label.clone(),
                 depth: node.depth,
+                level: node.level,
                 total: node.total,
-                last: i + 1 == n,
+                last,
+                guides: guides.to_vec(),
             });
-            walk(nodes, node.children.clone(), out);
+            let mut inner = guides.to_vec();
+            if node.depth > 0 && !last {
+                inner.push(node.depth);
+            }
+            walk(nodes, node.children.clone(), &inner, out);
         }
     }
-    walk(&nodes, roots, &mut out);
+    walk(&nodes, roots, &[], &mut out);
     out
 }
 
@@ -316,7 +335,7 @@ fn compare(
 // --- The mini player ----------------------------------------------------------------------
 
 pub struct MiniUi {
-    window: slint::Weak<MainWindow>,
+    window: gui::Weak<MainWindow>,
     ctx: Rc<Ctx>,
     rows: Rc<RowsModel>,
     /// What the controller does after the player changed (Controller::after):
@@ -351,10 +370,10 @@ impl MiniUi {
         let rows = Rc::new(RowsModel {
             data: RefCell::new(ListData::default()),
             library: ctx.library.clone(),
-            notify: ModelNotify::default(),
+            notify: Watchers::default(),
         });
         let m = Rc::new(MiniUi {
-            window: window.as_weak(),
+            window: window.weak(),
             ctx,
             rows,
             after: RefCell::new(None),
@@ -394,7 +413,8 @@ impl MiniUi {
         // The library's first folder instead of the empty queue (compactPickFolder).
         if m.flag("ui/compactPickFolder", false) {
             let tree = m.tree();
-            if let Some(first) = tree.first() {
+            // (Not all of a library folder, when there are folders in it.)
+            if let Some(first) = tree.iter().find(|f| f.depth > 0).or(tree.first()) {
                 m.set_flag("ui/compactPickFolder", false);
                 m.set_text("ui/compactSource", &first.path);
             }
@@ -468,7 +488,7 @@ impl MiniUi {
 
     fn connect(self: &Rc<Self>, window: &MainWindow) {
         let mini = window.global::<Mini>();
-        mini.set_rows(ModelRc::from(self.rows.clone() as Rc<dyn Model<Data = MiniRow>>));
+        mini.set_rows(AnyRows::from(self.rows.clone() as Rc<dyn Model<Data = MiniRow>>));
         macro_rules! on {
             ($name:ident, |$m:ident $(, $arg:ident: $t:ty)*| $body:block) => {{
                 let weak = Rc::downgrade(self);
@@ -488,7 +508,7 @@ impl MiniUi {
         });
         on!(on_set_always_on_top, |m, on: bool| {
             m.set_flag("ui/alwaysOnTop", on);
-            m.window().global::<Mini>().set_always_on_top(on);
+            m.window().global::<Mini>().set_above_all(on);
         });
         on!(on_clear_queue, |m| {
             let ch = m.ctx.player.borrow_mut().clear();
@@ -501,7 +521,7 @@ impl MiniUi {
             // Resized: the window refits.
             if m.on.get() {
                 let weak = Rc::downgrade(&m);
-                Timer::single_shot(Duration::ZERO, move || {
+                Timer::once(Duration::ZERO, move || {
                     if let Some(m) = weak.upgrade() {
                         m.fit(false);
                     }
@@ -523,7 +543,7 @@ impl MiniUi {
             crate::settings_ui::refresh_audio();
         });
         on!(on_seek, |m, v: f32| {
-            let d = m.duration();
+            let d = m.ctx.duration();
             m.ctx.player.borrow_mut().seek(v as f64 * d);
             m.refresh_display();
         });
@@ -542,8 +562,8 @@ impl MiniUi {
             // The overlay bar shows while it scrolls, and a moment after.
             let win = m.window();
             win.global::<Mini>().set_bar_recent(true);
-            let weak = win.as_weak();
-            m.bar_timer.start(TimerMode::SingleShot, Duration::from_millis(900), move || {
+            let weak = win.weak();
+            m.bar_timer.start(Times::Once, Duration::from_millis(900), move || {
                 if let Some(w) = weak.upgrade() {
                     w.global::<Mini>().set_bar_recent(false);
                 }
@@ -569,7 +589,7 @@ impl MiniUi {
         on!(on_toggle_favorite, |m, row: i32| {
             m.toggle_favorite(row.max(0) as usize);
         });
-        on!(on_head_clicked, |m, key: SharedString| {
+        on!(on_head_clicked, |m, key: SharedText| {
             if !m.showing_queue() && m.text("ui/compactSort", "path") == key.as_str() {
                 let desc = m.flag("ui/compactSortDesc", false);
                 m.set_flag("ui/compactSortDesc", !desc);
@@ -578,7 +598,7 @@ impl MiniUi {
                 m.sort_by(&key);
             }
         });
-        on!(on_sort_by, |m, key: SharedString| {
+        on!(on_sort_by, |m, key: SharedText| {
             m.sort_by(&key);
         });
         on!(on_reverse, |m| {
@@ -591,10 +611,10 @@ impl MiniUi {
                 m.rebuild();
             }
         });
-        on!(on_move_column, |m, key: SharedString, target: i32| {
+        on!(on_move_column, |m, key: SharedText, target: i32| {
             m.move_column(&key, target);
         });
-        on!(on_set_column, |m, key: SharedString, on: bool| {
+        on!(on_set_column, |m, key: SharedText, on: bool| {
             let mut k = m.column_keys();
             k.retain(|x| x != key.as_str());
             if on {
@@ -610,7 +630,7 @@ impl MiniUi {
             m.set_text("ui/compactColumns", &serde_json::to_string(&keys).unwrap_or_default());
             m.rebuild();
         });
-        on!(on_pick_source, |m, path: SharedString| {
+        on!(on_pick_source, |m, path: SharedText| {
             m.set_text("ui/compactSource", &path);
             m.rebuild();
             m.reveal(false);
@@ -620,7 +640,7 @@ impl MiniUi {
                 f();
             }
         });
-        on!(on_remove_folder, |m, path: SharedString| {
+        on!(on_remove_folder, |m, path: SharedText| {
             if let Some(f) = m.remove_folder.borrow().as_ref() {
                 f(path.to_string());
             }
@@ -638,7 +658,7 @@ impl MiniUi {
             m.set_int("ui/compactFolderDepth", n.max(1) as i64);
             m.refresh_folders();
         });
-        on!(on_search_edited, |m, text: SharedString| {
+        on!(on_search_edited, |m, text: SharedText| {
             *m.search.borrow_mut() = text.to_string();
             m.rebuild();
         });
@@ -687,8 +707,8 @@ impl MiniUi {
         // The keyboard back to the window's shortcuts once the change is
         // through (it was on the view that goes away: Ctrl+M, Space… died).
         {
-            let weak = w.as_weak();
-            Timer::single_shot(Duration::from_millis(50), move || {
+            let weak = w.weak();
+            Timer::once(Duration::from_millis(50), move || {
                 if let Some(w) = weak.upgrade() {
                     let app = w.global::<crate::App>();
                     app.set_focus_request(app.get_focus_request() + 1);
@@ -712,20 +732,20 @@ impl MiniUi {
             self.fit(true);
             // The current track revealed once it is shown (its list is made with the mode).
             let weak = Rc::downgrade(self);
-            Timer::single_shot(Duration::from_millis(150), move || {
+            Timer::once(Duration::from_millis(150), move || {
                 if let Some(m) = weak.upgrade() {
                     m.reveal(false);
                 }
             });
             // Leaving the maximized state is asynchronous on some desktops: once more.
             let weak = Rc::downgrade(self);
-            self.refit.start(TimerMode::SingleShot, Duration::from_millis(120), move || {
+            self.refit.start(Times::Once, Duration::from_millis(120), move || {
                 if let Some(m) = weak.upgrade() {
                     m.refit_after_restore();
                 }
             });
             let weak = Rc::downgrade(self);
-            self.clock.start(TimerMode::Repeated, Duration::from_millis(250), move || {
+            self.clock.start(Times::Forever, Duration::from_millis(250), move || {
                 if let Some(m) = weak.upgrade() {
                     m.refresh();
                 }
@@ -739,7 +759,7 @@ impl MiniUi {
             self.apply_look();
             w.global::<Mini>().set_on(false);
             let (fw, fh, max) = self.full.get().unwrap_or((1320.0, 840.0, false));
-            w.window().set_size(slint::LogicalSize::new(fw.max(720.0), fh.max(480.0)));
+            w.window().set_size(gui::LogicalSize::new(fw.max(720.0), fh.max(480.0)));
             if max {
                 w.window().set_maximized(true);
                 w.global::<WindowActions>().set_maximized(true);
@@ -755,7 +775,7 @@ impl MiniUi {
         if w.window().is_maximized() {
             w.window().set_maximized(false);
             let weak = Rc::downgrade(self);
-            self.refit.start(TimerMode::SingleShot, Duration::from_millis(120), move || {
+            self.refit.start(Times::Once, Duration::from_millis(120), move || {
                 if let Some(m) = weak.upgrade() {
                     m.refit_after_restore();
                 }
@@ -825,14 +845,14 @@ impl MiniUi {
             mini.set_least_height(least);
             mini.set_most_height(least);
             let height = (self.int("ui/compactHeight", 460) as f32).max(least);
-            w.window().set_size(slint::LogicalSize::new(width, height));
+            w.window().set_size(gui::LogicalSize::new(width, height));
         } else {
             mini.set_least_height(player);
             mini.set_most_height(player);
-            w.window().set_size(slint::LogicalSize::new(width, player));
+            w.window().set_size(gui::LogicalSize::new(width, player));
         }
         let weak = Rc::downgrade(self);
-        self.settle.start(TimerMode::SingleShot, Duration::from_millis(600), move || {
+        self.settle.start(Times::Once, Duration::from_millis(600), move || {
             if let Some(m) = weak.upgrade() {
                 m.ready.set(true);
             }
@@ -871,7 +891,7 @@ impl MiniUi {
         let win = self.window();
         let mini = win.global::<Mini>();
         mini.set_search_open(false);
-        mini.set_search_text(SharedString::default());
+        mini.set_search_text(SharedText::default());
         self.rebuild();
     }
 
@@ -911,22 +931,12 @@ impl MiniUi {
         }
     }
 
-    fn duration(&self) -> f64 {
-        let p = self.ctx.player.borrow();
-        let d = p.engine().duration();
-        if d > 0.0 {
-            return d;
-        }
-        let path = p.current_path().unwrap_or("");
-        self.ctx.library.borrow().tracks.iter().find(|t| t.path == path).map_or(0.0, |t| t.duration)
-    }
-
     /// The buttons' state, the volume, the window's options.
     fn refresh_state(&self) {
         let w = self.window();
         let mini = w.global::<Mini>();
         mini.set_list_shown(self.list_shown());
-        mini.set_always_on_top(self.flag("ui/alwaysOnTop", false));
+        mini.set_above_all(self.flag("ui/alwaysOnTop", false));
         mini.set_stop_button(self.flag("ui/stopButton", false));
         mini.set_volume_mode(self.int("playback/volumeMode", 2) as i32);
         let p = self.ctx.player.borrow();
@@ -996,7 +1006,7 @@ impl MiniUi {
         let p = self.ctx.player.borrow();
         let seconds = p.position();
         drop(p);
-        let duration = self.duration();
+        let duration = self.ctx.duration();
         mini.set_seconds(seconds as f32);
         mini.set_duration(duration as f32);
         mini.set_progress(if duration > 0.0 { (seconds / duration).clamp(0.0, 1.0) as f32 } else { 0.0 });
@@ -1077,9 +1087,8 @@ impl MiniUi {
                 .map(|(i, path)| Entry { path: path.clone(), index: i })
                 .collect()
         } else {
-            let prefix = format!("{source}/");
             let mut list: Vec<usize> = (0..lib.tracks.len())
-                .filter(|&i| lib.tracks[i].path.starts_with(&prefix) && matches(&lib.tracks[i].path))
+                .filter(|&i| within(&source, &lib.tracks[i].path).is_some() && matches(&lib.tracks[i].path))
                 .collect();
             let field = self.text("ui/compactSort", "path");
             let desc = self.flag("ui/compactSortDesc", false);
@@ -1121,7 +1130,7 @@ impl MiniUi {
                 locked: false,
             })
             .collect();
-        mini.set_sort_fields(ModelRc::new(VecModel::from(fields)));
+        mini.set_sort_fields(AnyRows::new(RowList::from(fields)));
         let keys = self.column_keys();
         let choices: Vec<MiniChoice> = tracklist::CATALOG
             .iter()
@@ -1135,7 +1144,7 @@ impl MiniUi {
                 }
             })
             .collect();
-        mini.set_column_choices(ModelRc::new(VecModel::from(choices)));
+        mini.set_column_choices(AnyRows::new(RowList::from(choices)));
         mini.set_search_placeholder(
             if queue { tr(CTX, "Search the queue…") } else { tr(CTX, "Search in this folder…") }.into(),
         );
@@ -1206,7 +1215,7 @@ impl MiniUi {
             22f32.max((crate::metrics::width(&format!("{}.", "8".repeat(digits)), 11.0, 400, 0.0)).ceil() + 2.0);
         let cover = if w.global::<Theme>().get_list_covers() { rh - 8.0 } else { 0.0 };
         mini.set_number_width(number_w);
-        // With a scroll bar the rows' ground stops 10 px sooner (mini.slint).
+        // With a scroll bar the rows' ground stops 10 px sooner (mini.ui).
         let scrollable = count as f32 * rh > vh + 0.5;
         let space = list_w
             - 8.0
@@ -1275,7 +1284,7 @@ impl MiniUi {
         };
         self.rows.data.borrow_mut().shown = shown;
         *self.columns.borrow_mut() = columns.clone();
-        mini.set_columns(ModelRc::new(VecModel::from(columns)));
+        mini.set_columns(AnyRows::new(RowList::from(columns)));
         if changed {
             self.rows.notify.reset();
         }
@@ -1359,7 +1368,7 @@ impl MiniUi {
 
     /// How deep the source menu goes (0: no subfolders).
     fn folder_levels(&self, tree: &[FolderNode]) -> i32 {
-        let deepest = tree.iter().map(|n| n.depth).max().unwrap_or(0);
+        let deepest = tree.iter().map(|n| n.level).max().unwrap_or(0);
         if self.flag("ui/compactSubfolders", true) {
             1.max((self.int("ui/compactFolderDepth", 2) as i32).min(deepest))
         } else {
@@ -1371,7 +1380,7 @@ impl MiniUi {
         let path = self.ctx.player.borrow().current_path().unwrap_or("").to_owned();
         shown
             .iter()
-            .filter(|f| path.starts_with(&format!("{}/", f.path)))
+            .filter(|f| within(&f.path, &path).is_some())
             .max_by_key(|f| f.depth)
             .map(|f| f.path.clone())
             .unwrap_or_default()
@@ -1400,7 +1409,7 @@ impl MiniUi {
             return;
         }
         let levels = self.folder_levels(&tree);
-        let shown: Vec<FolderNode> = tree.iter().filter(|n| n.depth <= levels).cloned().collect();
+        let shown: Vec<FolderNode> = tree.iter().filter(|n| n.level <= levels).cloned().collect();
         let playing = self.playing_folder(&shown);
         let rows: Vec<MiniFolder> = shown
             .iter()
@@ -1412,20 +1421,21 @@ impl MiniUi {
                     depth: n.depth,
                     count: n.total.to_string().into(),
                     last: n.last,
+                    guides: AnyRows::new(RowList::from(n.guides.clone())),
                     selected,
-                    holds_selected: !selected && source.starts_with(&format!("{}/", n.path)),
+                    holds_selected: !selected && within(&n.path, &source).is_some(),
                     playing_here: n.path == playing,
-                    holds_playing: n.path != playing && playing.starts_with(&format!("{}/", n.path)),
+                    holds_playing: within(&n.path, &playing).is_some(),
                 }
             })
             .collect();
         let win = self.window();
         let mini = win.global::<Mini>();
-        mini.set_folders(ModelRc::new(VecModel::from(rows)));
+        mini.set_folders(AnyRows::new(RowList::from(rows)));
         mini.set_subfolders(self.flag("ui/compactSubfolders", true));
         mini.set_folder_levels(levels);
         // The levels to choose from: as many as the library has.
-        mini.set_folder_depth(self.tree().iter().map(|n| n.depth).max().unwrap_or(0).max(1));
+        mini.set_folder_depth(self.tree().iter().map(|n| n.level).max().unwrap_or(0).max(1));
     }
 
     // --- Going to the playing track ---------------------------------------------------------
@@ -1462,7 +1472,7 @@ impl MiniUi {
         if self.current_row().is_none() {
             let tree = self.tree();
             let levels = self.folder_levels(&tree);
-            let shown: Vec<FolderNode> = tree.iter().filter(|n| n.depth <= levels).cloned().collect();
+            let shown: Vec<FolderNode> = tree.iter().filter(|n| n.level <= levels).cloned().collect();
             let folder = self.playing_folder(&shown);
             self.set_text("ui/compactSource", &folder);
             self.rebuild();
@@ -1471,7 +1481,7 @@ impl MiniUi {
     }
 }
 
-/// The mini list's row height for a list density (mini.slint, `rh`).
+/// The mini list's row height for a list density (mini.ui, `rh`).
 fn row_height_of(density: &str) -> f32 {
     match density {
         "list" => 22.0,

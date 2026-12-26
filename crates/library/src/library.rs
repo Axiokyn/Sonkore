@@ -11,7 +11,7 @@
 //! `Event`s.
 
 use std::cell::Cell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io::Write;
@@ -23,7 +23,7 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
-use sonkore_core::paths;
+use sonkore_core::paths::{self, within};
 use sonkore_core::settings::Settings;
 
 use crate::collate::{Collator, utf16_cmp};
@@ -31,6 +31,7 @@ use crate::json_out;
 use crate::loudness;
 use crate::meta::TrackMeta;
 use crate::metadata;
+use crate::moves::{self, Moves};
 use crate::scan::{self, ScanInput, ScanResult};
 use crate::watch::FolderWatcher;
 use crate::{Text, cue};
@@ -86,6 +87,9 @@ pub enum Event {
     PreferencesChanged,
     LoudnessProgress,
     FavoritesChanged,
+    /// Tracks or folders were found in another place than before: what is
+    /// kept by path elsewhere asks `Library::moved_to`.
+    TracksMoved,
     /// One track's row changed (its favourite flag).
     TrackChanged(String),
     /// Gains measured for these tracks (the player re-applies them).
@@ -135,6 +139,8 @@ enum Msg {
     Progress(usize),
     ScanDone(Box<ScanResult>),
     Rescan,
+    /// Time to watch the folders, when the app starts without a scan.
+    Watch,
     Loudness(Box<AlbumGains>),
     LoudnessDone,
 }
@@ -176,6 +182,12 @@ pub struct Library {
     workers: Vec<JoinHandle<()>>,
     watcher: Option<FolderWatcher>,
     scanned_dirs: Vec<String>,
+    /// Folders the last scan could not read (see `away`).
+    away: Vec<String>,
+    /// The tracks that left the library since the app started, by path.
+    left: HashMap<String, TrackMeta>,
+    /// Where the files and folders found in another place are now.
+    moves: Moves,
     path_mapper: Option<PathMapper>,
     /// `cache_fingerprint` of what library.json holds (None: unknown).
     saved: Cell<Option<u64>>,
@@ -252,13 +264,12 @@ pub fn local_path(url_or_path: &str) -> String {
 }
 
 fn inside_folders(folders: &[String], path: &str) -> bool {
-    folders.iter().any(|f| path == f || path.starts_with(&format!("{f}/")))
+    folders.iter().any(|f| path == f || within(f, path).is_some())
 }
 
 fn restore_under(hidden: &mut Vec<String>, folder: &str) -> bool {
-    let prefix = format!("{folder}/");
     let before = hidden.len();
-    hidden.retain(|p| !p.starts_with(&prefix));
+    hidden.retain(|p| within(folder, p).is_none());
     hidden.len() != before
 }
 
@@ -371,17 +382,22 @@ impl Library {
             workers: Vec::new(),
             watcher: None,
             scanned_dirs: Vec::new(),
+            away: Vec::new(),
+            left: HashMap::new(),
+            moves: Moves::default(),
             path_mapper,
             saved: Cell::new(None),
         };
         lib.load_cache();
         lib.load_favorites();
-        if lib.rescan_on_startup && (!lib.folders.is_empty() || !lib.extra_files.is_empty()) {
+        let something = !lib.folders.is_empty() || !lib.extra_files.is_empty();
+        if something && (lib.rescan_on_startup || lib.watch_folders) {
+            let first = if lib.rescan_on_startup { Msg::Rescan } else { Msg::Watch };
             let tx = lib.tx.clone();
             let notifier = lib.notifier.clone();
             thread::spawn(move || {
                 thread::sleep(Duration::from_millis(500));
-                if tx.send(Msg::Rescan).is_ok() {
+                if tx.send(first).is_ok() {
                     notify(&notifier);
                 }
             });
@@ -425,6 +441,11 @@ impl Library {
     }
     pub fn folders(&self) -> &[String] {
         &self.folders
+    }
+    /// Folders that could not be read in the last scan (a drive that is not
+    /// connected, a folder moved elsewhere): their tracks stay in the list.
+    pub fn away(&self) -> &[String] {
+        &self.away
     }
     pub fn extra_files(&self) -> &[String] {
         &self.extra_files
@@ -506,8 +527,7 @@ impl Library {
 
     /// The tracks inside a folder, recursively, in library order.
     pub fn folder_paths(&self, folder: &str) -> Vec<String> {
-        let prefix = if folder.ends_with('/') { folder.to_string() } else { format!("{folder}/") };
-        self.tracks.iter().filter(|t| t.path.starts_with(&prefix)).map(|t| t.path.clone()).collect()
+        self.tracks.iter().filter(|t| within(folder, &t.path).is_some()).map(|t| t.path.clone()).collect()
     }
 
     /// Every folder that holds tracks directly, in natural order, named from
@@ -531,8 +551,8 @@ impl Library {
                     if dir == root {
                         break;
                     }
-                    if dir.starts_with(&format!("{root}/")) {
-                        name = dir[root.len() + 1..].to_string();
+                    if let Some(rest) = within(root, dir) {
+                        name = rest.to_string();
                         break;
                     }
                 }
@@ -684,8 +704,12 @@ impl Library {
         }
         self.watch_folders = on;
         self.save_settings(|s| s.set_flag("library/watchFolders", on));
-        let dirs = self.scanned_dirs.clone();
-        self.watch_directories(dirs);
+        if on && self.scanned_dirs.is_empty() {
+            self.watch_known();
+        } else {
+            let dirs = self.scanned_dirs.clone();
+            self.watch_directories(dirs);
+        }
         vec![Event::PreferencesChanged]
     }
 
@@ -725,13 +749,12 @@ impl Library {
     /// and the cache saved: quitting before the scan is through must not
     /// bring them back on the next start.
     fn forget_under(&mut self, folder: &str) -> Vec<Event> {
-        let prefix = format!("{folder}/");
         let before = self.tracks.len();
         let extras: HashSet<&str> = self.extra_files.iter().map(String::as_str).collect();
         let kept: Vec<TrackMeta> = self
             .tracks
             .iter()
-            .filter(|t| !(t.path == folder || t.path.starts_with(&prefix)) || extras.contains(t.path.as_str()))
+            .filter(|t| within(folder, &t.path).is_none() || extras.contains(t.path.as_str()))
             .cloned()
             .collect();
         if kept.len() == before {
@@ -783,9 +806,8 @@ impl Library {
     /// has to be scanned again.
     fn watch_folder(&mut self, path: &str, ev: &mut Vec<Event>) -> bool {
         // Adding a folder brings back its skipped sub-folders (and itself).
-        let prefix = format!("{path}/");
         let before = self.excluded_folders.len();
-        self.excluded_folders.retain(|f| !(f == path || f.starts_with(&prefix)));
+        self.excluded_folders.retain(|f| !(f == path || within(path, f).is_some()));
         let unskipped = self.excluded_folders.len() != before;
         if unskipped {
             self.save_excluded_folders();
@@ -797,7 +819,7 @@ impl Library {
             return restore_under(&mut self.hidden, path) || unskipped;
         }
         // A parent of watched folders takes their place: one root, no overlap.
-        self.folders.retain(|f| !f.starts_with(&prefix));
+        self.folders.retain(|f| within(path, f).is_none());
         self.folders.push(path.to_string());
         ev.push(Event::FoldersChanged);
         true
@@ -827,6 +849,33 @@ impl Library {
         let mut ev = vec![Event::FoldersChanged];
         ev.extend(self.forget_under(folder));
         // (Saved even with nothing in it: the folder must not come back.)
+        self.save_cache();
+        ev.extend(self.rescan());
+        ev
+    }
+
+    /// Takes a folder of the tree out, whatever it is there for: a library
+    /// folder leaves (with those inside it), one inside a library folder is
+    /// skipped from now on, and the files added one by one in it leave too.
+    pub fn take_out(&mut self, folder: &str) -> Vec<Event> {
+        self.extra_files.retain(|f| within(folder, f).is_none());
+        if self.folders.iter().any(|f| within(f, folder).is_some()) {
+            let mut ev = self.exclude_folder(folder);
+            // (Skipped already: only files added one by one were left in it.)
+            if ev.is_empty() {
+                ev = self.forget_under(folder);
+                self.save_cache();
+            }
+            return ev;
+        }
+        let mut ev = Vec::new();
+        let before = self.folders.len();
+        self.folders.retain(|f| f != folder && within(folder, f).is_none());
+        if self.folders.len() != before {
+            restore_under(&mut self.hidden, folder);
+            ev.push(Event::FoldersChanged);
+        }
+        ev.extend(self.forget_under(folder));
         self.save_cache();
         ev.extend(self.rescan());
         ev
@@ -971,6 +1020,7 @@ impl Library {
             excluded_folders: self.excluded_folders.clone(),
             min_duration: self.min_duration as f64,
             known,
+            left: self.left.values().cloned().collect(),
             threads: self.scan_threads,
         };
         let cancel = self.cancel.clone();
@@ -996,26 +1046,78 @@ impl Library {
         vec![Event::ScanningChanged, Event::ScanProgress]
     }
 
+    /// What the scan found somewhere else: the folders of the library, the
+    /// skipped ones and the tracks removed by hand follow.
+    fn follow_folders(&mut self, result: &mut ScanResult) -> Vec<Event> {
+        let mut ev = Vec::new();
+        for (old, new) in &result.renamed {
+            // (Removed while the scan ran: it stays out, under any name.)
+            let Some(i) = self.folders.iter().position(|f| f == old) else { continue };
+            self.folders.remove(i);
+            if !inside_folders(&self.folders, new) {
+                self.folders.retain(|f| within(new, f).is_none());
+                self.folders.insert(i.min(self.folders.len()), new.clone());
+            }
+            ev.push(Event::FoldersChanged);
+        }
+        let before = self.folders.len();
+        self.folders.retain(|f| !result.replaced.contains(f));
+        if self.folders.len() != before {
+            ev.push(Event::FoldersChanged);
+        }
+        let moves = std::mem::take(&mut result.moves);
+        if moves.is_empty() {
+            return ev;
+        }
+        self.moves.merge(moves);
+        let follow = |list: &mut Vec<String>| {
+            let mut any = false;
+            for p in list.iter_mut().filter(|p| !moves::exists(p)) {
+                if let Some(new) = self.moves.of(p) {
+                    *p = new;
+                    any = true;
+                }
+            }
+            any
+        };
+        follow(&mut self.hidden);
+        follow(&mut self.extra_files);
+        if follow(&mut self.excluded_folders) {
+            self.excluded_folders.sort_by(|a, b| utf16_cmp(a, b));
+            self.save_excluded_folders();
+            ev.push(Event::PreferencesChanged);
+        }
+        ev.push(Event::TracksMoved);
+        ev
+    }
+
+    /// Where a file or a folder that is not at `path` any more is now, when a
+    /// scan found it somewhere else (for what is kept by path: playlists,
+    /// the queue). None when it is still there, or nobody knows.
+    pub fn moved_to(&self, path: &str) -> Option<String> {
+        if self.moves.is_empty() || self.index.contains_key(path) || moves::exists(path) {
+            return None;
+        }
+        self.moves.of(path)
+    }
+
     fn apply_scan(&mut self, mut result: ScanResult) -> Vec<Event> {
+        let mut ev = self.follow_folders(&mut result);
         // The scan started from a copy of the folders, files and hidden
         // tracks: what was removed or skipped since stays out (a scan is
         // queued after it for what was added).
         {
-            // (A drive's root, "D:/", ends with its '/' already.)
-            fn with_slash(f: &String) -> (&str, String) {
-                (f, if f.ends_with('/') { f.clone() } else { format!("{f}/") })
-            }
-            let roots: Vec<(&str, String)> = self.folders.iter().map(with_slash).collect();
-            let skipped: Vec<(&str, String)> = self.excluded_folders.iter().map(with_slash).collect();
-            let under =
-                |list: &[(&str, String)], p: &str| list.iter().any(|(f, prefix)| p == *f || p.starts_with(prefix));
             let extras: HashSet<&str> = self.extra_files.iter().map(String::as_str).collect();
             let hidden: HashSet<&str> = self.hidden.iter().map(String::as_str).collect();
             result.tracks.retain(|t| {
                 let p = t.path.as_str();
-                !hidden.contains(p) && (extras.contains(p) || (under(&roots, p) && !under(&skipped, p)))
+                !hidden.contains(p)
+                    && (extras.contains(p)
+                        || (inside_folders(&self.folders, p) && !inside_folders(&self.excluded_folders, p)))
             });
-            result.directories.retain(|d| under(&roots, d) && !under(&skipped, d));
+            result
+                .directories
+                .retain(|d| inside_folders(&self.folders, d) && !inside_folders(&self.excluded_folders, d));
         }
         // Loudness measured meanwhile is carried over to the files that did
         // not change.
@@ -1040,10 +1142,28 @@ impl Library {
         // the same folders watched.
         let same = self.tracks.len() == result.tracks.len()
             && self.tracks.iter().zip(&result.tracks).all(|(a, b)| same_entry(a, b));
-        let mut ev = if same { Vec::new() } else { self.set_tracks(result.tracks) };
+        if !same {
+            ev.extend(self.set_tracks(result.tracks));
+        }
+        if ev.contains(&Event::TracksMoved) {
+            let moved: Vec<(String, String)> =
+                self.favorites.iter().filter_map(|f| Some((f.clone(), self.moved_to(f)?))).collect();
+            if !moved.is_empty() {
+                for (old, new) in moved {
+                    self.favorites.remove(&old);
+                    self.favorites.insert(new);
+                }
+                self.save_favorites();
+                self.favorites_revision += 1;
+                ev.push(Event::FavoritesChanged);
+            }
+        }
+        self.away = result.away;
         // Watched again only when that changes something (thousands of
         // folders take a while).
-        if !self.watch_folders || self.watcher.as_ref().is_none_or(|w| !w.watching(&result.directories)) {
+        if !self.watch_folders
+            || self.watcher.as_ref().is_none_or(|w| !w.watching(&result.directories, &self.watched_roots()))
+        {
             self.watch_directories(result.directories);
         } else {
             self.scanned_dirs = result.directories;
@@ -1064,9 +1184,19 @@ impl Library {
 
     fn set_tracks(&mut self, mut tracks: Vec<TrackMeta>) -> Vec<Event> {
         share_repeated_strings(&mut tracks);
-        self.tracks = tracks;
+        let before = std::mem::replace(&mut self.tracks, tracks);
         self.index = self.tracks.iter().enumerate().map(|(i, t)| (t.path.clone(), i)).collect();
         self.search_text = self.tracks.iter().map(TrackMeta::search_text).collect();
+        // (What was followed to its new place did not leave: kept, it would
+        // be taken for the one that is gone the next time it moves.)
+        let here =
+            |p: &str| self.index.contains_key(p) || self.moves.step(p).is_some_and(|new| self.index.contains_key(&new));
+        self.left.retain(|p, _| !here(p));
+        for t in before {
+            if !here(&t.path) {
+                self.left.insert(t.path.clone(), t);
+            }
+        }
         self.revision += 1;
         vec![Event::TracksReset, Event::CountChanged]
     }
@@ -1075,7 +1205,7 @@ impl Library {
         self.scanned_dirs = dirs;
         if !self.watch_folders {
             if let Some(w) = &mut self.watcher {
-                w.set(&[]);
+                w.set(&[], &[]);
             }
             return;
         }
@@ -1088,9 +1218,45 @@ impl Library {
                 }
             });
         }
+        let roots = self.watched_roots();
         if let Some(w) = &mut self.watcher {
-            w.set(&self.scanned_dirs);
+            w.set(&self.scanned_dirs, &roots);
         }
+    }
+
+    /// The library's folders (and the drives inside them that are away), with
+    /// whether each is away: what the watcher looks at now and then, since
+    /// no folder tells that a drive was mounted on it.
+    fn watched_roots(&self) -> Vec<(String, bool)> {
+        let mut roots: Vec<(String, bool)> = self.folders.iter().map(|f| (f.clone(), self.away.contains(f))).collect();
+        roots.extend(self.away.iter().filter(|a| !self.folders.contains(a)).map(|a| (a.clone(), true)));
+        roots
+    }
+
+    /// Watches the folders as the last scan left them, without scanning now:
+    /// those of the tracks, up to the library's folders.
+    fn watch_known(&mut self) {
+        let mut dirs: BTreeSet<&str> = BTreeSet::new();
+        for t in &self.tracks {
+            let Some(root) = self.folders.iter().find(|f| within(f, &t.path).is_some()) else { continue };
+            let mut dir = t.path.as_str();
+            while let Some((up, _)) = dir.rsplit_once('/') {
+                if up.len() <= root.len() || !dirs.insert(up) {
+                    break;
+                }
+                dir = up;
+            }
+        }
+        let (there, away): (Vec<&String>, Vec<&String>) = self.folders.iter().partition(|f| scan::has_entries(f));
+        let away: Vec<String> = away.into_iter().cloned().collect();
+        let dirs: Vec<String> = there
+            .into_iter()
+            .map(String::as_str)
+            .chain(dirs.into_iter().filter(|d| !away.iter().any(|a| within(a, d).is_some())))
+            .map(str::to_owned)
+            .collect();
+        self.away = away;
+        self.watch_directories(dirs);
     }
 
     fn handle(&mut self, msg: Msg) -> Vec<Event> {
@@ -1104,6 +1270,13 @@ impl Library {
             }
             Msg::ScanDone(result) => self.apply_scan(*result),
             Msg::Rescan => self.rescan(),
+            Msg::Watch => {
+                // (A scan that came first watches what it found.)
+                if self.watch_folders && !self.scanning && self.scanned_dirs.is_empty() {
+                    self.watch_known();
+                }
+                Vec::new()
+            }
             Msg::Loudness(gains) => self.apply_loudness(&gains),
             Msg::LoudnessDone => {
                 self.save_cache();

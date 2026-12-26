@@ -29,9 +29,9 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "licenses" / "crates.txt"
 TARGETS = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 PREFERRED = ["MIT", "Zlib", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "Unlicense", "CC0-1.0",
-             "Apache-2.0", "BSL-1.0", "Unicode-3.0", "MPL-2.0", "CDLA-Permissive-2.0", "GPL-3.0-only"]
+             "Apache-2.0", "BSL-1.0", "Unicode-3.0", "MPL-2.0", "CDLA-Permissive-2.0"]
 # Texts that are files of their own in the packages: referred to, not copied.
-IN_PACKAGE = {"GPL-3.0-only": "LICENSE", "MPL-2.0": "licenses/MPL-2.0.txt"}
+IN_PACKAGE = {"MPL-2.0": "licenses/MPL-2.0.txt"}
 
 MIT = """Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -110,7 +110,6 @@ def kinds(text):
         ("Apache-2.0", "terms and conditions for use, reproduction, and distribution"),
         ("MPL-2.0", "mozilla public license version 2.0"),
         ("Unlicense", "this is free and unencumbered software released into the public domain"),
-        ("GPL-3.0-only", "gnu general public license version 3"),
         ("CDLA-Permissive-2.0", "community data license agreement"),
         ("CC0-1.0", "creative commons legal code"),
         ("CC0-1.0", "creative commons cc0 1.0 universal"),

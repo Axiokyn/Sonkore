@@ -50,7 +50,7 @@ pub fn ask(request: Request, done: impl FnOnce(Vec<String>) + 'static) {
         let chosen = portal(&request).unwrap_or_else(|| fallback(&request));
         #[cfg(windows)]
         let chosen = windows_dialog(&request);
-        let _ = slint::invoke_from_event_loop(move || {
+        let _ = gui::on_main_thread(move || {
             if let Some(done) = PENDING.with(|p| p.borrow_mut().1.remove(&id)) {
                 done(chosen);
             }
@@ -167,14 +167,7 @@ fn fallback(request: &Request) -> Vec<String> {
         kdialog.output().ok()
     });
     out.filter(|o| o.status.success())
-        .map(|o| {
-            String::from_utf8_lossy(&o.stdout)
-                .lines()
-                .map(str::trim)
-                .filter(|l| !l.is_empty())
-                .map(str::to_owned)
-                .collect()
-        })
+        .map(|o| String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.is_empty()).map(str::to_owned).collect())
         .unwrap_or_default()
 }
 

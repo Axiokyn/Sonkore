@@ -1,0 +1,1490 @@
+// The settings window: General, Appearance, Audio and Library, on the
+// stored settings earlier Sonkore versions wrote. Filled and answered from
+// src/settings_ui.rs.
+
+import "../../../fonts/inter/400.ttf";
+import "../../../fonts/inter/500.ttf";
+import "../../../fonts/inter/600.ttf";
+import "../../../fonts/inter/700.ttf";
+import "../../../fonts/inter/tnum-400.ttf";
+import "../../../fonts/inter/tnum-500.ttf";
+import "../../../fonts/inter/tnum-600.ttf";
+
+import { Theme } from "theme.ui";
+import { Icons } from "icons.ui";
+import { Badge } from "controls.ui";
+import { WindowButtons, WindowOutline, ResizeGrips, WindowActions } from "chrome.ui";
+import { Opt, SettingsOverlay, UiText, Label, Section, Pill, IconBtn, Toggle, Check, Combo, NumField, Segmented, InfoTip, Card, Row, Line } from "settings_controls.ui";
+import { Appearance, AppearanceTab, Picker, SkinTile } from "settings_appearance.ui";
+
+export { Opt, SettingsOverlay, Appearance, SkinTile }
+
+// An output, with its group's head on the
+// first of each backend.
+export struct OutputDevice {
+    key: string,
+    name: string,
+    detail: string,
+    backend: string,
+    hint: string,
+    first: bool,
+    direct: bool,
+    is-default: bool,
+    selected: bool,
+}
+
+// A folder of the library; away: it cannot be read now.
+export struct LibraryFolder {
+    path: string,
+    away: bool,
+}
+
+// A column of the track lists: ticked when shown, its place.
+export struct ColumnLine {
+    key: string,
+    title: string,
+    position: int,      // 0-based, -1 when hidden
+    count: int,         // columns shown
+}
+
+// Every value the window shows; Rust fills it from the settings and the
+// player, and hears back through `set` and `action`.
+export global SettingsData {
+    shared <string> tab: "general";
+    shared <length> scroll: 0px;
+    // General.
+    given <[Opt]> languages;
+    given <string> language;
+    given <[Opt]> fonts;
+    given <string> font: "inter";
+    given <string> scale: "1";
+    given <bool> restart-required;
+    given <bool> language-restart;   // the language chosen shows after a restart
+    given <bool> scale-restart;      // so does the interface scale
+    given <bool> resume: true;
+    given <bool> live-seek: true;
+    given <bool> stop-button: false;
+    given <bool> search-bar: true;
+    given <string> start-page: "last";
+    given <string> track-browser: "false";
+    given <string> wheel-step: "180";
+    given <bool> tray-icon: false;
+    given <bool> close-to-tray: false;
+    given <bool> mpris-available: true;
+    given <bool> mpris: true;
+    given <string> version: "1.0.0";
+    given <string> components;
+    // Audio.
+    given <bool> loaded;
+    given <string> output-description;
+    given <bool> bit-perfect;
+    given <[OutputDevice]> devices;
+    given <bool> device-missing;
+    given <bool> direct-output;
+    given <bool> output-reserved;
+    given <bool> release-when-idle: true;
+    given <bool> sound-per-output: true;
+    given <bool> hardware-volume-supported: true;
+    given <string> hardware-volume-info;
+    given <string> volume-mode: "2";
+    given <bool> follow-rate: true;
+    // Windows: no PipeWire rows (exclusive or shared is the output chosen).
+    given <bool> windows: false;
+    given <bool> play-from-memory: true;
+    given <string> buffer: "150";
+    given <int> rate-mode: 0;         // 0 original, 1 fixed rate, 2 upsampling
+    given <string> fixed-rate: "96000";
+    given <string> upsampling: "1";
+    given <string> resample-filter: "0";
+    given <string> resync: "250";
+    given <string> dsd-mode: "1";
+    given <string> pcm-to-dsd: "0";
+    shared <string> test-rate: "0";
+    shared <string> test-channels: "2";
+    given <string> test-running;      // "", "rate", "channels" or "dts"
+    given <bool> dts-available;
+    given <string> convolution-file;
+    given <bool> convolution-enabled;
+    given <string> crossfeed: "0";
+    given <bool> headroom-auto: false;
+    given <float> headroom-db: 0;
+    given <string> effective-headroom: "0.0";
+    given <bool> clipping;
+    given <bool> limiter;
+    given <string> limiter-ceiling: "-1";
+    given <string> limiter-ceiling-text: "-1.0";
+    given <string> dither: "1";
+    given <bool> hdcd;
+    given <string> replay-gain: "0";
+    given <float> replay-gain-preamp: 0;
+    given <bool> replay-gain-prevent-clipping: true;
+    given <string> current-gain;      // "" when the track has no data
+    given <string> loudness-status;
+    // Library.
+    given <bool> online-covers;
+    given <string> covers-status;
+    given <[LibraryFolder]> folders;
+    given <[string]> excluded;
+    given <bool> scanning;
+    given <string> count-text;
+    given <int> hidden-count;
+    given <string> min-duration: "0";
+    given <bool> watch-folders: true;
+    given <bool> rescan-on-startup: true;
+    given <[ColumnLine]> columns;
+
+    // A setting changed: its id (the settings key) and the new value.
+    callback set(string, string);
+    // A button: its id and an argument.
+    callback action(string, string);
+}
+
+// --- Pieces of the page -----------------------------------------------------------
+
+// The tabs: a segmented track, the chosen one raised.
+component TabStrip is Box {
+    roundness: Theme.radius-small + 4px;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: Theme.border;
+    own <length> button-w: (self.width - 8px - 3 * 4px) / 4;
+    own <[string]> ids: ["general", "appearance", "audio", "library"];
+    own <[string]> texts: [@say("SettingsPage" => "General"), @say("SettingsPage" => "Appearance"), @say("SettingsPage" => "Audio"), @say("SettingsPage" => "Library")];
+    own <[image]> icons: [Icons.globe, Icons.palette, Icons.speaker, Icons.folder];
+    // Every tab shows its icon, or none: room for the longest label.
+    m0 := UiText { visible: false; text: root.texts[0]; font-size: 13px; font-weight: 600; }
+    m1 := UiText { visible: false; text: root.texts[1]; font-size: 13px; font-weight: 600; }
+    m2 := UiText { visible: false; text: root.texts[2]; font-size: 13px; font-weight: 600; }
+    m3 := UiText { visible: false; text: root.texts[3]; font-size: 13px; font-weight: 600; }
+    own <bool> show-icons: self.button-w >= max(max(m0.wanted-width, m1.wanted-width), max(m2.wanted-width, m3.wanted-width)) + 63px;
+    for id[i] in root.ids: Box {
+        own <bool> active: SettingsData.tab == id;
+        x: 4px + i * (root.button-w + 4px);
+        y: 4px;
+        width: root.button-w;
+        height: 34px;
+        roundness: Theme.radius-small + 1px;
+        background: self.active ? Theme.hover : tab-area.under-mouse ? Theme.text.with-opacity(0.04) : transparent;
+        border-width: self.active ? 1px : 0;
+        border-color: Theme.text.with-opacity(Theme.dark ? 0.08 : 0.12);
+        own <length> text-w: min(label.wanted-width, self.width - 12px);
+        own <length> row-w: min((root.show-icons ? 23px : 0px) + self.text-w, self.width - 12px);
+        own <length> row-h: max(root.show-icons ? 16px : 0px, label.font-line);
+        own <length> x0: round((self.width - self.row-w) / 2px) * 1px;
+        own <length> y0: round((self.height - self.row-h) / 2px) * 1px;
+        if root.show-icons: Image {
+            x: parent.x0;
+            y: parent.y0 + round((parent.row-h - 16px) / 2px) * 1px;
+            width: 16px;
+            height: 16px;
+            source: root.icons[i];
+            recolor: parent.active ? Theme.accent : Theme.text-dim;
+        }
+        label := UiText {
+            x: parent.x0 + (root.show-icons ? 23px : 0px);
+            y: parent.y0 + round((parent.row-h - self.font-line) / 2px) * 1px;
+            width: parent.text-w + 1px;
+            text: root.texts[i];
+            font-size: 13px;
+            font-weight: parent.active ? 600 : 400;
+            color: parent.active ? Theme.text : Theme.text-dim;
+            overflow: cut-short;
+        }
+        tab-area := Touch {
+            cursor: pointer;
+            clicked => {
+                SettingsData.tab = id;
+                SettingsData.scroll = 0;
+                SettingsData.set("ui/settingsTab", id);
+            }
+        }
+    }
+}
+
+// A switch bound to a setting.
+component SetToggle is Toggle {
+    given <string> key;
+    toggled(on) => { SettingsData.set(root.key, on ? "true" : "false"); }
+}
+
+// A combo box bound to a setting.
+component SetCombo is Combo {
+    given <string> key;
+    activated(v) => { SettingsData.set(root.key, v); }
+}
+
+// RestartButton: shown while a restart is needed.
+component RestartButton is Pill {
+    has-icon: true;
+    icon: Icons.refresh;
+    text: @say("SettingsPage" => "Restart");
+    primary: true;
+    clicked => { SettingsData.action("restart", ""); }
+}
+
+// The text of the About card's second line and the like: dim, 13 px.
+component Dim is Label {
+    font-size: 13px;
+    color: Theme.text-dim;
+}
+
+// The Sonkore logo, as the About card shows it.
+component Logo is Image {
+    width: 48px;
+    height: 48px;
+    source: Icons.logo;
+}
+
+// --- General ----------------------------------------------------------------------
+
+component GeneralTab is Down {
+    spacing: 16px;
+    Card {
+        title: @say("SettingsPage" => "General");
+        icon: Icons.globe;
+        Row {
+            title: @say("SettingsPage" => "Interface language");
+            description: @say("SettingsPage" => "Needs a restart.");
+            Line {
+                SetCombo {
+                    key: "appearance/language";
+                    preferred: 220px;
+                    options: SettingsData.languages;
+                    current: SettingsData.language;
+                }
+                if SettingsData.language-restart: RestartButton { }
+            }
+        }
+        Row {
+            title: @say("SettingsPage" => "Font");
+            SetCombo {
+                key: "appearance/font";
+                preferred: 220px;
+                options: SettingsData.fonts;
+                current: SettingsData.font;
+            }
+        }
+        Row {
+            title: @say("SettingsPage" => "Interface scale");
+            description: @say("SettingsPage" => "Needs a restart.");
+            Line {
+                SetCombo {
+                    key: "appearance/uiScale";
+                    preferred: 140px;
+                    options: [
+                        { text: "75 %", value: "0.75" }, { text: "85 %", value: "0.85" }, { text: "90 %", value: "0.9" },
+                        { text: "100 %", value: "1" }, { text: "110 %", value: "1.1" }, { text: "125 %", value: "1.25" },
+                        { text: "150 %", value: "1.5" }, { text: "175 %", value: "1.75" }, { text: "200 %", value: "2" },
+                    ];
+                    current: SettingsData.scale;
+                }
+                if SettingsData.scale-restart: RestartButton { }
+            }
+        }
+        Row {
+            title: @say("SettingsPage" => "Resume last session");
+            SetToggle { key: "playback/resume"; checked: SettingsData.resume; }
+        }
+        Row {
+            title: @say("SettingsPage" => "Live seeking");
+            description: @say("SettingsPage" => "Hear the audio while dragging the bar.");
+            SetToggle { key: "ui/liveSeek"; checked: SettingsData.live-seek; }
+        }
+        Row {
+            title: @say("SettingsPage" => "Stop button");
+            description: @say("SettingsPage" => "A stop button next to play in the player bars.");
+            SetToggle { key: "ui/stopButton"; checked: SettingsData.stop-button; }
+        }
+        Row {
+            title: @say("SettingsPage" => "Search bar");
+            details: @say("SettingsPage" => "Ctrl + F shows it even when it is off.");
+            SetToggle { key: "ui/searchBar"; checked: SettingsData.search-bar; }
+        }
+        Row {
+            title: @say("SettingsPage" => "Start page");
+            details: @say("SettingsPage" => "What Sonkore shows when it opens. Last place: the folder you had open, or the playing track's.");
+            SetCombo {
+                key: "ui/startPage";
+                preferred: 160px;
+                options: [
+                    { text: @say("SettingsPage" => "Last place"), value: "last" },
+                    { text: @say("SettingsPage" => "Now playing"), value: "playing" },
+                    { text: @say("SettingsPage" => "Tracks"), value: "tracks" },
+                    { text: @say("SettingsPage" => "Favorites"), value: "favorites" },
+                    { text: @say("SettingsPage" => "Albums"), value: "albums" },
+                    { text: @say("SettingsPage" => "Artists"), value: "artists" },
+                    { text: @say("SettingsPage" => "Genres"), value: "genres" },
+                    { text: @say("SettingsPage" => "Folders"), value: "folders" },
+                    { text: @say("SettingsPage" => "Play queue"), value: "queue" },
+                ];
+                current: SettingsData.start-page;
+            }
+        }
+        // The Tracks page's Genres → Artists → Albums panes (filters.ui).
+        Picker {
+            title: @say("SettingsPage" => "Filters on the Tracks page");
+            kind: "browser";
+            preview-w: 84px;
+            preview-h: 48px;
+            options: [
+                { text: @say("SettingsPage" => "List only"), value: "false" },
+                { text: @say("SettingsPage" => "With filters"), value: "true" },
+            ];
+            current: SettingsData.track-browser;
+            picked(v) => { SettingsData.set("ui/trackBrowser", v); }
+        }
+        Row {
+            title: @say("SettingsPage" => "Mouse wheel speed");
+            Segmented {
+                options: [
+                    { text: @say("SettingsPage" => "Normal"), value: "100" },
+                    { text: @say("SettingsPage" => "Fast"), value: "180" },
+                    { text: @say("SettingsPage" => "Very fast"), value: "300" },
+                ];
+                current: SettingsData.wheel-step;
+                picked(v) => { SettingsData.set("ui/wheelStep", v); }
+            }
+        }
+    }
+    Card {
+        title: @say("SettingsPage" => "Desktop integration");
+        icon: Icons.chip;
+        Row {
+            title: @say("SettingsPage" => "Tray icon");
+            details: @say("SettingsPage" => "Play / pause, next and previous from the panel (some desktops need a tray extension).");
+            SetToggle { key: "ui/trayIcon"; checked: SettingsData.tray-icon; }
+        }
+        Row {
+            title: @say("SettingsPage" => "Close to tray");
+            dimmed: !SettingsData.tray-icon;
+            SetToggle { key: "ui/closeToTray"; checked: SettingsData.close-to-tray; enabled: SettingsData.tray-icon; }
+        }
+        if SettingsData.mpris-available: Row {
+            title: @say("SettingsPage" => "System media controls (MPRIS)");
+            details: @say("SettingsPage" => "The desktop's media controls, the lock screen, the dock, media keys and playerctl control Sonkore. Off: they no longer see it, and opening a file while Sonkore is running starts a second window.");
+            SetToggle { key: "system/mpris"; checked: SettingsData.mpris; }
+        }
+    }
+    // Keyboard shortcuts: two columns when they fit.
+    Card {
+        title: @say("SettingsPage" => "Keyboard shortcuts");
+        icon: Icons.info;
+        keys := Box {
+            own <[string]> key-texts: ["Space", "Ctrl + → / ←", "Ctrl + ↑ / ↓", "Ctrl + F", "Ctrl + A", "Enter", "Delete", "Ctrl + E", "Ctrl + ,", "Ctrl + Q"];
+            own <[string]> what: [
+                @say("SettingsPage" => "Play / pause"), @say("SettingsPage" => "Next / previous track"), @say("SettingsPage" => "Volume"),
+                @say("SettingsPage" => "Search"), @say("SettingsPage" => "Select all tracks in a list"), @say("SettingsPage" => "Play the selected track"),
+                @say("SettingsPage" => "Remove from playlist / queue"), @say("SettingsPage" => "Equalizer"), @say("SettingsPage" => "Settings"),
+                @say("SettingsPage" => "Quit"),
+            ];
+            own <int> columns: self.width >= 640px ? 2 : 1;
+            own <length> cell-w: (self.width - (self.columns - 1) * 24px) / self.columns;
+            own <int> rows: ceil(10 / self.columns);
+            height: self.rows * 18px + (self.rows - 1) * 6px;
+            for k[i] in self.key-texts: Box {
+                x: mod(i, keys.columns) * (keys.cell-w + 24px);
+                y: floor(i / keys.columns) * 24px;
+                width: keys.cell-w;
+                height: 18px;
+                Badge {
+                    x: 0;
+                    width: 110px;
+                    text: k;
+                    tone: Theme.accent;
+                }
+                UiText {
+                    x: 120px;
+                    width: parent.width - 120px;
+                    text: keys.what[i];
+                    font-size: 13px;
+                    color: Theme.text-dim;
+                    overflow: cut-short;
+                }
+            }
+        }
+    }
+    Card {
+        title: @say("SettingsPage" => "About");
+        icon: Icons.info;
+        Across {
+            spacing: 14px;
+            Down {
+                align: center;
+                Logo { }
+            }
+            Down {
+                align: center;
+                grow-across: 1;
+                Dim {
+                    text: @say("SettingsPage" => "Sonkore {0} — 32-bit integer bit-perfect path, 64-bit floating-point DSP.", SettingsData.version) + "\n" + SettingsData.components;
+                }
+            }
+        }
+    }
+    Card {
+        title: @say("SettingsPage" => "Restore defaults");
+        icon: Icons.refresh;
+        Row {
+            title: @say("SettingsPage" => "Restore all settings");
+            description: @say("SettingsPage" => "Library, playlists and EQ profiles are kept.");
+            details: @say("SettingsPage" => "Audio, equalizer, pitch, appearance and behaviour go back to how a new installation starts, which plays on any computer. The library, playlists, play queue and saved EQ profiles are kept. Sonkore restarts.");
+            Pill {
+                has-icon: true;
+                icon: Icons.refresh;
+                text: @say("SettingsPage" => "Restore…");
+                clicked => {
+                    SettingsOverlay.confirm-title = @say("SettingsPage" => "Restore all settings?");
+                    SettingsOverlay.confirm-text = @say("SettingsPage" => "Every setting goes back to its default and Sonkore restarts. Your library, playlists, play queue and saved EQ profiles are kept. This cannot be undone.");
+                    SettingsOverlay.confirm-accept = @say("SettingsPage" => "Restore and restart");
+                    SettingsOverlay.confirm-action = "restore-defaults";
+                    SettingsOverlay.confirm-arg = "";
+                    SettingsOverlay.confirm-shown = true;
+                }
+            }
+        }
+    }
+}
+
+// --- Audio ------------------------------------------------------------------------
+
+// One output: a radio dot, the name and detail, its badges.
+component DeviceLine is Box {
+    given <OutputDevice> device;
+    height: Theme.compact ? 32px : 44px;
+    roundness: Theme.radius-small;
+    background: root.device.selected ? Theme.accent-soft : area.under-mouse ? Theme.hover : transparent;
+    own <length> dot-y: round((self.height - 16px) / 2px) * 1px;
+    // The ring and the dot's inset in whole screen pixels: each edge is
+    // rounded on its own, so at 165 % a 26.4 px ring and a 13.2 px dot came
+    // out 26 and 13 wide and the dot could not sit in the middle.
+    own <length> ring: round(16px / 1phx) * 1phx;
+    own <length> inset: round(4px / 1phx) * 1phx;
+    Box {
+        x: 10px;
+        y: root.dot-y;
+        width: root.ring;
+        height: root.ring;
+        roundness: self.width / 2;
+        border-width: 2px;
+        border-color: root.device.selected ? Theme.accent : Theme.text-faint;
+        if root.device.selected: Box {
+            x: root.inset;
+            y: root.inset;
+            width: root.ring - 2 * root.inset;
+            height: self.width;
+            roundness: self.width / 2;
+            background: Theme.accent;
+        }
+    }
+    Across {
+        padding-left: 36px;
+        padding-right: 10px;
+        spacing: 10px;
+        Down {
+            align: center;
+            grow-across: 1;
+            UiText {
+                text: root.device.name;
+                font-size: 13px;
+                font-weight: root.device.selected ? 600 : 400;
+                overflow: cut-short;
+                min-width: 0;
+            }
+            if root.device.detail != "" && !Theme.compact: UiText {
+                text: root.device.detail;
+                font-size: 11px;
+                color: Theme.text-faint;
+                overflow: cut-short;
+                min-width: 0;
+            }
+        }
+        if root.device.direct: Down {
+            align: center;
+            Badge {
+                text: @say("SettingsPage" => "DIRECT · BIT-PERFECT");
+                tone: Theme.good;
+            }
+        }
+        if root.device.is-default && root.device.key != "": Down {
+            align: center;
+            Badge {
+                text: @say("SettingsPage" => "DEFAULT");
+                tone: Theme.text-dim;
+            }
+        }
+    }
+    area := Touch {
+        cursor: pointer;
+        clicked => { SettingsData.action("select-device", root.device.key); }
+    }
+}
+
+// Play, or Stop while its own signal plays.
+component TestButton is Pill {
+    given <string> id;
+    own <bool> on: SettingsData.test-running == root.id;
+    has-icon: true;
+    icon: self.on ? Icons.stop : Icons.play;
+    text: self.on ? @say("SettingsPage" => "Stop") : @say("SettingsPage" => "Play");
+    primary: self.on;
+    clicked => { SettingsData.action("test-signal", root.id); }
+}
+
+component AudioTab is Down {
+    spacing: 16px;
+    own <int> mode: SettingsData.rate-mode;
+    Card {
+        title: @say("SettingsPage" => "Audio output");
+        icon: Icons.speaker;
+        Across {
+            spacing: 6px;
+            Down {
+                align: center;
+                Box {
+                    width: 8px;
+                    height: 8px;
+                    roundness: 4px;
+                    background: !SettingsData.loaded ? Theme.text-faint : SettingsData.bit-perfect ? Theme.good : Theme.warn;
+                }
+            }
+            UiText {
+                grow-across: 1;
+                align-down: center;
+                text: SettingsData.loaded ? SettingsData.output-description : @say("SettingsPage" => "Nothing playing — the output opens when playback starts");
+                font-size: 13px;
+                color: Theme.text-dim;
+                overflow: cut-short;
+                min-width: 0;
+            }
+            Pill {
+                has-icon: true;
+                icon: Icons.refresh;
+                text: @say("SettingsPage" => "Rescan devices");
+                clicked => { SettingsData.action("rescan-devices", ""); }
+            }
+        }
+        if SettingsData.device-missing: Across {
+            spacing: 8px;
+            Down {
+                align: start;
+                Image {
+                    width: 16px;
+                    height: 16px;
+                    source: Icons.info;
+                    recolor: Theme.warn;
+                }
+            }
+            Label {
+                font-size: 11px;
+                color: Theme.warn;
+                text: @say("SettingsPage" => "The chosen output is not connected, so the system default is used. Reconnect it and it is used again the next time playback starts.");
+            }
+        }
+        // The devices, grouped by backend.
+        Down {
+            spacing: 0;
+            for d in SettingsData.devices: Down {
+                padding-top: d.first ? 6px : 2px;
+                spacing: 2px;
+                // The backend and its hint on one baseline (the label a pixel
+                // lower; 13 px tall without a hint).
+                if d.first: Box {
+                    height: d.hint == "" ? 13px : max(13px, hint.height);
+                    sec := Section {
+                        x: 0;
+                        y: 1px;
+                        text: d.backend.in-capitals();
+                    }
+                    hint := Label {
+                        x: sec.wanted-width + 6px;
+                        y: 0;
+                        width: parent.width - self.x;
+                        visible: d.hint != "";
+                        font-size: 11px;
+                        color: Theme.text-faint;
+                        text: d.hint;
+                    }
+                }
+                DeviceLine { device: d; }
+            }
+        }
+        if SettingsData.direct-output: Row {
+            title: @say("SettingsPage" => "DAC control");
+            description: SettingsData.output-reserved ? @say("SettingsPage" => "In use by Sonkore only.") : @say("SettingsPage" => "Taken when playback starts.");
+            details: SettingsData.output-reserved
+                ? @say("SettingsPage" => "Sonkore has the DAC to itself: other apps are silent or move to another output until it is released.")
+                : @say("SettingsPage" => "Sonkore takes the DAC from the system when playback starts, even if other apps are using it.");
+            Pill {
+                text: @say("SettingsPage" => "Release DAC");
+                enabled: SettingsData.output-reserved;
+                clicked => { SettingsData.action("release-dac", ""); }
+            }
+        }
+        if SettingsData.direct-output: Row {
+            title: @say("SettingsPage" => "Give the DAC back when paused");
+            details: @say("SettingsPage" => "After a minute paused or stopped, so other apps can play again. Pressing play takes it back.");
+            SetToggle { key: "playback/releaseDacWhenIdle"; checked: SettingsData.release-when-idle; }
+        }
+        Row {
+            title: @say("SettingsPage" => "Sound settings per output");
+            description: @say("SettingsPage" => "Headphones and speakers each keep their own equaliser and processing.");
+            details: @say("SettingsPage" => "The equaliser, convolution, crossfeed, headroom, dither, upsampling and DSD settings are remembered for each output and come back when it is chosen again. An output used for the first time starts from the current settings.");
+            SetToggle { key: "playback/soundPerOutput"; checked: SettingsData.sound-per-output; }
+        }
+        if SettingsData.hardware-volume-supported: Row {
+            title: @say("SettingsPage" => "Volume control");
+            description: SettingsData.volume-mode != "0" ? SettingsData.hardware-volume-info : @say("SettingsPage" => "DAC keeps bit-perfect; Digital does not below 100 %.");
+            details: SettingsData.volume-mode != "0" ? "" : @say("SettingsPage" => "Digital: Sonkore scales the samples, so any volume below 100% leaves bit-perfect. DAC: the volume moves the DAC's own control and the audio stays bit-perfect.");
+            SetCombo {
+                key: "playback/volumeMode";
+                preferred: 140px;
+                options: [
+                    { text: @say("SettingsPage" => "Automatic"), value: "2" },
+                    { text: @say("SettingsPage" => "Digital"), value: "0" },
+                    { text: @say("SettingsPage" => "DAC"), value: "1" },
+                ];
+                current: SettingsData.volume-mode;
+            }
+        }
+        if !SettingsData.windows: Row {
+            title: @say("SettingsPage" => "Follow the track's rate");
+            description: @say("SettingsPage" => "PipeWire switches to each track's sample rate while Sonkore plays.");
+            details: @say("SettingsPage" => "Without it, PipeWire runs at the desktop's rate (usually 48 kHz) and Sonkore converts every track to it with SoX VHQ. Other apps keep playing either way; PipeWire converts them instead. After a minute paused or stopped, PipeWire gets its own rate back.");
+            SetToggle { key: "playback/followTrackRate"; checked: SettingsData.follow-rate; }
+        }
+        Row {
+            title: @say("SettingsPage" => "Play from memory");
+            details: @say("SettingsPage" => "Each file is read into RAM ahead of where it plays (up to 32 MB ahead), so playback never waits on the disk. Uses about 45 MB at most, whatever the file's size.");
+            SetToggle { key: "playback/playFromMemory"; checked: SettingsData.play-from-memory; }
+        }
+        Row {
+            title: @say("SettingsPage" => "Output buffer");
+            description: @say("SettingsPage" => "Larger is safer; smaller reacts faster.");
+            SetCombo {
+                key: "playback/bufferMs";
+                preferred: 140px;
+                options: [
+                    { text: "100 ms", value: "100" }, { text: "150 ms", value: "150" }, { text: "250 ms", value: "250" },
+                    { text: "400 ms", value: "400" }, { text: "750 ms", value: "750" },
+                ];
+                current: SettingsData.buffer;
+            }
+        }
+    }
+    // Sample rate: 0 original, 1 fixed rate, 2 upsampling.
+    Card {
+        title: @say("SettingsPage" => "Sample rate");
+        icon: Icons.wave;
+        subtitle: @say("SettingsPage" => "Original keeps every sample untouched.");
+        Row {
+            title: @say("SettingsPage" => "Mode");
+            description: root.mode == 0 ? @say("SettingsPage" => "Bit-perfect; the DAC switches rate between files.")
+                       : root.mode == 1 ? @say("SettingsPage" => "One rate for everything; the DAC never switches.") : @say("SettingsPage" => "A multiple of each file's rate.");
+            details: root.mode == 0 ? @say("SettingsPage" => "Every file at its own rate, bit for bit (bit-perfect). The DAC switches rate between files, and some DACs click or beep when they do.")
+                   : root.mode == 1 ? @say("SettingsPage" => "Every file is converted to one rate, so the DAC never switches and never clicks. Files already at that rate stay bit-perfect; DSD files become PCM.")
+                   : @say("SettingsPage" => "Every file goes out at a multiple of its own rate (44.1 → 88.2 / 176.4 kHz), so the DAC's own filter has less to do. The DAC still switches between the 44.1 and 48 kHz families.");
+            Segmented {
+                options: [
+                    { text: @say("SettingsPage" => "Original"), value: "0" },
+                    { text: @say("SettingsPage" => "Fixed rate"), value: "1" },
+                    { text: @say("SettingsPage" => "Upsampling"), value: "2" },
+                ];
+                current: root.mode;
+                picked(v) => { SettingsData.set("rate-mode", v); }
+            }
+        }
+        if root.mode == 1: Row {
+            title: @say("SettingsPage" => "Output rate");
+            description: @say("SettingsPage" => "88.2 kHz for CDs, 96 kHz for 48 kHz files.");
+            details: @say("SettingsPage" => "88.2 kHz suits a library of mostly CDs (44.1 kHz); 96 kHz suits one with mostly 48 / 96 kHz files. Either way the conversion is inaudible.");
+            SetCombo {
+                key: "playback/fixedRate";
+                preferred: 140px;
+                options: [
+                    { text: "44.1 kHz", value: "44100" }, { text: "48 kHz", value: "48000" }, { text: "88.2 kHz", value: "88200" },
+                    { text: "96 kHz", value: "96000" }, { text: "176.4 kHz", value: "176400" }, { text: "192 kHz", value: "192000" },
+                    { text: "352.8 kHz", value: "352800" }, { text: "384 kHz", value: "384000" },
+                ];
+                current: SettingsData.fixed-rate;
+            }
+        }
+        if root.mode == 2: Row {
+            title: @say("SettingsPage" => "Upsampling factor");
+            SetCombo {
+                key: "playback/upsampling";
+                preferred: 160px;
+                options: [
+                    { text: "×2", value: "1" }, { text: "×4", value: "2" },
+                    { text: @say("SettingsPage" => "Highest the DAC takes"), value: "3" },
+                ];
+                current: SettingsData.upsampling;
+            }
+        }
+        if root.mode != 0: Row {
+            title: @say("SettingsPage" => "Conversion filter");
+            description: @say("SettingsPage" => "Linear phase is the usual choice.");
+            details: @say("SettingsPage" => "Linear phase: the most faithful timing, the usual choice. Minimum phase: no pre-ringing before attacks, which some prefer on percussion. Intermediate: halfway between. Linear, steep: keeps the treble right up to the top of the band. The differences are subtle.");
+            SetCombo {
+                key: "playback/resampleFilter";
+                preferred: 160px;
+                options: [
+                    { text: @say("SettingsPage" => "Linear phase"), value: "0" },
+                    { text: @say("SettingsPage" => "Intermediate phase"), value: "1" },
+                    { text: @say("SettingsPage" => "Minimum phase"), value: "2" },
+                    { text: @say("SettingsPage" => "Linear, steep"), value: "3" },
+                ];
+                current: SettingsData.resample-filter;
+            }
+        }
+        if root.mode != 1: Row {
+            title: @say("SettingsPage" => "Pause on sample rate change");
+            details: @say("SettingsPage" => "Silence sent while the DAC switches to a new rate, so the first notes are not cut. It cannot silence a DAC that beeps by itself while switching: use a fixed rate for that.");
+            SetCombo {
+                key: "playback/resyncDelayMs";
+                preferred: 140px;
+                options: [
+                    { text: @say("SettingsPage" => "Off"), value: "0" }, { text: "250 ms", value: "250" }, { text: "500 ms", value: "500" },
+                    { text: "1000 ms", value: "1000" }, { text: "2000 ms", value: "2000" },
+                ];
+                current: SettingsData.resync;
+            }
+        }
+    }
+    Card {
+        title: @say("SettingsPage" => "DSD");
+        icon: Icons.chip;
+        Row {
+            title: @say("SettingsPage" => "DSD playback");
+            description: SettingsData.dsd-mode == "0" ? @say("SettingsPage" => "DSD files are converted to PCM: works with every DAC.")
+                       : SettingsData.dsd-mode == "1" ? @say("SettingsPage" => "Native DSD on direct (hw:) outputs.") : @say("SettingsPage" => "Only for DACs with DoP: others play loud noise.");
+            details: SettingsData.dsd-mode == "1" ? @say("SettingsPage" => "Native DSD to DACs that offer it on a direct (hw:) output; otherwise the file is converted to PCM. EQ, pitch, ReplayGain and digital volume do not apply to DSD: use the DAC's volume.")
+                   : SettingsData.dsd-mode == "2" ? @say("SettingsPage" => "DoP (DSD over PCM) on a direct or exclusive output. Only for DACs that support DoP: others play loud noise. EQ, pitch, ReplayGain and digital volume do not apply to DSD.")
+                   : @say("SettingsPage" => "Sonkore's own converter, in double precision: DSD64 becomes 88.2 kHz PCM flat to 30 kHz, DSD128 and up 176.4 kHz flat to 50-70 kHz. The ultrasonic noise DSD carries above that is filtered out (about 70 dB lower than with FFmpeg's converter), so it never reaches the amplifier. DST files too.");
+            SetCombo {
+                key: "playback/dsdOutput";
+                preferred: 140px;
+                options: [
+                    { text: @say("SettingsPage" => "Convert to PCM"), value: "0" },
+                    { text: @say("SettingsPage" => "Native"), value: "1" },
+                    { text: @say("SettingsPage" => "DoP"), value: "2" },
+                ];
+                current: SettingsData.dsd-mode;
+            }
+        }
+        if SettingsData.dsd-mode != "0": Row {
+            title: @say("SettingsPage" => "PCM to DSD");
+            details: @say("SettingsPage" => "Converts PCM tracks to DSD with an 8th-order sigma-delta modulator and sends them through the DSD output above. EQ, convolution, ReplayGain and the digital volume are applied before the conversion. DSD512 runs the channels on separate cores.");
+            // Listed in rate order; stored as the PcmToDsd values (DSD512 came last).
+            SetCombo {
+                key: "playback/pcmToDsd";
+                preferred: 160px;
+                options: [
+                    { text: @say("SettingsPage" => "Off"), value: "0" }, { text: "DSD64", value: "1" }, { text: "DSD128", value: "2" },
+                    { text: "DSD256", value: "3" }, { text: "DSD512", value: "5" },
+                    { text: @say("SettingsPage" => "Highest the DAC takes (up to DSD256)"), value: "4" },
+                ];
+                current: SettingsData.pcm-to-dsd;
+            }
+        }
+    }
+    Card {
+        title: @say("SettingsPage" => "Test signals");
+        icon: Icons.wave;
+        subtitle: @say("SettingsPage" => "Tones made on the spot, played through the same path as the music to check the DAC and the speakers. What was playing resumes afterwards.");
+        Row {
+            title: @say("SettingsPage" => "DAC sample rate");
+            description: @say("SettingsPage" => "A 1 kHz tone at −20 dBFS at the chosen rate: a DAC with a display should show that rate.");
+            details: @say("SettingsPage" => "If the display shows another rate, something between Sonkore and the DAC converts it: a fixed output rate above, a shared output (PipeWire or WASAPI shared) or the DAC's own limit. The signal path (▣ in the player bar) tells what Sonkore sends.");
+            Line {
+                Combo {
+                    preferred: 130px;
+                    options: [
+                        { text: "44.1 kHz", value: "0" }, { text: "48 kHz", value: "1" }, { text: "88.2 kHz", value: "2" },
+                        { text: "96 kHz", value: "3" }, { text: "176.4 kHz", value: "4" }, { text: "192 kHz", value: "5" },
+                        { text: "352.8 kHz", value: "6" }, { text: "384 kHz", value: "7" }, { text: "DSD64", value: "8" },
+                        { text: "DSD128", value: "9" }, { text: "DSD256", value: "10" },
+                    ];
+                    current: SettingsData.test-rate;
+                    activated(v) => { SettingsData.test-rate = v; }
+                }
+                TestButton { id: "rate"; }
+            }
+        }
+        Row {
+            title: @say("SettingsPage" => "Speakers");
+            description: @say("SettingsPage" => "The tone on each channel in turn: front left, front right, then centre, LFE, back left, back right, side left, side right.");
+            details: @say("SettingsPage" => "Multichannel files reach the DAC in this order (the DAC or the receiver places them). A channel that sounds from the wrong speaker is wired or configured the other way round.");
+            Line {
+                Combo {
+                    preferred: 130px;
+                    options: [
+                        { text: @say("SettingsPage" => "Stereo"), value: "2" }, { text: "5.1", value: "6" }, { text: "7.1", value: "8" },
+                    ];
+                    current: SettingsData.test-channels;
+                    activated(v) => { SettingsData.test-channels = v; }
+                }
+                TestButton { id: "channels"; }
+            }
+        }
+        if SettingsData.dts-available: Row {
+            title: @say("SettingsPage" => "Bit-perfect (DTS)");
+            description: @say("SettingsPage" => "A DTS stream inside a CD-quality WAV: a receiver that decodes DTS plays a tone only if every bit arrives untouched, and noise otherwise.");
+            details: @say("SettingsPage" => "Turn the amplifier down first: anything that changes the samples on the way (a volume below 100 %, EQ, resampling, dither, a shared output) turns the stream into loud noise. For an AV receiver on S/PDIF or HDMI; a plain DAC plays noise either way.");
+            TestButton { id: "dts"; }
+        }
+    }
+    Card {
+        title: @say("SettingsPage" => "Sound processing");
+        icon: Icons.eq;
+        subtitle: @say("SettingsPage" => "Each one leaves bit-perfect while on.");
+        Row {
+            own <bool> has: SettingsData.convolution-file != "";
+            title: @say("SettingsPage" => "Convolution (FIR)");
+            description: self.has ? SettingsData.convolution-file : @say("SettingsPage" => "Room or headphone correction (WAV or FLAC).");
+            details: self.has ? "" : @say("SettingsPage" => "Room or headphone correction with an impulse response from REW, Dirac, Acourate… (WAV or FLAC: mono, stereo or true stereo with 4 channels). It is resampled to each track's rate.");
+            Line {
+                if SettingsData.convolution-file != "": SetToggle { key: "playback/convolution"; checked: SettingsData.convolution-enabled; }
+                Pill {
+                    text: SettingsData.convolution-file != "" ? @say("SettingsPage" => "Change…") : @say("SettingsPage" => "Load…");
+                    clicked => { SettingsData.action("load-convolution", ""); }
+                }
+                if SettingsData.convolution-file != "": Pill {
+                    text: @say("SettingsPage" => "Remove");
+                    clicked => { SettingsData.action("remove-convolution", ""); }
+                }
+            }
+        }
+        Row {
+            title: @say("SettingsPage" => "Headphone crossfeed");
+            description: @say("SettingsPage" => "Less fatigue on headphones. Stereo only.");
+            details: @say("SettingsPage" => "Lets each ear hear a little of the other channel, low-passed, as with loudspeakers: less fatigue on long headphone sessions with hard-panned recordings. Stereo tracks only.");
+            SetCombo {
+                key: "playback/crossfeed";
+                preferred: 160px;
+                options: [
+                    { text: @say("SettingsPage" => "Off"), value: "0" }, { text: @say("SettingsPage" => "Default"), value: "1" },
+                    { text: "Chu Moy", value: "2" }, { text: "Jan Meier", value: "3" },
+                ];
+                current: SettingsData.crossfeed;
+            }
+        }
+        Row {
+            title: @say("SettingsPage" => "DSP headroom");
+            description: SettingsData.clipping ? @say("SettingsPage" => "This track is clipping: lower the headroom.")
+                       : SettingsData.headroom-auto ? @say("SettingsPage" => "Automatic: now {0} dB.", SettingsData.effective-headroom) : @say("SettingsPage" => "Keeps the DSP from clipping.");
+            details: SettingsData.headroom-auto
+                ? @say("SettingsPage" => "Automatic: 3 dB for inter-sample peaks plus whatever the EQ boosts (now {0} dB). Applied only while some DSP runs; a bit-perfect path is never touched.", SettingsData.effective-headroom)
+                : @say("SettingsPage" => "Lowers the level ahead of the DSP (EQ, pitch, resampling) so boosts and inter-sample peaks never clip. Not applied while the path is bit-perfect.");
+            Line {
+                SetCombo {
+                    key: "playback/headroomAuto";
+                    preferred: 140px;
+                    options: [
+                        { text: @say("SettingsPage" => "Automatic"), value: "true" },
+                        { text: @say("SettingsPage" => "Manual"), value: "false" },
+                    ];
+                    current: SettingsData.headroom-auto ? "true" : "false";
+                }
+                if !SettingsData.headroom-auto: NumField {
+                    from: -24;
+                    to: 0;
+                    value: SettingsData.headroom-db;
+                    edited(v) => { SettingsData.set("playback/headroomDb", v); }
+                }
+            }
+        }
+        Row {
+            title: @say("SettingsPage" => "True-peak limiter");
+            description: SettingsData.limiter ? @say("SettingsPage" => "Peaks above {0} dBTP are brought down to it.", SettingsData.limiter-ceiling-text)
+                       : @say("SettingsPage" => "What the EQ pushes above full scale is clipped.");
+            details: @say("SettingsPage" => "At the end of the processing: the true peak (4× oversampled, as a DAC reconstructs the waveform between the samples) is held under the ceiling with a 1.5 ms look-ahead and a 50 ms release, all channels together. Only while some DSP runs; a bit-perfect path is never touched. −1 dBTP is EBU R128's ceiling.");
+            Line {
+                if SettingsData.limiter: SetCombo {
+                    key: "playback/limiterCeilingDb";
+                    preferred: 120px;
+                    options: [
+                        { text: "−0.1 dBTP", value: "-0.1" }, { text: "−0.5 dBTP", value: "-0.5" }, { text: "−1 dBTP", value: "-1" },
+                        { text: "−2 dBTP", value: "-2" }, { text: "−3 dBTP", value: "-3" },
+                    ];
+                    current: SettingsData.limiter-ceiling;
+                }
+                SetToggle { key: "playback/limiter"; checked: SettingsData.limiter; }
+            }
+        }
+        Row {
+            title: @say("SettingsPage" => "Dither");
+            description: @say("SettingsPage" => "Only while DSP is active.");
+            details: @say("SettingsPage" => "When DSP is active, or the track has more bits than the DAC takes, the result is requantised to the DAC's bit depth. TPDF adds inaudible noise so that step stays linear; noise shaping also moves that noise away from the frequencies the ear hears best, on 16-bit DACs (at 24 bits the noise is already far below any DAC's own, so TPDF is used).");
+            SetCombo {
+                key: "playback/ditherMode";
+                preferred: 160px;
+                options: [
+                    { text: @say("SettingsPage" => "Off"), value: "0" }, { text: @say("SettingsPage" => "TPDF"), value: "1" },
+                    { text: @say("SettingsPage" => "Noise shaped"), value: "2" },
+                ];
+                current: SettingsData.dither;
+            }
+        }
+        Row {
+            title: @say("SettingsPage" => "HDCD decoding");
+            details: @say("SettingsPage" => "CDs mastered with HDCD carry hidden codes for 20-bit dynamics. They are detected in the first seconds of each 16-bit track and decoded; other tracks stay bit-perfect.");
+            SetToggle { key: "playback/hdcd"; checked: SettingsData.hdcd; }
+        }
+    }
+    Card {
+        title: @say("SettingsPage" => "ReplayGain");
+        icon: Icons.volume;
+        Row {
+            title: @say("SettingsPage" => "Volume levelling");
+            details: @say("SettingsPage" => "Plays every track, or every album as a whole, at the same loudness (ReplayGain 2.0, EBU R128). Any gain other than 0 dB leaves the bit-perfect path.");
+            SetCombo {
+                key: "playback/replayGain";
+                preferred: 140px;
+                options: [
+                    { text: @say("SettingsPage" => "Off"), value: "0" }, { text: @say("SettingsPage" => "Track"), value: "1" },
+                    { text: @say("SettingsPage" => "Album"), value: "2" },
+                ];
+                current: SettingsData.replay-gain;
+            }
+        }
+        if SettingsData.replay-gain != "0": Row {
+            title: @say("SettingsPage" => "Pre-amplification");
+            NumField {
+                from: -15;
+                to: 15;
+                value: SettingsData.replay-gain-preamp;
+                edited(v) => { SettingsData.set("playback/replayGainPreamp", v); }
+            }
+        }
+        if SettingsData.replay-gain != "0": Row {
+            title: @say("SettingsPage" => "Prevent clipping");
+            details: @say("SettingsPage" => "Lowers the gain when it would push the track's true peak above -1 dBTP (the EBU R128 ceiling), so the resampler, the EQ and the DAC's own filter never clip it.");
+            SetToggle { key: "playback/replayGainPreventClipping"; checked: SettingsData.replay-gain-prevent-clipping; }
+        }
+        if SettingsData.replay-gain != "0": Row {
+            title: @say("SettingsPage" => "Loudness analysis");
+            description: SettingsData.loudness-status;
+            UiText {
+                font-size: 13px;
+                color: Theme.text-dim;
+                text: SettingsData.current-gain == "" ? @say("SettingsPage" => "Current track: no data") : @say("SettingsPage" => "Current track: {0} dB", SettingsData.current-gain);
+            }
+        }
+    }
+}
+
+
+// --- Library ----------------------------------------------------------------------
+
+// A folder line: its icon, the path cut in the middle, a button at the end.
+component FolderLine is Across {
+    given <string> path;
+    given <bool> skipped;
+    // Its drive is not connected, or it was moved elsewhere.
+    given <bool> away;
+    callback act();
+    spacing: 10px;
+    Down {
+        align: center;
+        Image {
+            width: 16px;
+            height: 16px;
+            source: Icons.folder;
+            recolor: root.skipped || root.away ? Theme.text-faint : Theme.text-dim;
+        }
+    }
+    UiText {
+        grow-across: 1;
+        align-down: center;
+        text: root.path;
+        font-size: 13px;
+        color: root.skipped || root.away ? Theme.text-dim : Theme.text;
+        overflow: cut-short;
+        min-width: 0;
+    }
+    if root.away: UiText {
+        align-down: center;
+        text: @say("SettingsPage" => "Not available");
+        font-size: 12px;
+        color: Theme.text-dim;
+    }
+    IconBtn {
+        icon: root.skipped ? Icons.close : Icons.trash;
+        icon-size: root.skipped ? 14px : 15px;
+        clicked => { root.act(); }
+    }
+}
+
+component LibraryTab is Down {
+    spacing: 16px;
+    Card {
+        title: @say("SettingsPage" => "From the internet");
+        icon: Icons.globe;
+        Row {
+            title: @say("SettingsPage" => "Missing covers");
+            description: SettingsData.covers-status;
+            details: @say("SettingsPage" => "The artist and album names are sent to MusicBrainz to find the album; the picture comes from the Cover Art Archive and is kept in Sonkore's cache, never written into your music folders.");
+            SetToggle { key: "library/onlineCovers"; checked: SettingsData.online-covers; }
+        }
+        Line {
+            Pill {
+                has-icon: true;
+                icon: Icons.trash;
+                text: @say("SettingsPage" => "Clear downloaded covers");
+                clicked => { SettingsData.action("clear-covers", ""); }
+            }
+        }
+    }
+    Card {
+        title: @say("SettingsPage" => "Library folders");
+        icon: Icons.folder;
+        if SettingsData.folders.length > 0: Down {
+            spacing: 6px;
+            for f in SettingsData.folders: FolderLine {
+                path: f.path;
+                away: f.away;
+                act => { SettingsData.action("remove-folder", f.path); }
+            }
+        }
+        Line {
+            Pill {
+                has-icon: true;
+                icon: Icons.folder-plus;
+                text: @say("SettingsPage" => "Add folder");
+                primary: true;
+                clicked => { SettingsData.action("add-folder", ""); }
+            }
+            Pill {
+                has-icon: true;
+                icon: Icons.refresh;
+                text: @say("SettingsPage" => "Rescan");
+                enabled: !SettingsData.scanning;
+                clicked => { SettingsData.action("rescan", ""); }
+            }
+            UiText {
+                align-down: center;
+                font-size: 13px;
+                color: Theme.text-dim;
+                text: SettingsData.count-text;
+            }
+        }
+        if SettingsData.hidden-count > 0: Row {
+            title: @say("SettingsPage" => "Removed tracks");
+            description: @say("SettingsPage" => "{0} tracks removed by hand.", SettingsData.hidden-count);
+            details: @say("SettingsPage" => "{0} tracks were removed from the library by hand (the files are still on disk). Adding their folder again with + also brings them back.", SettingsData.hidden-count);
+            Pill {
+                has-icon: true;
+                icon: Icons.refresh;
+                text: @say("SettingsPage" => "Restore");
+                enabled: !SettingsData.scanning;
+                clicked => { SettingsData.action("restore-hidden", ""); }
+            }
+        }
+        Down {
+            padding-top: 4px;
+            Section { text: @say("SettingsPage" => "Skipped folders").in-capitals(); }
+        }
+        if SettingsData.excluded.length == 0: Label {
+            font-size: 12px;
+            color: Theme.text-dim;
+            text: @say("SettingsPage" => "None. Skip folders inside your music folders that are not music (audiobooks, samples, ringtones).");
+        }
+        if SettingsData.excluded.length > 0: Down {
+            spacing: 6px;
+            for f in SettingsData.excluded: FolderLine {
+                path: f;
+                skipped: true;
+                act => { SettingsData.action("unskip-folder", f); }
+            }
+        }
+        Line {
+            Pill {
+                has-icon: true;
+                icon: Icons.plus;
+                text: @say("SettingsPage" => "Skip a folder…");
+                clicked => { SettingsData.action("skip-folder", ""); }
+            }
+        }
+        Row {
+            title: @say("SettingsPage" => "Skip short files");
+            SetCombo {
+                key: "library/minDuration";
+                preferred: 140px;
+                options: [
+                    { text: @say("SettingsPage" => "Off"), value: "0" },
+                    { text: @say("SettingsPage" => "Under {0} s", 5), value: "5" },
+                    { text: @say("SettingsPage" => "Under {0} s", 10), value: "10" },
+                    { text: @say("SettingsPage" => "Under {0} s", 30), value: "30" },
+                    { text: @say("SettingsPage" => "Under {0} s", 60), value: "60" },
+                ];
+                current: SettingsData.min-duration;
+            }
+        }
+        Row {
+            title: @say("SettingsPage" => "Watch folders for changes");
+            SetToggle { key: "library/watchFolders"; checked: SettingsData.watch-folders; }
+        }
+        Row {
+            title: @say("SettingsPage" => "Rescan on startup");
+            SetToggle { key: "library/rescanOnStartup"; checked: SettingsData.rescan-on-startup; }
+        }
+    }
+    // Columns: tick to show, arrows to order.
+    Card {
+        title: @say("SettingsPage" => "Track list columns");
+        icon: Icons.sort;
+        Dim {
+            text: @say("SettingsPage" => "Tick the columns to show and use the arrows to order them. In any list you can also drag a header to move its column, drag the dividers to resize (double-click resets), click a header to sort and right-click it for this menu.");
+        }
+        grid := Box {
+            own <int> n: max(1, floor(self.width / 300px));
+            own <length> cell-w: (self.width - (self.n - 1) * 16px) / self.n;
+            own <int> rows: ceil(SettingsData.columns.length / self.n);
+            height: self.rows * 30px + (self.rows - 1) * 2px;
+            for c[i] in SettingsData.columns: cell := Box {
+                x: mod(i, grid.n) * (grid.cell-w + 16px);
+                y: floor(i / grid.n) * 32px;
+                width: grid.cell-w;
+                height: 30px;
+                own <bool> shown: c.position >= 0;
+                Check {
+                    x: 0;
+                    width: parent.width - (parent.shown ? 2 * (28px + 5px) : 0px);
+                    text: c.title + (parent.shown ? "  · " + (c.position + 1) : "");
+                    checked: parent.shown;
+                    enabled: !(parent.shown && c.count == 1);
+                    toggled(on) => { SettingsData.action(on ? "column-show" : "column-hide", c.key); }
+                }
+                if cell.shown: IconBtn {
+                    x: parent.width - 2 * 28px - 5px;
+                    y: 1px;
+                    // chevron-down turned over (the software renderer does not rotate).
+                    icon: Theme.solid-icons ? @picture("settings-icons/chevron-up-solid.svg") : @picture("settings-icons/chevron-up.svg");
+                    icon-size: 12px;
+                    enabled: c.position > 0;
+                    clicked => { SettingsData.action("column-left", c.key); }
+                }
+                if cell.shown: IconBtn {
+                    x: parent.width - 28px;
+                    y: 1px;
+                    icon: Icons.chevron-down;
+                    icon-size: 12px;
+                    enabled: c.position < c.count - 1;
+                    clicked => { SettingsData.action("column-right", c.key); }
+                }
+            }
+        }
+        Line {
+            Pill {
+                has-icon: true;
+                icon: Icons.refresh;
+                text: @say("SettingsPage" => "Reset columns");
+                clicked => { SettingsData.action("reset-columns", ""); }
+            }
+        }
+    }
+}
+
+// --- The window -------------------------------------------------------------------
+
+// The restart banner over the tabs' content (scale changes).
+component RestartBanner is Box {
+    roundness: Theme.radius;
+    background: Theme.accent-soft;
+    border-width: 1px;
+    border-color: Theme.accent;
+    Across {
+        padding-left: 16px;
+        padding-right: 10px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+        spacing: 6px;
+        Label {
+            grow-across: 1;
+            align-down: center;
+            text: SettingsData.language-restart && !SettingsData.scale-restart
+                ? @say("SettingsPage" => "Restart Sonkore to show it in the new language.")
+                : @say("SettingsPage" => "Restart Sonkore to apply the new interface scale / renderer.");
+        }
+        Pill {
+            has-icon: true;
+            icon: Icons.refresh;
+            text: @say("SettingsPage" => "Restart now");
+            primary: true;
+            clicked => { SettingsData.action("restart", ""); }
+        }
+    }
+}
+
+// A thin thumb at the right edge, shown while the
+// page scrolls or under the pointer.
+component OverlayBar is Box {
+    given <length> viewport-height;
+    given <length> visible-height;
+    shared <length> offset;    // 0 … viewport-height - visible-height
+    width: 10px;
+    own <length> range: max(0px, root.viewport-height - root.visible-height);
+    own <bool> lit: area.under-mouse || area.pressed;
+    own <bool> recent: false;
+    own <length> track-h: self.height - 12px;
+    own <length> thumb-h: max(self.track-h * max(0.05, root.visible-height / max(1px, root.viewport-height)), 24px);
+    own <length> thumb-y: 6px + (root.range > 0 ? root.offset / root.range : 0) * (self.track-h - self.thumb-h);
+    visible: root.range > 0;
+    changed offset => { root.recent = true; hide.running = false; hide.running = true; }
+    hide := Timer {
+        interval: 900ms;
+        running: false;
+        triggered => { root.recent = false; self.running = false; }
+    }
+    if root.lit: Box {
+        y: 4px;
+        height: root.height - 8px;
+        roundness: 5px;
+        background: Theme.text.with-opacity(0.07);
+    }
+    if root.lit || root.recent: Box {
+        own <length> w: root.lit ? 8px : 6px;
+        x: root.width - 2px - self.w;
+        y: root.thumb-y;
+        width: self.w;
+        height: root.thumb-h;
+        roundness: self.w / 2;
+        background: area.pressed ? Theme.accent : root.lit ? Theme.text-dim : Theme.text-faint;
+    }
+    area := Touch {
+        own <length> grab;
+        mouse(e) => {
+            if (e.kind == MouseKind.down && e.button == MouseButton.left) {
+                if (self.mouse-y >= root.thumb-y && self.mouse-y <= root.thumb-y + root.thumb-h) {
+                    self.grab = self.mouse-y - root.thumb-y;
+                } else {
+                    self.grab = root.thumb-h / 2;
+                    root.offset = clamp((self.mouse-y < root.thumb-y ? root.offset - root.visible-height : root.offset + root.visible-height), 0px, root.range);
+                }
+            }
+        }
+        moved => {
+            if (self.pressed && root.track-h > root.thumb-h) {
+                root.offset = clamp((self.mouse-y - self.grab - 6px) / (root.track-h - root.thumb-h), 0, 1) * root.range;
+            }
+        }
+    }
+}
+
+export component SettingsWindow is Window {
+    title: @say("Main" => "Settings") + "  ·  Sonkore";
+    icon: Icons.logo;
+    frameless: true;
+    background: transparent;
+    base-font-family: Theme.font-family;
+    base-font-size: 13px;
+    min-width: 560px;
+    min-height: 420px;
+    wanted-width: 920px;
+    wanted-height: 760px;
+    own <length> corner: WindowActions.maximized ? 0 : Theme.window-radius;
+    changed height => { SettingsOverlay.window-height = self.height; }
+    init => { SettingsOverlay.window-height = self.height; }
+
+    ground := Box {
+        roundness: root.corner;
+        clip: true;
+        // The colour, in the ground's clip, clear of the lit close button's
+        // corner (WindowActions.under-close).
+        Box {
+            background: Theme.bg;
+            radius-top-right: WindowActions.close-lit ? WindowActions.under-close(root.corner) : 0;
+        }
+        // Esc and Ctrl+, close the window, Ctrl+Q quits (the main window's
+        // shortcuts on the settings window).
+        keys := Keys {
+            width: 0;
+            height: 0;
+            init => { self.focus(); }
+            key-typed(e) => {
+                if (e.text == Key.Escape || (e.modifiers.control && e.text == ",")) {
+                    WindowActions.close();
+                    return accept;
+                }
+                if (e.modifiers.control && (e.text == "q" || e.text == "Q")) {
+                    SettingsData.action("quit", "");
+                    return accept;
+                }
+                reject
+            }
+        }
+        // The bar: moves the window when dragged; the icon and the title 16 px in.
+        bar := Box {
+            y: 0;
+            height: 38px;
+            Touch {
+                mouse(e) => {
+                    if (e.kind == MouseKind.down && e.button == MouseButton.left) {
+                        WindowActions.start-move();
+                    }
+                }
+                clicked-twice => { WindowActions.toggle-maximize(); }
+            }
+            Image {
+                x: 16px;
+                y: 11px;
+                width: 16px;
+                height: 16px;
+                source: Icons.settings;
+                recolor: Theme.accent;
+            }
+            title := UiText {
+                x: 41px;
+                y: floor((38px - self.font-line) / 2px) * 1px;
+                width: max(0px, buttons.x - 12px - self.x);
+                text: root.title;
+                font-size: 14px;
+                font-weight: 600;
+                overflow: cut-short;
+            }
+            buttons := WindowButtons {
+                corner: root.corner;
+                x: parent.width - self.wanted-width - (Theme.window-buttons == "windows" ? 0 : 8px);
+                y: Theme.window-buttons == "windows" ? 0 : 4px;
+            }
+        }
+        // The page: a column centred at a reading width, the tabs over it.
+        page := Box {
+            y: 38px;
+            height: parent.height - 38px;
+            own <length> column-w: min(self.width - 56px, 900px);
+            own <length> column-x: floor((self.width - self.column-w) / 2px) * 1px;
+            // How far the page is scrolled, over its first 24 px (0 at the
+            // top, 1 from there on): the line under the tabs and the fade
+            // come in with it.
+            own <float> scrolled: min(1, max(0, -flick.content-y / 24px));
+            TabStrip {
+                x: page.column-x;
+                y: 8px;
+                width: page.column-w;
+                height: 42px;
+            }
+            flick := Mover {
+                // Wheel and touch only: a mouse drag is for the sliders and
+                // the graph's points, never for scrolling.
+                y: 59px;
+                height: page.height - 59px;
+                content-height: content.wanted-height;
+                content-y <-> SettingsData.scroll;
+                content := Down {
+                    width: flick.width;
+                    padding-left: page.column-x;
+                    padding-right: page.width - page.column-x - page.column-w;
+                    padding-top: 14px;
+                    padding-bottom: 20px;
+                    spacing: 16px;
+                    align: start;
+                    if SettingsData.restart-required: RestartBanner { }
+                    if SettingsData.tab == "general": GeneralTab { }
+                    if SettingsData.tab == "appearance": AppearanceTab { }
+                    if SettingsData.tab == "audio": AudioTab { }
+                    if SettingsData.tab == "library": LibraryTab { }
+                }
+            }
+            // Scrolled, the options fade out under the tabs instead of being
+            // cut off in a straight line (a card's row was cut in half right
+            // under them), and a line sets the tabs apart; at the top, neither.
+            // Solid for its first 6 px: nothing peeks out right under the line.
+            Box {
+                y: 59px;
+                height: 24px;
+                opacity: page.scrolled;
+                background: @linear(180deg, Theme.bg 0%, Theme.bg 25%, Theme.bg.faded(100%) 100%);
+            }
+            Box {
+                x: page.column-x;
+                y: 58px;
+                width: page.column-w;
+                height: 1px;
+                opacity: page.scrolled;
+                background: Theme.border;
+            }
+            OverlayBar {
+                x: page.width - 10px;
+                y: 59px;
+                height: page.height - 59px;
+                viewport-height: flick.content-height;
+                visible-height: flick.height;
+                offset: -flick.content-y;
+                changed offset => { flick.content-y = -self.offset; }
+            }
+        }
+        // The explanation of an "i": wraps at 380 px.
+        if SettingsOverlay.tip-owner >= 0: Box {
+            x: min(SettingsOverlay.tip-x, root.width - self.width - 4px);
+            y: SettingsOverlay.tip-y;
+            width: min(tip.wanted-width + 2px, 368px) + 12px;
+            height: tip.wanted-height + 12px;
+            roundness: Theme.radius-small;
+            background: Theme.surface-hi;
+            border-width: 1px;
+            border-color: Theme.border;
+            tip := Label {
+                x: 6px;
+                y: 6px;
+                width: parent.width - 12px;
+                font-size: 12px;
+                text: SettingsOverlay.tip-text;
+            }
+        }
+        // A confirmation card over the window, dimmed behind.
+        if SettingsOverlay.confirm-shown: Box {
+            background: #00000073;
+            Touch {
+                clicked => { SettingsOverlay.confirm-shown = false; }
+            }
+            card := Box {
+                own <length> w: min(420px, root.width - 24px);
+                x: (parent.width - self.w) / 2;
+                y: (parent.height - self.height) / 2;
+                width: self.w;
+                height: card-layout.wanted-height;
+                roundness: Theme.radius + 2px;
+                background: Theme.surface;
+                border-width: 1px;
+                border-color: Theme.border;
+                Touch { }
+                card-layout := Down {
+                    padding: 20px;
+                    spacing: 14px;
+                    Label {
+                        text: SettingsOverlay.confirm-title;
+                        font-size: 15px;
+                        font-weight: 600;
+                    }
+                    Label {
+                        text: SettingsOverlay.confirm-text;
+                        color: Theme.text-dim;
+                    }
+                    Across {
+                        spacing: 8px;
+                        align: end;
+                        Pill {
+                            text: @say("ConfirmDialog" => "Cancel");
+                            clicked => { SettingsOverlay.confirm-shown = false; }
+                        }
+                        Pill {
+                            text: SettingsOverlay.confirm-accept;
+                            primary: true;
+                            clicked => {
+                                SettingsOverlay.confirm-shown = false;
+                                SettingsData.action(SettingsOverlay.confirm-action, SettingsOverlay.confirm-arg);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        WindowOutline {
+            radius: root.corner;
+        }
+        ResizeGrips {
+            enabled: !WindowActions.maximized;
+        }
+    }
+}

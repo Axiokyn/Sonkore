@@ -2,8 +2,8 @@
 
 [← Back](../README.md)
 
-Sonkore is written in Rust (stable toolchain, edition 2024) with a
-[Slint](https://slint.dev) interface. Install Rust with
+Sonkore is written in Rust (stable toolchain, edition 2024). Its interface is
+drawn by [an engine of its own](gui.md). Install Rust with
 [rustup](https://rustup.rs).
 
 ## Linux
@@ -101,7 +101,7 @@ version is never replaced: raise the version first.
 ## Translations
 
 The interface texts are translated in `i18n/<lang>.po` (gettext; Spanish,
-Brazilian Portuguese, French, German, Italian), with Slint's `{0}`
+Brazilian Portuguese, French, German, Italian), with `{0}`
 placeholders; `crates/ui/build.rs` bundles them into the app. After changing interface text, add the
 translations to `i18n/translations_*.py` and run `python3 i18n/update.py`;
 `tools/untranslated-texts.py` lists what is missing.
@@ -128,6 +128,8 @@ and the media controls find the app.
 | `crates/hdcd` | HDCD decoding (a port of libhdcd) and CUE sheets |
 | `crates/library` | Scanning and watching folders, tags, covers, loudness, playlists |
 | `crates/platform` | MPRIS, tray, single instance, ALSA mixer, device reservation (Linux) and their Windows counterparts |
-| `crates/app` | The interface (`ui/*.slint`, `icons/`) and what ties it to the engine |
-| `vendor/` | Slint, parley and softbuffer crates with small changes (marked "Sonkore:") |
+| `crates/app` | The interface (`ui/*.ui`, `icons/`) and what ties it to the engine |
+| `crates/ui` | The interface made from those files for the engine |
+| `crates/gui`, `crates/gui-build` | [Our own interface engine](gui.md), and what prepares the design files for it |
+| `vendor/` | parley, softbuffer and Symphonia crates with small changes (marked "Sonkore:") |
 | `tools/` | Checks, screenshots, the headless compositor, the AppImage writer |

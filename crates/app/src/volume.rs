@@ -97,7 +97,7 @@ pub fn on_change(f: impl Fn() + 'static) {
 }
 
 fn changed_elsewhere() {
-    let _ = slint::invoke_from_event_loop(|| {
+    let _ = gui::on_main_thread(|| {
         let f = STATE.with(|s| s.borrow().on_change.clone());
         if let Some(f) = f {
             f();

@@ -1,0 +1,21 @@
+# The interface font changed while running, and after starting again.
+setting appearance/language=es
+windows 1
+click 1074 795
+windows 2
+focus last
+wait 0.8
+click 767 216
+wait 0.4
+click 767 323
+saved appearance/font=manrope
+state font=Manrope
+wait 0.4
+capture live
+click 1300 13
+restart
+wait 0.6
+click 1074 795
+windows 2
+wait 0.8
+capture again

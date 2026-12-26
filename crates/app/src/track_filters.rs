@@ -9,7 +9,7 @@
 
 use std::rc::Rc;
 
-use slint::{ComponentHandle, Model, SharedString, VecModel};
+use gui::{Handle, Model, RowList, SharedText};
 
 use super::Controller;
 use crate::filters::{Index, Item, Selection};
@@ -25,7 +25,7 @@ pub struct FilterState {
     index: Option<(u64, Index)>,
     pub selection: Selection,
     /// The three panes' models (genres, artists, albums), kept.
-    models: [Rc<VecModel<FilterEntry>>; 3],
+    models: [Rc<RowList<FilterEntry>>; 3],
 }
 
 /// A pane's rows: "All genres (12)" first, then its entries.
@@ -37,9 +37,9 @@ fn entries(pane: usize, items: &[Item], picked: &str) -> Vec<FilterEntry> {
     };
     let mut rows = Vec::with_capacity(items.len() + 1);
     rows.push(FilterEntry {
-        key: SharedString::default(),
+        key: SharedText::default(),
         name: format!("{all} ({})", items.len()).into(),
-        count: SharedString::default(),
+        count: SharedText::default(),
         unknown: false,
         selected: picked.is_empty(),
     });
@@ -154,12 +154,12 @@ impl Controller {
             let model = &st.models[pane];
             let same = model.row_count() == rows.len()
                 && rows.iter().enumerate().all(|(i, r)| {
-                    model.row_data(i).is_some_and(|m| m.key == r.key && m.name == r.name && m.count == r.count)
+                    model.row_at(i).is_some_and(|m| m.key == r.key && m.name == r.name && m.count == r.count)
                 });
             if same {
                 for (i, r) in rows.into_iter().enumerate() {
-                    if model.row_data(i).is_some_and(|m| m.selected != r.selected) {
-                        model.set_row_data(i, r);
+                    if model.row_at(i).is_some_and(|m| m.selected != r.selected) {
+                        model.put_row(i, r);
                     }
                 }
                 if !all {
@@ -196,7 +196,7 @@ impl Controller {
     fn filter_pick(&self, pane: usize, row: usize) {
         {
             let mut st = self.filters.borrow_mut();
-            let Some(entry) = st.models.get(pane).and_then(|m| m.row_data(row)) else { return };
+            let Some(entry) = st.models.get(pane).and_then(|m| m.row_at(row)) else { return };
             let key = entry.key.to_string();
             let sel = &mut st.selection;
             let slot = match pane {

@@ -22,3 +22,17 @@ pub struct Ctx {
     /// offscreen.
     pub online_art: Option<RefCell<sonkore_library::online_art::OnlineArt>>,
 }
+
+impl Ctx {
+    /// The current track's length in seconds: the player's, or what the library
+    /// says of a track that is not open yet (the last session's, until it plays).
+    pub fn duration(&self) -> f64 {
+        let p = self.player.borrow();
+        let d = p.engine().duration();
+        if d > 0.0 {
+            return d;
+        }
+        let path = p.current_path().unwrap_or("");
+        self.library.borrow().tracks.iter().find(|t| t.path == path).map_or(0.0, |t| t.duration)
+    }
+}

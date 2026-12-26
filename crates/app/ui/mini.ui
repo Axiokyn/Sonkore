@@ -1,0 +1,2239 @@
+// The mini player (Ctrl+M): the whole window becomes a small player — cover,
+// clock and spectrum, title and stream; the transport, seek and volume laid
+// out by the width; a strip of buttons and, when opened, a list (the play
+// queue or a library folder) under it. MainWindow shows it instead of the
+// full view while `Mini.on`; src/mini_ui.rs fills `Mini` and sizes the
+// window.
+
+import { Theme, Visual, Pointer } from "theme.ui";
+import { Icons } from "icons.ui";
+import { App } from "data.ui";
+import { WindowButtons, WindowActions } from "chrome.ui";
+import { SliderFace } from "controls.ui";
+
+export struct MiniCell {
+    text: string,
+    special: bool,   // a hi-res / DSD badge
+    badge-width: length,  // the format's badge (metrics::badge_width)
+}
+
+// A column of the list, laid out in Rust (layout_columns): its left
+// edge in the head and the rows, its width.
+export struct MiniColumn {
+    key: string,
+    title: string,
+    x: length,
+    width: length,
+}
+
+export struct MiniRow {
+    number: string,
+    cover: image,
+    has-cover: bool,
+    cells: [MiniCell],   // one per shown column
+    current: bool,
+    missing: bool,
+    favorite: bool,
+}
+
+// A folder of the source menu's tree (FolderRow).
+export struct MiniFolder {
+    path: string,
+    name: string,
+    depth: int,
+    count: string,
+    last: bool,
+    guides: [int],         // the depths whose lines go on beside it
+    selected: bool,
+    holds-selected: bool,
+    playing-here: bool,
+    holds-playing: bool,
+}
+
+// A field of the sort menu, or a column of the columns menu.
+export struct MiniChoice {
+    key: string,
+    title: string,
+    on: bool,
+    locked: bool,
+}
+
+export global Mini {
+    // --- The window.
+    given <bool> on;                    // compact mode (ui/compactMode)
+    given <bool> list-shown;            // ui/compactPlaylist
+    given <bool> above-all;         // ui/alwaysOnTop
+    given <bool> stop-button;           // ui/stopButton
+    given <length> least-height: 160px; // the window's least height (the player, or with the list)
+    given <length> most-height: 160px;  // without the list: the player's height
+    callback full-view();
+    callback toggle-list();
+    callback set-always-on-top(bool);
+    callback clear-queue();
+    callback resized(length, length);         // the window's size, to keep once settled
+    callback player-height-changed(length);   // the player's height changed with the width: the window refits
+
+    // --- The display.
+    given <bool> has-track;
+    given <string> title;
+    given <string> artist;
+    given <string> stream;              // codec · rate · depth · bitrate
+    given <string> place;               // "2 / 5" in the queue
+    given <int> channels;
+    given <float> seconds;              // the position
+    given <float> duration;
+    given <float> progress;             // 0..1, the seek bars
+    given <bool> live-seek: true;       // ui/liveSeek: the music follows a drag
+    callback seek(float);                     // 0..1
+    shared <bool> remaining;         // the clock counts down
+    given <bool> queue-empty: true;
+
+    // --- The volume.
+    given <float> gain: 1;              // the volume as a gain (the speaker glyph)
+    given <bool> volume-fixed;          // at 100 %, set on the DAC: a padlock pill
+    given <int> volume-mode: 2;         // 0 digital, 1 DAC, 2 automatic
+    given <string> volume-tooltip;
+    callback step-volume(int);                // the wheel: a dB up or down
+    callback set-volume-mode(int);
+
+    // --- The list.
+    given <bool> showing-queue: true;
+    given <string> source-name;
+    given <[MiniColumn]> columns;
+    given <length> number-width: 22px;
+    given <[MiniRow]> rows;             // the rows in sight, from first-row
+    given <int> first-row;
+    given <int> rows-total;
+    shared <bool> bar-recent;        // the scroll bar shows a moment after a scroll
+    callback list-scrolled(length);           // the rows' viewport scrolled to y
+    shared <length> scrolled-to;     // kept while the list is away (the full view)
+    given <string> sort-key: "path";
+    given <bool> sort-desc;
+    given <bool> sort-active;           // the sort button lit: not the folder's order
+    given <[MiniChoice]> sort-fields;
+    given <[MiniChoice]> column-choices;
+    given <string> search-placeholder;
+    shared <bool> search-open;
+    shared <string> search-text;
+    given <bool> empty-library;         // nothing in the library: the way to add music
+    given <string> empty-text;          // else why the list is empty ("" = not empty)
+    given <int> reveal-row: -1;         // scrolled to when reveal-serial changes
+    given <bool> reveal-centre;
+    given <int> reveal-serial;
+    given <[MiniFolder]> folders;       // the source menu's tree
+    given <bool> subfolders: true;
+    given <int> folder-levels: 2;
+    given <int> folder-depth: 1;        // the deepest subfolder level there is
+    callback list-resized(length, length);    // the rows' viewport
+    callback list-look-changed();             // covers or density changed: the columns again
+    callback play-row(int);
+    callback remove-row(int);
+    callback enqueue-row(int);
+    callback toggle-favorite(int);
+    callback head-clicked(string);
+    callback sort-by(string);
+    callback reverse();
+    callback move-column(string, int);
+    callback set-column(string, bool);
+    callback reset-columns();
+    callback pick-source(string);             // "" for the queue
+    callback add-folder();
+    callback remove-folder(string);
+    callback set-subfolders(bool);
+    callback set-folder-levels(int);
+    callback search-edited(string);
+    callback search-accepted();
+    callback search-opened();
+    callback search-closed();
+    callback show-playing();
+    // The head's hit tests, from the columns' layout: the column under x
+    // (-1 for none), and where a column dragged to x would go.
+    pure callback column-at(length) -> int;
+    pure callback target-at(length) -> int;
+    given <length> favorite-x: -1px;   // the heart's centre in the rows (-1 without that column)
+}
+
+// Font metrics for Inter (ascent and descent rounded).
+export global MiniFont {
+    public pure function height(px: length) -> length {
+        return round(px / 1px * 1984 / 2048) * 1px + round(px / 1px * 494 / 2048) * 1px;
+    }
+    public pure function ascent(px: length) -> length {
+        return px * 1984 / 2048;
+    }
+    public pure function descent(px: length) -> length {
+        return px * 494 / 2048;
+    }
+    // m:ss, or h:mm:ss from an hour.
+    public pure function time(seconds: float) -> string {
+        let s = max(0, floor(seconds));
+        let m = floor(s / 60);
+        let ss = mod(s, 60);
+        if (s >= 3600) {
+            let mm = mod(m, 60);
+            return floor(s / 3600) + ":" + (mm < 10 ? "0" : "") + mm + ":" + (ss < 10 ? "0" : "") + ss;
+        }
+        return m + ":" + (ss < 10 ? "0" : "") + ss;
+    }
+}
+
+// The clock ("tnum"): one text in Inter's
+// tabular figures, the "1" with its foot and the colon raised between figures
+// (Inter's "calt").
+component TabularClock is Text {
+    color: Theme.text;
+    given <float> seconds;
+    given <bool> minus;
+    given <length> size;
+    own <int> t: max(0, floor(seconds));
+    own <int> h: floor(t / 3600);
+    own <int> m: h > 0 ? mod(floor(t / 60), 60) : floor(t / 60);
+    own <int> s: mod(t, 60);
+    // m:ss, or h:mm:ss from an hour.
+    text: (root.minus ? "−" : "") + (root.h > 0 ? root.h + ":" + (root.m < 10 ? "0" : "") + root.m : root.m) + ":" + (root.s < 10 ? "0" : "") + root.s;
+    font-size: root.size;
+    font-weight: 500;
+    font-family: Theme.tnum-family;
+    align-down: center;
+}
+
+// --- Controls ------------------------------------------------------------------------
+
+// An icon button: the glyph centred on whole pixels, a round hover.
+component MiniButton is Box {
+    given <image> icon;
+    given <length> icon-size: 15px;
+    given <bool> active;
+    given <color> tint: transparent;
+    given <bool> enabled: true;
+    given <string> tooltip;
+    callback clicked();
+    callback right-clicked();
+    shown <bool> hovered: area.under-mouse;
+    own <bool> tile: false;
+    width: 30px;
+    height: 28px;
+    // The Tile icon style keeps a rounded square
+    // 2 px in under every button (the accent's tint when on).
+    own <bool> tiled: Theme.icon-style == "tile";
+    Box {
+        x: root.tiled ? 2px : 0;
+        y: root.tiled ? 2px : 0;
+        width: root.width - (root.tiled ? 4px : 0);
+        height: root.height - (root.tiled ? 4px : 0);
+        roundness: root.tiled ? round(min(self.width, self.height) / 1px * 0.3) * 1px : min(self.width, self.height) / 2;
+        background: !root.enabled ? transparent : area.pressed ? Theme.border : root.tiled && root.active ? Theme.accent-soft
+            : area.under-mouse ? Theme.hover : root.tiled ? Theme.surface-hi : transparent;
+    }
+    Image {
+        x: floor((root.width - root.icon-size) / 2 / 1px) * 1px;
+        y: floor((root.height - root.icon-size) / 2 / 1px) * 1px;
+        width: root.icon-size;
+        height: root.icon-size;
+        source: root.icon;
+        recolor: !root.enabled ? Theme.text-faint : root.tint != transparent ? root.tint
+                : root.active ? Theme.accent : area.under-mouse ? Theme.text : Theme.text-dim;
+    }
+    area := Touch {
+        enabled: root.enabled;
+        cursor: pointer;
+        clicked => { root.clicked(); }
+        mouse(e) => {
+            if (e.button == MouseButton.right && e.kind == MouseKind.up) {
+                root.right-clicked();
+            }
+        }
+    }
+}
+
+// PlayButton: the round button of the transport; in Sonkore's style a
+// hover disc and the glyph 6 px larger, the play triangle nudged right.
+component MiniPlay is Box {
+    given <bool> playing;
+    given <length> diameter: 32px;
+    given <length> glyph: 14px;
+    callback clicked();
+    own <string> style: Theme.transport-style;
+    own <bool> is-round: style == "round";
+    own <color> face: Theme.dark ? Theme.text : Theme.accent;
+    // The Tile icon style puts the Sonkore button on
+    // a rounded square 3 px in, the glyph 2 px larger.
+    own <bool> tile: style == "sonkore" && Theme.icon-style == "tile";
+    own <length> inset: tile ? 2px : is-round && area.pressed ? 1px : is-round && area.under-mouse ? -1px : 0;
+    own <length> size: tile ? glyph + 2px : style == "sonkore" ? glyph + 6px : glyph;
+    width: diameter;
+    height: diameter;
+    Box {
+        x: root.inset + 1px;
+        y: root.inset + 1px;
+        width: root.width - 2 * (root.inset + 1px);
+        height: self.width;
+        roundness: root.tile ? round(self.width / 1px * 0.3) * 1px : self.width / 2;
+        background: root.is-round ? root.face : area.pressed ? Theme.border : area.under-mouse ? Theme.hover : root.tile ? Theme.surface-hi : transparent;
+        border-width: root.style == "outline" ? 1.5px : 0;
+        border-color: area.under-mouse ? Theme.accent : Theme.text;
+    }
+    Image {
+        x: floor((root.width - root.size) / 2 / 1px) * 1px + (root.playing || !Theme.solid-icons ? 0 : round(root.size / 1px * 0.08) * 1px);
+        y: floor((root.height - root.size) / 2 / 1px) * 1px;
+        width: root.size;
+        height: root.size;
+        source: root.playing ? Icons.pause : Icons.play;
+        recolor: root.is-round ? (Theme.dark ? Theme.bg : Theme.on-accent) : area.under-mouse ? Theme.accent : Theme.text;
+    }
+    area := Touch {
+        cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The mini player's slider: SliderFace with the
+// mini's own drag (the knob's centre from half a knob in).
+component MiniSlider is Box {
+    given <float> value;              // 0..1, shown while not dragged
+    given <string> look: "line";
+    given <bool> quiet;               // the volume: a dimmer fill
+    given <bool> enabled: true;
+    callback moved(float);
+    callback released(float);
+    shown <bool> down: area.pressed;
+    shown <float> shown: area.pressed ? drag : clamp(value, 0, 1);
+    own <float> drag;
+    own <bool> active: area.under-mouse || area.pressed;
+    given <string> wave-slot;
+    SliderFace {
+        width: root.width;
+        height: root.height;
+        shown: root.shown;
+        look: root.look;
+        quiet: root.quiet;
+        enabled: root.enabled;
+        active: root.active;
+        down: area.pressed;
+        wave-slot: root.wave-slot;
+    }
+    area := Touch {
+        enabled: root.enabled;
+        cursor: pointer;
+        mouse(e) => {
+            if (e.button == MouseButton.left) {
+                if (e.kind == MouseKind.down) {
+                    root.drag = clamp((self.mouse-x - 6.5px) / max(1px, root.width - 13px), 0, 1);
+                    root.moved(root.drag);
+                } else if (e.kind == MouseKind.up) {
+                    root.released(root.drag);
+                }
+            }
+        }
+        moved => {
+            if (self.pressed) {
+                root.drag = clamp((self.mouse-x - 6.5px) / max(1px, root.width - 13px), 0, 1);
+                root.moved(root.drag);
+            }
+        }
+    }
+}
+
+// LockedPill: the volume fixed at 100 %, a padlock and "100 %".
+component LockedPill is Box {
+    callback clicked();
+    height: 22px;
+    roundness: self.height / 2;
+    background: area.under-mouse ? Theme.surface-hi : transparent;
+    border-width: 1px;
+    border-color: area.under-mouse ? Theme.text-faint : Theme.border;
+    own <length> row-w: 12px + 5px + label.wanted-width;
+    Image {
+        x: round((root.width - root.row-w) / 2 / 1px) * 1px;
+        y: round((root.height - 12px) / 2 / 1px) * 1px;
+        width: 12px;
+        height: 12px;
+        source: Icons.lock;
+        recolor: Theme.text-dim;
+    }
+    label := Text {
+        x: round((root.width - root.row-w) / 2 / 1px) * 1px + 17px;
+        text: "100 %";
+        font-size: 11px;
+        font-family: Theme.tnum-family;
+        color: Theme.text-dim;
+        align-down: center;
+    }
+    area := Touch {
+        cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The spectrum (SpectrumMeter, "bars"): bars on whole pixels, 62 % of a step.
+component MiniSpectrum is Box {
+    init => {
+        Visual.mini-width = self.width;
+        Visual.mini-height = self.height;
+    }
+    changed width => { Visual.mini-width = self.width; }
+    changed height => { Visual.mini-height = self.height; }
+    Image {
+        width: root.width;
+        height: root.height;
+        source: Visual.mini;
+        fitting: Fit.fill;
+    }
+}
+
+// The three bars of the playing folder.
+component PlayingBarsStill is Box {
+    given <float> time;
+    width: 13px;
+    height: 12px;
+    for i in 3: Box {
+        own <float> level: (3 + 9 * (0.5 - 0.5 * cos(2 * 3.14159265 * root.time / (0.56 + i * 0.16) * 1rad))) / 12;
+        x: i * 5px;
+        width: 3px;
+        height: max(3px, 12px * self.level);
+        y: 12px - self.height;
+        roundness: 1px;
+        background: Theme.accent;
+    }
+}
+
+// --- Menus (the card and rows) -------------------------------------------------------
+
+component MenuCard is Box {
+    background: Theme.surface;
+    roundness: Theme.radius;
+    // The rows inside the two rings, the corners rounded: a list scrolled
+    // under the edge does not run over the border.
+    Box {
+        x: 2px;
+        y: 2px;
+        width: parent.width - 4px;
+        height: parent.height - 4px;
+        roundness: max(0, Theme.radius - 2px);
+        clip: true;
+        @inside
+    }
+    Box {
+        roundness: Theme.radius;
+        border-width: 1px;
+        border-color: #000000.with-opacity(Theme.dark ? 0.85 : 0.3);
+    }
+    Box {
+        x: 1px;
+        y: 1px;
+        width: parent.width - 2px;
+        height: parent.height - 2px;
+        roundness: max(0, Theme.radius - 1px);
+        border-width: 1px;
+        border-color: Theme.dark ? #ffffff12 : #ffffff99;
+    }
+}
+
+// The subfolder levels: "Subfolders", how many levels deep (− N +, from 1 to
+// the deepest there is) and a switch to show them; the menu stays open.
+component LevelsRow is Box {
+    given <string> text;
+    given <bool> on;
+    given <int> value;
+    given <int> maximum;
+    callback stepped(int);
+    callback toggled();
+    height: Theme.compact ? 28px : Theme.spacious ? 36px : 32px;
+    min-width: 210px;
+    Text {
+        x: 10px;
+        width: root.width - 10px - 110px;
+        text: root.text;
+        font-size: 13px;
+        color: Theme.text-dim;
+        align-down: center;
+        overflow: cut-short;
+    }
+    if root.on && root.maximum > 1: Across {
+        x: root.width - 10px - 30px - 8px - 62px;
+        y: (root.height - 22px) / 2;
+        width: 62px;
+        height: 22px;
+        Box {
+            width: 22px;
+            opacity: root.value > 1 ? 1 : 0.35;
+            roundness: 11px;
+            background: less.under-mouse && root.value > 1 ? Theme.hover : transparent;
+            Image { width: 10px; height: 10px; source: Icons.win-min; recolor: Theme.text-dim; }
+            less := Touch {
+                enabled: root.value > 1;
+                cursor: pointer;
+                clicked => { root.stepped(root.value - 1); }
+            }
+        }
+        Text {
+            width: 18px;
+            text: root.value;
+            font-size: 12px;
+            font-weight: 600;
+            color: Theme.text;
+            align-across: center;
+            align-down: center;
+        }
+        Box {
+            width: 22px;
+            opacity: root.value < root.maximum ? 1 : 0.35;
+            roundness: 11px;
+            background: more.under-mouse && root.value < root.maximum ? Theme.hover : transparent;
+            Image { width: 10px; height: 10px; source: Icons.plus; recolor: Theme.text-dim; }
+            more := Touch {
+                enabled: root.value < root.maximum;
+                cursor: pointer;
+                clicked => { root.stepped(root.value + 1); }
+            }
+        }
+    }
+    Box {
+        x: root.width - 10px - 30px;
+        y: (root.height - 18px) / 2;
+        width: 30px;
+        height: 18px;
+        roundness: 9px;
+        background: root.on ? Theme.accent : Theme.border;
+        Box {
+            x: root.on ? parent.width - self.width - 2px : 2px;
+            y: 2px;
+            width: 14px;
+            height: 14px;
+            roundness: 7px;
+            background: white;
+        }
+        Touch {
+            cursor: pointer;
+            clicked => { root.toggled(); }
+        }
+    }
+}
+
+component MenuRow is Box {
+    given <string> text;
+    given <bool> checkable;
+    given <bool> checked;
+    given <bool> enabled: true;
+    callback activated();
+    height: Theme.compact ? 28px : Theme.spacious ? 36px : 32px;
+    own <length> left: 10px + (checkable ? 24px : 0);
+    min-width: max(210px, self.left + label.wanted-width + 10px);
+    Box {
+        roundness: Theme.radius-small;
+        background: area.under-mouse && root.enabled ? Theme.hover : transparent;
+    }
+    if root.checkable && root.checked: Image {
+        x: 11px;
+        y: round((root.height - 16px) / 2 / 1px) * 1px + 1px;
+        width: 14px;
+        height: 14px;
+        source: Icons.check;
+        recolor: Theme.accent;
+    }
+    label := Text {
+        x: root.left;
+        width: root.width - root.left - 10px;
+        text: root.text;
+        font-size: 13px;
+        font-weight: root.checkable && root.checked ? 600 : 400;
+        color: !root.enabled ? Theme.text-faint : root.checkable && root.checked ? Theme.accent : Theme.text;
+        align-down: center;
+        overflow: cut-short;
+    }
+    area := Touch {
+        enabled: root.enabled;
+        clicked => { root.activated(); }
+    }
+}
+
+component MenuSeparator is Box {
+    height: 9px;
+    Box {
+        x: 8px;
+        y: 4px;
+        width: parent.width - 16px;
+        height: 1px;
+        background: Theme.border;
+    }
+}
+
+// A folder in the source menu (FolderRow): tree guides, the folder (or the
+// playing bars), the name, the count; a remove button under the pointer.
+component FolderEntry is Box {
+    given <MiniFolder> node;
+    given <bool> playing;
+    callback picked();
+    callback remove();
+    height: 26px;
+    own <length> left: 8px;
+    own <length> indent: node.depth * 16px;
+    own <length> icon-size: node.depth == 0 ? 14px : 12px;
+    own <length> right: root.width - 10px;
+    own <bool> hover: area.under-mouse;
+    own <bool> on-trash: area.under-mouse && area.mouse-x >= root.width - 26px && area.mouse-x < root.width - 4px;
+    Box {
+        roundness: Theme.radius-small;
+        background: root.node.selected ? Theme.accent-soft : root.hover ? Theme.hover : transparent;
+    }
+    for depth in root.node.guides: Box {
+        x: root.left + depth * 16px - 10px;
+        width: 1px;
+        background: Theme.border;
+    }
+    if root.node.depth > 0: Box {
+        x: root.left + root.indent - 10px;
+        width: 1px;
+        height: root.node.last ? root.height / 2 : root.height;
+        y: 0;
+        background: Theme.border;
+    }
+    if root.node.depth > 0: Box {
+        x: root.left + root.indent - 10px;
+        y: round(root.height / 2 / 1px) * 1px;
+        width: 7px;
+        height: 1px;
+        background: Theme.border;
+    }
+    if root.node.playing-here: PlayingBarsStill {
+        x: root.left + root.indent + root.icon-size / 2 - 6.5px;
+        y: round((root.height - root.icon-size) / 2 / 1px) * 1px + root.icon-size / 2 - 6px;
+        // Moving, as in the full view's lists.
+        time: root.playing ? App.bars-time : 0;
+    }
+    if !root.node.playing-here: Image {
+        x: root.left + root.indent;
+        y: round((root.height - root.icon-size) / 2 / 1px) * 1px;
+        width: root.icon-size;
+        height: root.icon-size;
+        source: Icons.folder;
+        recolor: root.node.selected || root.node.holds-selected || root.node.holds-playing ? Theme.accent
+                : root.node.depth <= 1 ? Theme.text-dim : Theme.text-faint;
+    }
+    count := Text {
+        x: root.right - self.width;
+        width: self.wanted-width;
+        text: root.node.count;
+        font-size: 11px;
+        font-family: Theme.tnum-family;
+        color: root.node.selected ? Theme.accent : Theme.text-faint;
+        align-down: center;
+        visible: !root.hover;
+    }
+    if root.hover && root.on-trash: Box {
+        x: root.width - 26px;
+        y: (root.height - 22px) / 2;
+        width: 22px;
+        height: 22px;
+        roundness: 11px;
+        background: Theme.hover;
+    }
+    if root.hover: Image {
+        x: root.width - 21px;
+        y: round(root.height / 2 / 1px) * 1px - 6px;
+        width: 12px;
+        height: 12px;
+        source: Icons.trash;
+        recolor: root.on-trash ? Theme.text : Theme.text-dim;
+    }
+    Text {
+        x: root.left + root.indent + root.icon-size + 7px;
+        width: max(0, root.right - count.wanted-width - 10px - self.x);
+        text: root.node.name;
+        font-size: 12px;
+        font-weight: root.node.depth == 0 || root.node.selected ? 600 : 400;
+        color: root.node.selected || root.node.playing-here ? Theme.accent : root.node.depth <= 1 ? Theme.text : Theme.text-dim;
+        align-down: center;
+        overflow: cut-short;
+    }
+    area := Touch {
+        cursor: pointer;
+        clicked => {
+            if (root.on-trash) {
+                root.remove();
+            } else {
+                root.picked();
+            }
+        }
+    }
+}
+
+// A column in the columns menu (ColumnBox): a small box and its name.
+component ColumnBox is Box {
+    given <MiniChoice> choice;
+    callback toggled();
+    width: 150px;
+    height: 24px;
+    Box {
+        roundness: Theme.radius-small;
+        background: area.under-mouse ? Theme.hover : transparent;
+    }
+    Box {
+        x: 6px;
+        y: round((root.height - 13px) / 2 / 1px) * 1px;
+        width: 13px;
+        height: 13px;
+        roundness: 3px;
+        background: root.choice.on ? Theme.accent : transparent;
+        border-width: root.choice.on ? 0 : 1px;
+        border-color: Theme.text-faint;
+        if root.choice.on: Image {
+            x: 1.5px;
+            y: 1.5px;
+            width: 10px;
+            height: 10px;
+            source: Icons.check;
+            recolor: Theme.on-accent;
+        }
+    }
+    Text {
+        x: 25px;
+        width: root.width - 31px;
+        text: root.choice.title;
+        font-size: 12px;
+        color: root.choice.locked ? Theme.text-faint : root.choice.on ? Theme.text : Theme.text-dim;
+        align-down: center;
+        overflow: cut-short;
+    }
+    area := Touch {
+        enabled: !root.choice.locked;
+        cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+// --- The list --------------------------------------------------------------------------
+
+// The source: an icon, the name, a chevron; hovered, the name and chevron light up.
+component SourceButton is Box {
+    callback clicked();
+    shown <length> implicit-width: ceil((6px + 14px + 8px + name.wanted-width + 4px + 13px + 6px) / 1px) * 1px;
+    own <length> room: max(0, root.width - 28px - 4px - 13px - 6px);
+    opacity: area.pressed ? 0.7 : 1;
+    Image {
+        x: 6px;
+        y: round((root.height - 14px) / 2 / 1px) * 1px;
+        width: 14px;
+        height: 14px;
+        source: Mini.showing-queue ? Icons.queue : Icons.folder;
+        recolor: Theme.accent;
+    }
+    name := Text {
+        x: 28px;
+        width: min(self.wanted-width, root.room);
+        text: Mini.showing-queue ? @say("MiniPlayer" => "Play queue") : Mini.source-name;
+        font-size: 12px;
+        font-weight: 600;
+        color: area.under-mouse ? Theme.accent : Theme.text;
+        align-down: center;
+        overflow: cut-short;
+    }
+    Image {
+        x: 28px + name.width + 4px;
+        y: round((root.height - 13px) / 2 / 1px) * 1px;
+        width: 13px;
+        height: 13px;
+        source: Icons.chevron-down;
+        recolor: area.under-mouse ? Theme.accent : Theme.text-dim;
+    }
+    area := Touch {
+        cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The column heads (MiniHead): a click sorts, a drag moves a column, a
+// right-click chooses them.
+component MiniHead is Box {
+    callback columns-menu(length, length);
+    height: 26px;
+    own <int> hover: -1;
+    own <int> press: -1;
+    own <length> press-x;
+    own <string> drag-key;
+    own <length> drag-x;
+    own <int> target: -1;
+    Text {
+        x: 6px;
+        width: Mini.number-width;
+        text: "#";
+        font-size: 11px;
+        font-weight: 500;
+        color: Theme.text-dim;
+        align-across: right;
+        align-down: center;
+    }
+    for c[i] in Mini.columns: Box {
+        own <bool> sorted: !Mini.showing-queue && Mini.sort-key == c.key;
+        own <color> tone: self.sorted ? Theme.accent : i == root.hover && root.drag-key == "" ? Theme.text : Theme.text-dim;
+        x: c.x;
+        width: c.width;
+        opacity: root.drag-key == c.key ? 0.3 : 1;
+        if c.key == "favorite": Image {
+            x: round((c.width / 2 - 5.5px) / 1px) * 1px;
+            y: round((root.height / 2 - 5.5px) / 1px) * 1px;
+            width: 11px;
+            height: 11px;
+            source: Icons.heart-filled;
+            recolor: parent.tone;
+        }
+        if c.key != "favorite": Text {
+            x: 0;
+            width: parent.width;
+            height: root.height;
+            text: c.title + (parent.sorted ? (Mini.sort-desc ? "  ↓" : "  ↑") : "");
+            font-size: 11px;
+            font-weight: 500;
+            color: parent.tone;
+            align-down: center;
+            overflow: cut-short;
+        }
+    }
+    if root.drag-key != "": Box {
+        own <length> w: root.drag-width + 12px;
+        x: root.drag-x - 6px;
+        y: 2px;
+        width: self.w;
+        height: root.height - 4px;
+        roundness: Theme.radius-small;
+        background: Theme.surface-hi;
+        border-width: 1px;
+        border-color: Theme.accent;
+        opacity: 0.95;
+        Text {
+            x: 6px;
+            width: parent.width - 12px;
+            text: root.drag-title;
+            font-size: 11px;
+            font-weight: 500;
+            color: Theme.text;
+            align-down: center;
+            overflow: cut-short;
+            visible: root.drag-key != "favorite";
+        }
+        if root.drag-key == "favorite": Image {
+            x: (parent.width - 11px) / 2;
+            width: 11px;
+            height: 11px;
+            source: Icons.heart-filled;
+            recolor: Theme.text;
+        }
+    }
+    if root.drag-key != "" && root.target >= 0: Box {
+        x: (root.target < Mini.columns.length ? Mini.columns[root.target].x
+            : Mini.columns[Mini.columns.length - 1].x + Mini.columns[Mini.columns.length - 1].width + 8px) - 4px - 1.5px;
+        width: 3px;
+        roundness: 1.5px;
+        background: Theme.accent;
+    }
+    own <length> drag-width: root.press >= 0 ? Mini.columns[root.press].width : 0;
+    own <string> drag-title: root.press >= 0 ? Mini.columns[root.press].title : "";
+    area := Touch {
+        cursor: root.drag-key != "" ? Cursor.grabbing : root.hover >= 0 ? Cursor.pointer : Cursor.default;
+        moved => {
+            if (self.pressed && root.press >= 0) {
+                if (root.drag-key == "" && abs(self.mouse-x - root.press-x) > 8px) {
+                    root.drag-key = Mini.columns[root.press].key;
+                }
+                if (root.drag-key != "") {
+                    root.drag-x = self.mouse-x - (root.press-x - Mini.columns[root.press].x);
+                    root.target = Mini.target-at(self.mouse-x);
+                }
+            }
+        }
+        changed under-mouse => {
+            if (!self.under-mouse) {
+                root.hover = -1;
+            }
+        }
+        changed mouse-x => {
+            if (!self.pressed) {
+                root.hover = Mini.column-at(self.mouse-x);
+            }
+        }
+        mouse(e) => {
+            if (e.kind == MouseKind.down) {
+                if (e.button == MouseButton.right) {
+                    root.columns-menu(self.mouse-x, self.mouse-y);
+                } else if (e.button == MouseButton.left) {
+                    root.press = Mini.column-at(self.mouse-x);
+                    root.press-x = self.mouse-x;
+                }
+            } else if (e.kind == MouseKind.up && e.button == MouseButton.left) {
+                if (root.drag-key != "") {
+                    Mini.move-column(root.drag-key, root.target);
+                } else if (root.press >= 0) {
+                    Mini.head-clicked(Mini.columns[root.press].key);
+                }
+                root.press = -1;
+                root.drag-key = "";
+                root.target = -1;
+            }
+        }
+    }
+}
+
+// A row of the list.
+component MiniListRow is Box {
+    given <MiniRow> data;
+    given <int> index;
+    given <length> line-width;
+    given <length> row-height;
+    given <length> cover-side;
+    callback menu(int, length, length);
+    height: row-height;
+    own <bool> list-mode: Theme.list-density == "list";
+    own <bool> hovered: area.under-mouse;
+    own <bool> artist-shown: false;
+    Box {
+        x: 1px;
+        width: root.line-width;
+        roundness: root.list-mode ? 0 : Theme.radius-small;
+        background: root.data.current ? Theme.accent-soft : root.hovered ? Theme.hover
+                  : Theme.alternate-rows && mod(root.index, 2) == 1 ? Theme.text.with-opacity(Theme.dark ? 0.025 : 0.03) : transparent;
+    }
+    Text {
+        x: 6px;
+        width: Mini.number-width;
+        text: root.data.number;
+        font-size: 11px;
+        font-family: Theme.tnum-family;
+        color: root.data.current ? Theme.accent : Theme.text-faint;
+        align-across: right;
+        align-down: center;
+    }
+    if root.cover-side > 0: Box {
+        x: 6px + Mini.number-width + 8px;
+        y: round((root.height / 2 - root.cover-side / 2) / 1px) * 1px;
+        width: root.cover-side;
+        height: root.cover-side;
+        roundness: 3px;
+        background: root.data.has-cover ? transparent : Theme.surface-hi;
+        border-width: root.data.has-cover ? 0 : 1px;
+        border-color: Theme.border;
+        clip: true;
+        if root.data.has-cover: Image {
+            x: 0;
+            y: 0;
+            source: root.data.cover;
+            width: parent.width;
+            height: parent.height;
+            fitting: cover;
+        }
+        if !root.data.has-cover: Image {
+            own <length> s: max(14px, round(root.cover-side / 1px * 0.32) * 1px);
+            x: round((parent.width - self.s) / 2 / 1px) * 1px;
+            y: round((parent.height - self.s) / 2 / 1px) * 1px;
+            width: self.s;
+            height: self.s;
+            source: Icons.music;
+            recolor: Theme.text-faint;
+        }
+    }
+    for c[i] in Mini.columns: col := Box {
+        x: c.x;
+        width: c.width;
+        own <MiniCell> cell: root.data.cells[i];
+        if c.key == "favorite": Image {
+            x: round((c.width / 2 - 6px) / 1px) * 1px;
+            y: round((root.height / 2 - 6px) / 1px) * 1px;
+            width: 12px;
+            height: 12px;
+            source: root.data.favorite ? Icons.heart-filled : Icons.heart-empty;
+            recolor: root.data.favorite ? Theme.accent : root.hovered ? Theme.text-dim : Theme.text-faint;
+            opacity: root.data.favorite || root.hovered ? 1 : 0.6;
+        }
+        if c.key == "format" && !root.list-mode && col.cell.text != "": Box {
+            own <color> tone: col.cell.special ? Theme.accent : Theme.text-dim;
+            x: 0;
+            y: round((root.height / 2 - 9px) / 1px) * 1px;
+            width: min(col.cell.badge-width, c.width);
+            height: 18px;
+            roundness: Theme.radius <= 2px ? 2px : 9px;
+            border-width: 1px;
+            border-color: self.tone.with-opacity(0.35);
+            Box {
+                x: 1px;
+                y: 1px;
+                width: parent.width - 2px;
+                height: parent.height - 2px;
+                roundness: max(0, parent.roundness - 1px);
+                background: parent.tone.with-opacity(0.14);
+            }
+            badge := Text {
+                x: round((parent.width - min(self.wanted-width, parent.width - 10px)) / 2 / 1px) * 1px;
+                width: min(self.wanted-width, parent.width - 10px);
+                text: col.cell.text;
+                font-size: 10px;
+                font-weight: 600;
+                letter-spacing: 0.4px;
+                color: parent.tone;
+                align-down: center;
+                overflow: cut-short;
+            }
+        }
+        cell-text := Text {
+            x: 0;
+            width: c.width;
+            height: root.height;
+            visible: c.key != "favorite" && !(c.key == "format" && !root.list-mode);
+            text: col.cell.text;
+            font-size: i == 0 ? 12px : 11px;
+            // (Every cell with tabular figures.)
+            font-family: Theme.tnum-family;
+            font-weight: root.data.current && i == 0 ? 600 : 400;
+            color: root.data.missing ? Theme.text-faint : root.data.current ? Theme.accent : i == 0 ? Theme.text : Theme.text-dim;
+            align-down: center;
+            overflow: cut-short;
+        }
+        // Missing: struck out.
+        if c.key != "favorite" && i == 0 && root.data.missing: Box {
+            x: 0;
+            y: round(root.height / 2 / 1px) * 1px;
+            height: 1px;
+            width: min(c.width, cell-text.wanted-width);
+            background: Theme.text-faint;
+        }
+    }
+    area := Touch {
+        mouse(e) => {
+            if (e.kind == MouseKind.down && e.button == MouseButton.right) {
+                root.menu(root.index, self.window-position.x + self.mouse-x, self.window-position.y + self.mouse-y);
+            }
+        }
+        clicked => {
+            // The heart: the favourite on / off.
+            if (Mini.favorite-x >= 0 && self.mouse-x >= Mini.favorite-x - 12px && self.mouse-x <= Mini.favorite-x + 12px) {
+                Mini.toggle-favorite(root.index);
+            }
+        }
+        clicked-twice => { Mini.play-row(root.index); }
+    }
+}
+
+// The overlay scroll bar: a thumb at the right
+// edge while the list scrolls and a moment after, wider with a faint track
+// under the pointer; dragged, or a click on the track pages.
+component OverlayBar is Box {
+    given <length> position;
+    given <length> page;
+    given <length> range;
+    callback scroll-to(length);
+    own <bool> lit: area.under-mouse;
+    own <bool> pressed: area.pressed;
+    own <bool> shown: lit || pressed || Mini.bar-recent;
+    own <length> track-top: 6px;
+    own <length> track-h: root.height - 12px;
+    own <float> size: max(0.05, root.page / max(1px, root.range + root.page));
+    own <length> length: max(root.track-h * root.size, 24px);
+    own <float> f: root.range > 0 ? root.position / root.range : 0;
+    own <length> thumb-w: lit || pressed ? 8px : 6px;
+    own <length> thumb-y: root.track-top + root.f * (root.track-h - root.length);
+    own <length> grab: -1px;
+    // On whole screen pixels, the thumb centred in its track (as in
+    // OverlayScrollBar of controls.ui).
+    // (Anchored at its right edge, the one that meets the window's outline
+    // or the list's frame: rounded on its own, the width could reach a
+    // pixel under the outline.)
+    own <float> x-px: root.window-position.x / 1phx;
+    own <float> track-px: round(root.width / 1phx);
+    own <length> snap: (round(root.x-px + root.width / 1phx) - root.track-px - root.x-px) * 1phx;
+    own <float> thumb-round: round(root.thumb-w / 1phx);
+    own <float> thumb-px: mod(root.track-px - root.thumb-round, 2) == 0 ? root.thumb-round : root.thumb-round - 1;
+    if root.lit || root.pressed: Box {
+        x: root.snap;
+        y: 4px;
+        width: root.track-px * 1phx;
+        height: root.height - 8px;
+        roundness: 5px;
+        background: Theme.text.with-opacity(0.07);
+    }
+    if root.shown: Box {
+        x: root.snap + (root.track-px - root.thumb-px) / 2 * 1phx;
+        y: root.thumb-y;
+        width: root.thumb-px * 1phx;
+        height: root.length;
+        roundness: self.width / 2;
+        background: root.pressed ? Theme.accent : root.lit ? Theme.text-dim : Theme.text-faint;
+    }
+    area := Touch {
+        mouse(e) => {
+            if (e.kind == MouseKind.down && e.button == MouseButton.left) {
+                if (self.mouse-y >= root.thumb-y && self.mouse-y < root.thumb-y + root.length) {
+                    root.grab = self.mouse-y - root.thumb-y;
+                } else {
+                    root.grab = -1px;
+                    root.scroll-to(root.position + (self.mouse-y < root.thumb-y ? -root.page : root.page));
+                }
+            }
+        }
+        moved => {
+            if (self.pressed && root.grab >= 0 && root.track-h - root.length > 0) {
+                let f = clamp((self.mouse-y - root.grab - root.track-top) / (root.track-h - root.length), 0, 1);
+                root.scroll-to(f * root.range);
+            }
+        }
+        wheeled(e) => {
+            root.scroll-to(root.position - e.delta-y);
+            accept
+        }
+    }
+}
+
+// The list under the player (MiniList): the source and its tools on a band,
+// the column heads, the rows, or why there are none.
+component MiniList is Box {
+    given <length> outer-corner;
+    callback source-menu(length, length);
+    callback sort-menu(length, length);
+    callback columns-menu(length, length);
+    callback row-menu(int, length, length);
+    own <length> rh: Theme.list-density == "list" ? 22px : Theme.list-density == "compact" ? 26px : Theme.list-density == "spacious" ? 44px : 34px;
+    own <length> cover-side: Theme.list-covers ? rh - 8px : 0; // list covers: on, and rows of 40 px or more
+    own <length> r: Theme.radius-small;
+    own <bool> head: Mini.columns.length > 1 && Mini.rows-total > 0;
+    own <length> band-bottom: (head ? 58px : 32px) + 2px;
+    own <length> top: (head ? 58px : 32px) + 2px;
+    own <bool> locate: Mini.has-track;
+    own <length> sort-x: root.width - 4px - 28px;
+    own <length> search-x: (locate ? sort-x - 28px : sort-x) - 28px;
+    // The frame: the lists' darker panel, its top a band, a hairline under it.
+    own <length> rb: max(root.r, root.outer-corner - 6px);
+    Box {
+        radius-top-left: root.r;
+        radius-top-right: root.r;
+        radius-bottom-left: root.rb;
+        radius-bottom-right: root.rb;
+        border-width: 1px;
+        border-color: Theme.text.with-opacity(Theme.dark ? 0.045 : 0.07);
+    }
+    Box {
+        x: 1px;
+        y: 1px;
+        width: root.width - 2px;
+        height: root.height - 2px;
+        radius-top-left: root.r - 1px;
+        radius-top-right: root.r - 1px;
+        radius-bottom-left: root.rb - 1px;
+        radius-bottom-right: root.rb - 1px;
+        background: Theme.pane-shown;
+    }
+    Box {
+        x: 1px;
+        y: 1px;
+        width: root.width - 2px;
+        height: root.band-bottom - 1px;
+        radius-top-left: root.r - 1px;
+        radius-top-right: root.r - 1px;
+        background: Theme.surface;
+    }
+    Box {
+        x: 1px;
+        y: root.band-bottom - 1px;
+        width: root.width - 2px;
+        height: 1px;
+        background: Theme.border;
+    }
+    source := SourceButton {
+        x: 4px;
+        y: 4px;
+        width: max(0, min(self.implicit-width, root.search-x - 2px - 4px));
+        height: 28px;
+        visible: !Mini.search-open;
+        clicked => { root.source-menu(4px, 4px + 28px + 2px); }
+    }
+    if Mini.search-open: Box {
+        x: 5px;
+        y: 5px;
+        width: max(0, root.search-x - 2px - 5px);
+        height: 26px;
+        roundness: Theme.radius <= 2px ? Theme.radius-small : self.height / 2;
+        background: Theme.surface-hi;
+        border-width: input.has-keys ? 1.5px : 1px;
+        border-color: input.has-keys ? Theme.accent : Theme.border;
+        // A click elsewhere in the window takes the keyboard away (an empty
+        // field then closes, as on Escape); the shortcuts get it back.
+        own <int> presses: Pointer.presses;
+        changed presses => {
+            if (input.has-keys && !(Pointer.x >= self.window-position.x && Pointer.x < self.window-position.x + self.width
+                    && Pointer.y >= self.window-position.y && Pointer.y < self.window-position.y + self.height)) {
+                input.unfocus();
+                App.focus-request += 1;
+            }
+        }
+        Image {
+            x: 12px;
+            y: floor((parent.height - 15px) / 2 / 1px) * 1px;
+            width: 15px;
+            height: 15px;
+            source: Icons.search;
+            recolor: Theme.text-faint;
+        }
+        input := Input {
+            x: 34px;
+            width: parent.width - 34px - (Mini.search-text != "" ? 30px : 12px);
+            height: parent.height;
+            text: Mini.search-text;
+            font-size: 12px;
+            color: Theme.text;
+            align-down: center;
+            one-line: true;
+            selected-background: Theme.accent;
+            selected-color: Theme.on-accent;
+            init => {
+                self.focus();
+                self.select-all();
+            }
+            edited => {
+                Mini.search-text = self.text;
+                Mini.search-edited(self.text);
+            }
+            accepted => { Mini.search-accepted(); }
+            key-typed(e) => {
+                if (e.text == Key.Escape) {
+                    Mini.search-text = "";
+                    Mini.search-edited("");
+                    Mini.search-closed();
+                    return accept;
+                }
+                reject
+            }
+            changed has-keys => {
+                if (!self.has-keys && Mini.search-text == "") {
+                    Mini.search-closed();
+                }
+            }
+        }
+        if Mini.search-text == "": Text {
+            x: 34px;
+            text: Mini.search-placeholder;
+            font-size: 12px;
+            color: Theme.text-faint;
+            align-down: center;
+        }
+        if Mini.search-text != "": MiniButton {
+            x: parent.width - 4px - 28px;
+            y: (parent.height - 28px) / 2;
+            width: 28px;
+            height: 28px;
+            icon: Icons.close;
+            icon-size: 12px;
+            clicked => {
+                Mini.search-text = "";
+                Mini.search-edited("");
+                input.focus();
+            }
+        }
+    }
+    MiniButton {
+        x: root.search-x;
+        y: 4px;
+        width: 28px;
+        height: 28px;
+        icon: Icons.search;
+        icon-size: 14px;
+        active: Mini.search-text != "";
+        tooltip: Mini.search-open ? @say("MiniPlayer" => "Close the search") : @say("MiniPlayer" => "Search in the list (Ctrl+F)");
+        clicked => {
+            if (Mini.search-open) {
+                Mini.search-closed();
+            } else {
+                Mini.search-opened();
+            }
+        }
+    }
+    if root.locate: MiniButton {
+        x: root.sort-x - 28px;
+        y: 4px;
+        width: 28px;
+        height: 28px;
+        icon: Icons.locate;
+        icon-size: 14px;
+        tooltip: @say("MiniPlayer" => "Go to the playing track");
+        clicked => { Mini.show-playing(); }
+    }
+    MiniButton {
+        x: root.sort-x;
+        y: 4px;
+        width: 28px;
+        height: 28px;
+        icon: Icons.sort;
+        icon-size: 14px;
+        active: Mini.sort-active;
+        tooltip: @say("MiniPlayer" => "Sort by");
+        clicked => { root.sort-menu(root.sort-x + 28px, 4px + 28px + 2px); }
+    }
+    if root.head: MiniHead {
+        x: 4px;
+        y: 32px;
+        width: root.width - 8px;
+        columns-menu(x, y) => { root.columns-menu(self.x + x, self.y + y); }
+    }
+    // The rows: only those in sight are made
+    // (Mini.rows is the window from Mini.first-row); the overlay scroll
+    // bar over them.
+    own <length> content-h: Mini.rows-total * root.rh;
+    view := Mover {
+        x: 4px;
+        y: root.top;
+        width: root.width - 8px;
+        height: max(0, root.height - root.top - 4px);
+        content-width: self.width;
+        content-height: max(self.height, root.content-h);
+        changed width => { Mini.list-resized(self.width, self.height); }
+        changed height => { Mini.list-resized(self.width, self.height); }
+        // Made again (back from the full view): where it was, as a list
+        // that stays would be; Rust told, so the rows in sight are there.
+        init => {
+            self.was-rh = root.rh;
+            Mini.list-resized(self.width, self.height);
+            self.content-y = -min(Mini.scrolled-to, max(0px, self.content-height - self.height));
+            Mini.list-scrolled(-self.content-y);
+        }
+        // A new density or the covers switched (Settings, with the mini player
+        // open): the columns laid out again, the cover column with them. With
+        // another row height the same row stays on top: the position kept in
+        // pixels left the rows Rust had made for the old height out of sight,
+        // and the list looked empty.
+        own <bool> look-covers: Theme.list-covers;
+        own <string> look-density: Theme.list-density;
+        own <length> was-rh;
+        changed look-covers => { Mini.list-look-changed(); }
+        changed look-density => {
+            let top = -self.content-y / self.was-rh;
+            self.was-rh = root.rh;
+            Mini.list-look-changed();
+            self.content-y = -clamp(top * root.rh, 0, max(0, root.content-h - self.height));
+        }
+        changed content-y => {
+            Mini.scrolled-to = -self.content-y;
+            Mini.list-scrolled(-self.content-y);
+        }
+        for row[i] in Mini.rows: MiniListRow {
+            x: 0;
+            y: (Mini.first-row + i) * root.rh;
+            width: view.width;
+            data: row;
+            index: Mini.first-row + i;
+            row-height: root.rh;
+            // 4 px from the list's border on both sides (the view is 4 px in
+            // from its outer edge, and the border is 1 px); with a scroll bar,
+            // 4 px before its 10 px (the bar never over the row). The
+            // columns end inside it (mini_ui.rs).
+            line-width: view.width - (root.content-h > view.height ? 12px : 2px);
+            cover-side: root.cover-side;
+            menu(index, x, y) => { root.row-menu(index, x, y); }
+        }
+    }
+    if root.content-h > view.height: OverlayBar {
+        x: view.x + view.width + 3px - 10px;
+        y: view.y;
+        width: 10px;
+        height: view.height;
+        position: -view.content-y;
+        page: view.height;
+        range: max(0, root.content-h - view.height);
+        scroll-to(y) => { view.content-y = -clamp(y, 0, max(0, root.content-h - view.height)); }
+    }
+    // Scrolled to the playing track.
+    own <int> reveal: Mini.reveal-serial;
+    changed reveal => {
+        if (Mini.reveal-row >= 0) {
+            let row-top = Mini.reveal-row * root.rh;
+            if (Mini.reveal-centre) {
+                view.content-y = -clamp(row-top - (view.height - root.rh) / 2, 0, max(0, root.content-h - view.height));
+            } else if (row-top < -view.content-y) {
+                view.content-y = -row-top;
+            } else if (row-top + root.rh > -view.content-y + view.height) {
+                view.content-y = -(row-top + root.rh - view.height);
+            }
+        }
+    }
+    // Empty: the way to add music, or why the list is empty.
+    if Mini.rows-total == 0 && Mini.empty-library: Down {
+        x: view.x + (view.width - self.wanted-width) / 2;
+        y: view.y + (view.height - self.wanted-height) / 2;
+        width: self.wanted-width;
+        height: self.wanted-height;
+        spacing: 10px;
+        align: center;
+        Text {
+            text: @say("MiniPlayer" => "Your library is empty");
+            font-size: 12px;
+            color: Theme.text-dim;
+            align-across: center;
+        }
+        Across {
+            align: center;
+            Box {
+                own <length> row-w: 16px + 6px + add-label.wanted-width;
+                width: ceil((self.row-w + (Theme.compact ? 20px : 28px)) / 1px) * 1px;
+                height: Theme.compact ? 28px : 34px;
+                roundness: Theme.radius <= 2px ? Theme.radius-small : self.height / 2;
+                background: add-area.pressed ? Theme.accent.deeper(15%) : add-area.under-mouse ? Theme.accent.lighter(8%) : Theme.accent;
+                Image {
+                    x: round((parent.width - parent.row-w) / 2 / 1px) * 1px;
+                    width: 16px;
+                    height: 16px;
+                    source: Icons.folder-plus;
+                    recolor: Theme.on-accent;
+                }
+                add-label := Text {
+                    x: round((parent.width - parent.row-w) / 2 / 1px) * 1px + 22px;
+                    text: @say("MiniPlayer" => "Add music folder");
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.on-accent;
+                    align-down: center;
+                }
+                add-area := Touch {
+                    cursor: pointer;
+                    clicked => { Mini.add-folder(); }
+                }
+            }
+        }
+    }
+    if Mini.rows-total == 0 && !Mini.empty-library && Mini.empty-text != "": Text {
+        x: 12px;
+        width: max(0, root.width - 24px);
+        y: view.y + (view.height - self.wanted-height) / 2;
+        text: Mini.empty-text;
+        font-size: 12px;
+        color: Theme.text-dim;
+        align-across: center;
+        wrap: words;
+    }
+}
+
+// --- The player ------------------------------------------------------------------------
+
+export component MiniPlayer is Box {
+    given <length> corner;
+    // Theme density.
+    own <float> u: Theme.compact ? 0.88 : Theme.spacious ? 1.14 : 1;
+    // Everything in its place, by width.
+    own <bool> wide: root.width >= 640px;
+    own <bool> show-spectrum: root.width >= 500px && Theme.visualizer != "off";
+    own <bool> show-cover: root.width >= 400px;
+    own <bool> show-strip: root.width >= 470px;
+    own <bool> narrow: root.width < 430px;
+    own <bool> inline-seek: root.width >= 560px;
+    own <length> display-h: round((wide ? 80 : 72) * u) * 1px;
+    own <length> sw: round(30 * u) * 1px;
+    own <length> sh: round(28 * u) * 1px;
+    own <length> seek-h: 20px; // max(20, the look's groove + 10): 20 for every look
+    own <length> content-bottom: 12px + display-h;
+    own <length> toolbar-h: max(sh, round(32 * u) * 1px, 28px, inline-seek ? seek-h : 0);
+    own <length> toolbar-y: inline-seek ? content-bottom + 12px : content-bottom + 6px + seek-h + 6px;
+    shown <length> player-height: ceil((toolbar-y + toolbar-h + 12px) / 1px) * 1px;
+    own <length> button-edge: Theme.window-buttons == "windows" ? 0 : 6px;
+    own <length> volume-w: wide ? 96px : 72px;
+    // The seek bars' value while one is dragged: the clock follows it.
+    own <bool> scrubbing;
+    own <float> scrub;
+    own <float> shown-seconds: scrubbing ? scrub * Mini.duration : Mini.seconds;
+    own <bool> drag-pending;
+    changed player-height => { Mini.player-height-changed(self.player-height); }
+    changed width => { Mini.resized(self.width, self.height); }
+    changed height => { Mini.resized(self.width, self.height); }
+
+    background: Theme.frame-shown;
+    roundness: root.corner;
+    radius-top-right: WindowActions.under-close(root.corner);
+
+    // Ctrl+M: the full view again; Ctrl+F: the list with its search field.
+    keys := Keys {
+        x: 0;
+        y: 0;
+        width: 0;
+        height: 0;
+        init => { self.focus(); }
+        key-typed(e) => {
+            if (e.modifiers.control && (e.text == "m" || e.text == "M")) {
+                Mini.full-view();
+                return accept;
+            }
+            if (e.modifiers.control && (e.text == "f" || e.text == "F")) {
+                Mini.search-opened();
+                return accept;
+            }
+            reject
+        }
+    }
+
+    // The player's empty space moves the window; the wheel sets the volume.
+    // y: 0, or it is centred in the window when the list makes it taller.
+    Touch {
+        y: 0;
+        height: root.player-height;
+        mouse(e) => {
+            if (e.kind == MouseKind.down && e.button == MouseButton.left) {
+                WindowActions.start-move();
+            }
+        }
+        wheeled(e) => {
+            if (e.delta-y != 0) {
+                Mini.step-volume(e.delta-y > 0 ? 1 : -1);
+            }
+            accept
+        }
+    }
+
+    // --- The display: cover, clock and spectrum, title and stream.
+    display := Box {
+        x: 12px;
+        y: 12px;
+        width: max(0, root.width - 24px);
+        height: root.display-h;
+        own <length> h: self.height - 8px;
+        own <length> time-px: round((root.wide ? 30 : 26) * root.u) * 1px;
+        own <length> label-h: MiniFont.height(self.time-px);
+        own <length> x0: root.show-cover ? 4px + self.h + 14px : 7px;
+        own <length> row-w: 10px + 6px + clock.wanted-width;
+        own <length> column-w: max(self.row-w, root.show-spectrum ? 96px : 0);
+        own <length> time-y: root.show-spectrum ? 4px : 4px + round((self.h - self.label-h) / 2 / 1px) * 1px;
+        own <length> info-x: self.x0 + self.column-w + 14px;
+        own <length> info-w: max(0, self.width - 4px - self.info-x);
+        own <length> title-right: max(0, buttons.width + root.button-edge - 16px + 8px);
+        if root.show-cover: Box {
+            x: 4px;
+            y: 4px;
+            width: display.h;
+            height: display.h;
+            own <length> r: max(2px, Theme.radius - 4px);
+            roundness: self.r;
+            background: App.has-cover ? transparent : Theme.surface-hi;
+            border-width: App.has-cover ? 0 : 1px;
+            border-color: Theme.border;
+            clip: true;
+            if App.has-cover: Image {
+                x: 0;
+                y: 0;
+                width: parent.width;
+                height: parent.height;
+                source: App.cover;
+                fitting: cover;
+            }
+            if !App.has-cover: Image {
+                own <length> s: max(14px, round(parent.width / 1px * 0.32) * 1px);
+                x: round((parent.width - self.s) / 2 / 1px) * 1px;
+                y: round((parent.height - self.s) / 2 / 1px) * 1px;
+                width: self.s;
+                height: self.s;
+                source: Icons.music;
+                recolor: Theme.text-faint;
+            }
+        }
+        // The clock: a click on it counts down instead.
+        Image {
+            x: display.x0;
+            y: display.time-y + round((display.label-h - 10px) / 2 / 1px) * 1px;
+            width: 10px;
+            height: 10px;
+            source: App.playing ? Icons.play : Mini.has-track ? Icons.pause : Icons.music;
+            recolor: App.playing ? Theme.accent : Theme.text-faint;
+        }
+        clock := TabularClock {
+            x: display.x0 + 16px;
+            y: display.time-y;
+            width: self.wanted-width;
+            height: display.label-h;
+            seconds: !Mini.has-track ? 0 : Mini.remaining ? max(0, Mini.duration - root.shown-seconds) : root.shown-seconds;
+            minus: Mini.has-track && Mini.remaining;
+            size: display.time-px;
+            color: Mini.has-track ? Theme.accent : Theme.text-faint;
+        }
+        Touch {
+            x: clock.x;
+            y: clock.y;
+            width: clock.wanted-width;
+            height: clock.height;
+            cursor: pointer;
+            clicked => { Mini.remaining = !Mini.remaining; }
+        }
+        if root.show-spectrum: MiniSpectrum {
+            x: display.x0;
+            y: 4px + display.label-h + 2px;
+            width: min(display.column-w, round(220 * root.u) * 1px);
+            height: max(10px, display.h - display.label-h - 2px);
+        }
+        // Title, artist and the stream, down at the bottom; the last line's
+        // baseline on the cover's bottom edge.
+        own <length> title-px: (13 + (root.wide ? 2 : 1)) * 1px;
+        own <length> title-h: MiniFont.height(self.title-px);
+        own <length> artist-h: MiniFont.height(12px);
+        own <length> stream-h: MiniFont.height(11px);
+        own <length> total: self.title-h + 2px + self.artist-h + (Mini.has-track ? 4px + self.stream-h : 0);
+        own <length> descent: round((Mini.has-track ? MiniFont.descent(11px) : MiniFont.descent(12px)) / 1px) * 1px;
+        own <length> title-y: 4px + self.h - self.total + self.descent;
+        own <length> title-w: self.info-w - self.title-right;
+        // The title scrolls while it does not fit and music plays.
+        own <string> title: Mini.title != "" ? Mini.title : @say("MiniPlayer" => "Nothing playing");
+        own <bool> overflow: title-text.wanted-width > self.title-w + 1px;
+        own <bool> lap: self.overflow && App.playing;
+        own <duration> lap-start;
+        own <string> title-seen: self.title;
+        changed lap => { self.lap-start = time-now(); }
+        changed title-seen => { self.lap-start = time-now(); }
+        own <length> travel: title-text.wanted-width + 48px;
+        own <float> cycle: 2500 + self.travel / 1px * 28;
+        own <float> phase: self.lap ? mod((time-now() - self.lap-start) / 1ms, self.cycle) : 0;
+        own <length> offset: self.phase < 2500 ? 0 : (self.phase - 2500) / (self.travel / 1px * 28) * self.travel;
+        Box {
+            x: display.info-x;
+            y: display.title-y;
+            width: max(0, display.title-w);
+            height: display.title-h;
+            clip: true;
+            title-text := Text {
+                x: display.lap ? -round(display.offset / 1px) * 1px : 0;
+                width: display.lap ? self.wanted-width : parent.width;
+                height: parent.height;
+                text: display.title;
+                font-size: display.title-px;
+                font-weight: 600;
+                color: Theme.text;
+                align-down: center;
+                overflow: cut-short;
+            }
+            if display.lap: Text {
+                x: title-text.x + display.travel;
+                height: parent.height;
+                text: display.title;
+                font-size: display.title-px;
+                font-weight: 600;
+                color: Theme.text;
+                align-down: center;
+            }
+        }
+        Text {
+            x: display.info-x;
+            y: display.title-y + display.title-h + 2px;
+            width: display.info-w;
+            height: display.artist-h;
+            text: !Mini.has-track ? @say("MiniPlayer" => "Pick something from your library")
+                : Mini.artist != "" ? Mini.artist : @say("MiniPlayer" => "Unknown artist");
+            font-size: 12px;
+            color: Theme.text-dim;
+            align-down: center;
+            overflow: cut-short;
+        }
+        // Codec · rate · depth · bitrate, the place in the queue, mono / stereo lights.
+        own <length> baseline: display.title-y + display.title-h + 2px + display.artist-h + 4px + MiniFont.ascent(11px);
+        own <bool> lights: root.wide && Mini.channels > 0;
+        own <length> lights-w: self.lights ? stereo.wanted-width + 6px + mono.wanted-width + 8px : 0;
+        own <length> place-w: Mini.place != "" ? place.wanted-width + 8px : 0;
+        own <length> right: display.info-x + display.info-w;
+        if Mini.has-track: Text {
+            x: display.info-x;
+            y: display.baseline - MiniFont.ascent(11px);
+            width: max(0, display.right - display.lights-w - display.place-w - self.x);
+            text: Mini.stream;
+            font-size: 11px;
+            font-family: Theme.tnum-family;
+            color: Theme.text-faint;
+            overflow: cut-short;
+        }
+        place := Text {
+            x: display.right - display.lights-w - self.wanted-width;
+            y: display.baseline - MiniFont.ascent(11px);
+            text: Mini.place;
+            font-size: 11px;
+            font-family: Theme.tnum-family;
+            color: Theme.text-faint;
+            visible: Mini.has-track && Mini.place != "";
+        }
+        stereo := Text {
+            x: display.right - self.wanted-width;
+            y: display.baseline - MiniFont.ascent(9px);
+            text: @say("TrackColumns" => "Stereo").in-capitals();
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+            color: Mini.channels >= 2 ? Theme.accent : Theme.text-faint;
+            opacity: Mini.channels >= 2 ? 1 : 0.45;
+            visible: Mini.has-track && display.lights;
+        }
+        mono := Text {
+            x: display.right - stereo.wanted-width - 6px - self.wanted-width;
+            y: display.baseline - MiniFont.ascent(9px);
+            text: @say("TrackColumns" => "Mono").in-capitals();
+            font-size: 9px;
+            font-weight: 700;
+            letter-spacing: 0.6px;
+            color: Mini.channels == 1 ? Theme.accent : Theme.text-faint;
+            opacity: Mini.channels == 1 ? 1 : 0.45;
+            visible: Mini.has-track && display.lights;
+        }
+    }
+
+    // --- The seek bar under the display (narrow), or in the row (wide).
+    seek := MiniSlider {
+        x: 10px;
+        y: root.content-bottom + 6px;
+        width: max(0, root.width - 20px);
+        height: root.seek-h;
+        visible: !root.inline-seek;
+        look: Theme.slider-style;
+        wave-slot: root.inline-seek ? "" : "mini";
+        enabled: Mini.has-track;
+        value: Mini.progress;
+        moved(v) => { root.live-seek(v); }
+        released(v) => { root.scrubbing = false; Mini.seek(v); }
+    }
+    own <duration> last-scrub;
+    function live-seek(v: float) {
+        root.scrubbing = true;
+        root.scrub = v;
+        if (Mini.live-seek && time-now() - root.last-scrub > 45ms) {
+            root.last-scrub = time-now();
+            Mini.seek(v);
+        }
+    }
+
+    // --- The controls' row.
+    toolbar := Across {
+        x: 10px;
+        y: root.toolbar-y;
+        width: max(0, root.width - 20px);
+        height: root.toolbar-h;
+        spacing: 0;
+        Box {
+            width: root.sw;
+            MiniButton {
+                y: floor((parent.height - self.height) / 2 / 1px) * 1px;
+                width: root.sw;
+                height: root.sh;
+                icon: Icons.shuffle;
+                icon-size: round(15 * root.u) * 1px;
+                active: App.shuffle;
+                tooltip: @say("MiniPlayer" => "Shuffle");
+                clicked => { App.toggle-shuffle(); }
+            }
+        }
+        Box {
+            width: root.sw;
+            MiniButton {
+                y: floor((parent.height - self.height) / 2 / 1px) * 1px;
+                width: root.sw;
+                height: root.sh;
+                icon: Icons.prev;
+                icon-size: round(16 * root.u) * 1px;
+                tooltip: @say("MiniPlayer" => "Previous");
+                clicked => { App.previous(); }
+            }
+        }
+        Box { width: 2px; }
+        Box {
+            width: round(32 * root.u) * 1px;
+            MiniPlay {
+                y: floor((parent.height - self.height) / 2 / 1px) * 1px;
+                diameter: round(32 * root.u) * 1px;
+                glyph: round(14 * root.u) * 1px;
+                playing: App.playing;
+                clicked => { App.toggle-play(); }
+            }
+        }
+        Box { width: 2px; }
+        if Mini.stop-button: Box {
+            width: root.sw;
+            MiniButton {
+                y: floor((parent.height - self.height) / 2 / 1px) * 1px;
+                width: root.sw;
+                height: root.sh;
+                icon: Icons.stop;
+                icon-size: round(15 * root.u) * 1px;
+                tooltip: @say("MiniPlayer" => "Stop");
+                clicked => { App.stop(); }
+            }
+        }
+        Box {
+            width: root.sw;
+            MiniButton {
+                y: floor((parent.height - self.height) / 2 / 1px) * 1px;
+                width: root.sw;
+                height: root.sh;
+                icon: Icons.next;
+                icon-size: round(16 * root.u) * 1px;
+                tooltip: @say("MiniPlayer" => "Next");
+                clicked => { App.next(); }
+            }
+        }
+        Box {
+            width: root.sw;
+            MiniButton {
+                y: floor((parent.height - self.height) / 2 / 1px) * 1px;
+                width: root.sw;
+                height: root.sh;
+                icon: App.repeat == 2 ? Icons.repeat-one : Icons.repeat;
+                icon-size: round(15 * root.u) * 1px;
+                active: App.repeat != 0;
+                tooltip: App.repeat == 2 ? @say("MiniPlayer" => "Repeat one") : App.repeat == 1 ? @say("MiniPlayer" => "Repeat all") : @say("MiniPlayer" => "Repeat off");
+                clicked => { App.cycle-repeat(); }
+            }
+        }
+        if root.inline-seek: Box { width: 8px; }
+        if root.inline-seek: Box {
+            grow-across: 1;
+            MiniSlider {
+                y: floor((parent.height - self.height) / 2 / 1px) * 1px;
+                width: parent.width;
+                height: root.seek-h;
+                look: Theme.slider-style;
+                wave-slot: root.inline-seek ? "mini" : "";
+                enabled: Mini.has-track;
+                value: Mini.progress;
+                moved(v) => { root.live-seek(v); }
+                released(v) => { root.scrubbing = false; Mini.seek(v); }
+            }
+        }
+        if root.inline-seek: Box { width: 8px; }
+        if !root.inline-seek: Box { width: 6px; }
+        if !root.inline-seek: Box {
+            width: 1px;
+            Box {
+                x: 0;
+                y: floor((parent.height - self.height) / 2 / 1px) * 1px;
+                width: 1px;
+                height: 16px;
+                background: Theme.border;
+            }
+        }
+        if !root.inline-seek: Box { width: 6px; }
+        if root.show-strip: Box {
+            width: root.sw;
+            MiniButton {
+                y: floor((parent.height - self.height) / 2 / 1px) * 1px;
+                width: root.sw;
+                height: root.sh;
+                icon: Icons.wave;
+                icon-size: round(15 * root.u) * 1px;
+                active: App.pitch-on;
+                tooltip: @say("MiniPlayer" => "Pitch / tempo (SoundTouch)");
+                clicked => { App.open-pitch(); }
+            }
+        }
+        if root.show-strip: Box {
+            width: root.sw;
+            MiniButton {
+                y: floor((parent.height - self.height) / 2 / 1px) * 1px;
+                width: root.sw;
+                height: root.sh;
+                icon: Icons.eq;
+                icon-size: round(15 * root.u) * 1px;
+                active: App.eq-on;
+                tooltip: App.eq-on ? @say("MiniPlayer" => "Equalizer on — click to open") : @say("MiniPlayer" => "Equalizer off — click to open");
+                clicked => { App.open-equalizer(); }
+            }
+        }
+        Box {
+            width: root.sw;
+            MiniButton {
+                y: floor((parent.height - self.height) / 2 / 1px) * 1px;
+                width: root.sw;
+                height: root.sh;
+                icon: Icons.queue;
+                icon-size: round(15 * root.u) * 1px;
+                active: Mini.list-shown;
+                tooltip: Mini.list-shown ? @say("MiniPlayer" => "Hide play queue") : @say("MiniPlayer" => "Show play queue");
+                clicked => { Mini.toggle-list(); }
+            }
+        }
+        if !root.inline-seek: Box { grow-across: 1; }
+        Box {
+            width: 28px;
+            mute := MiniButton {
+                y: floor((parent.height - self.height) / 2 / 1px) * 1px;
+                width: 28px;
+                height: 28px;
+                icon: Mini.gain == 0 ? Icons.volume-mute : Mini.gain < 0.5 ? Icons.volume-low : Icons.volume;
+                icon-size: 15px;
+                tint: Mini.volume-fixed ? Theme.text-faint : transparent;
+                tooltip: Mini.volume-tooltip;
+                clicked => {
+                    if (Mini.volume-fixed) {
+                        root.open-volume-modes(self.window-position.x + self.width, self.window-position.y);
+                    } else {
+                        App.toggle-mute();
+                    }
+                }
+                right-clicked => { root.open-volume-modes(self.window-position.x + self.width, self.window-position.y); }
+            }
+        }
+        if !root.narrow && Mini.volume-fixed: Box {
+            width: root.volume-w;
+            LockedPill {
+                y: floor((parent.height - self.height) / 2 / 1px) * 1px;
+                width: root.volume-w;
+                clicked => { root.open-volume-modes(self.window-position.x + self.width, self.window-position.y); }
+            }
+        }
+        if !root.narrow && !Mini.volume-fixed: Box {
+            width: root.volume-w;
+            MiniSlider {
+                y: floor((parent.height - self.height) / 2 / 1px) * 1px;
+                width: root.volume-w;
+                height: 20px;
+                look: Theme.volume-style == "wave" ? "line" : Theme.volume-style;
+                quiet: true;
+                value: App.volume;
+                moved(v) => { App.set-volume(v); }
+                released(v) => { App.set-volume(v); }
+            }
+        }
+        Box { width: 4px; }
+        Box {
+            width: root.sw;
+            MiniButton {
+                y: floor((parent.height - self.height) / 2 / 1px) * 1px;
+                width: root.sw;
+                height: root.sh;
+                icon: Icons.expand;
+                icon-size: 14px;
+                tooltip: @say("MiniPlayer" => "Full view (Ctrl+M)");
+                clicked => { Mini.full-view(); }
+            }
+        }
+        Box {
+            width: root.sw;
+            options := MiniButton {
+                y: floor((parent.height - self.height) / 2 / 1px) * 1px;
+                width: root.sw;
+                height: root.sh;
+                icon: Icons.more;
+                icon-size: round(15 * root.u) * 1px;
+                tooltip: @say("MiniPlayer" => "Options");
+                clicked => { root.open-options(self.window-position.x + self.width, self.window-position.y + self.height + 4px); }
+            }
+        }
+    }
+
+    // --- The list: shown by the room there is.
+    own <length> room: root.height - root.player-height;
+    if root.room >= 48px: MiniList {
+        x: 6px;
+        y: root.player-height;
+        width: max(0, root.width - 12px);
+        height: max(0, root.room - 6px);
+        outer-corner: root.corner;
+        source-menu(x, y) => { root.open-source(self.x + x, self.y + y); }
+        sort-menu(x, y) => { root.open-sort(self.x + x, self.y + y); }
+        columns-menu(x, y) => { root.open-columns(self.x + x, self.y + y); }
+        row-menu(index, x, y) => { root.open-row-menu(index, x, y); }
+    }
+
+    // --- The window's buttons, in the corner.
+    buttons := WindowButtons {
+        x: root.width - self.wanted-width - root.button-edge;
+        y: root.button-edge;
+        width: self.wanted-width;
+        height: self.wanted-height;
+        corner: root.corner;
+    }
+
+    // --- Menus: cards inside the window, kept in it.
+    own <length> menu-x;
+    own <length> menu-y;
+    own <int> menu-row;
+    pure function fit-x(x: length, w: length) -> length {
+        return clamp(x, 4px, max(4px, root.width - w - 4px));
+    }
+    pure function fit-y(y: length, h: length) -> length {
+        return clamp(y, 4px, max(4px, root.height - h - 4px));
+    }
+    pure function fit-h(h: length) -> length {
+        return min(h, root.height - 8px);
+    }
+
+    function open-options(right: length, top: length) {
+        root.menu-x = right;
+        root.menu-y = top;
+        options-menu.show();
+    }
+    function open-volume-modes(right: length, top: length) {
+        root.menu-x = right;
+        root.menu-y = top;
+        volume-menu.show();
+    }
+    function open-source(x: length, y: length) {
+        root.menu-x = x;
+        root.menu-y = y;
+        source-menu.show();
+    }
+    function open-sort(right: length, y: length) {
+        root.menu-x = right;
+        root.menu-y = y;
+        sort-menu.show();
+    }
+    function open-columns(x: length, y: length) {
+        root.menu-x = x;
+        root.menu-y = y;
+        columns-menu.show();
+    }
+    function open-row-menu(row: int, x: length, y: length) {
+        root.menu-row = row;
+        root.menu-x = x;
+        root.menu-y = y;
+        row-menu.show();
+    }
+
+    options-menu := Popup {
+        own <length> w: max(220px, options-col.wanted-width + 10px);
+        own <length> h: options-col.wanted-height;
+        x: root.fit-x(root.menu-x - self.w, self.w);
+        y: root.fit-y(root.menu-y, root.fit-h(self.h));
+        width: self.w;
+        height: root.fit-h(self.h);
+        MenuCard {
+            Mover {
+                x: -2px;
+                y: -2px;
+                width: parent.width;
+                height: parent.height;
+                content-width: self.width;
+                content-height: options-menu.h;
+                options-col := Down {
+                    padding: 5px;
+                    MenuRow {
+                        text: @say("MiniPlayer" => "Always on top");
+                        checkable: true;
+                        checked: Mini.above-all;
+                        activated => { Mini.set-always-on-top(!Mini.above-all); options-menu.close(); }
+                    }
+                    MenuRow {
+                        text: Mini.list-shown ? @say("MiniPlayer" => "Hide play queue") : @say("MiniPlayer" => "Show play queue");
+                        activated => { Mini.toggle-list(); options-menu.close(); }
+                    }
+                    MenuRow {
+                        text: @say("MiniPlayer" => "Clear queue");
+                        enabled: !Mini.queue-empty;
+                        activated => { Mini.clear-queue(); options-menu.close(); }
+                    }
+                    MenuSeparator { }
+                    MenuRow {
+                        text: @say("MiniPlayer" => "Pitch / tempo");
+                        activated => { App.open-pitch(); options-menu.close(); }
+                    }
+                    MenuRow {
+                        text: @say("MiniPlayer" => "Equalizer");
+                        activated => { App.open-equalizer(); options-menu.close(); }
+                    }
+                    MenuRow {
+                        text: @say("MiniPlayer" => "Settings");
+                        activated => { App.open-settings(); options-menu.close(); }
+                    }
+                    MenuSeparator { }
+                    MenuRow {
+                        text: @say("MiniPlayer" => "Full view (Ctrl+M)");
+                        activated => { options-menu.close(); Mini.full-view(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Where the volume acts: automatic, digital, or the DAC; above the button.
+    volume-menu := Popup {
+        own <length> w: max(220px, volume-col.wanted-width + 10px);
+        own <length> h: volume-col.wanted-height;
+        x: root.fit-x(root.menu-x - self.w, self.w);
+        y: root.fit-y(root.menu-y - self.h - 6px, root.fit-h(self.h));
+        width: self.w;
+        height: root.fit-h(self.h);
+        MenuCard {
+            Mover {
+                x: -2px;
+                y: -2px;
+                width: parent.width;
+                height: parent.height;
+                content-width: self.width;
+                content-height: volume-menu.h;
+                volume-col := Down {
+                    padding: 5px;
+                    MenuRow {
+                        text: @say("SettingsPage" => "Automatic");
+                        checkable: true;
+                        checked: Mini.volume-mode == 2;
+                        activated => { Mini.set-volume-mode(2); volume-menu.close(); }
+                    }
+                    MenuRow {
+                        text: @say("SettingsPage" => "Digital");
+                        checkable: true;
+                        checked: Mini.volume-mode == 0;
+                        activated => { Mini.set-volume-mode(0); volume-menu.close(); }
+                    }
+                    MenuRow {
+                        text: @say("SettingsPage" => "DAC");
+                        checkable: true;
+                        checked: Mini.volume-mode == 1;
+                        activated => { Mini.set-volume-mode(1); volume-menu.close(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // What the list shows: the queue, or a folder of the tree.
+    source-menu := Popup {
+        // Its rows close it themselves; the levels' buttons keep it open.
+        closes: click-outside;
+        own <length> w: 290px;
+        own <length> h: source-col.wanted-height;
+        x: root.fit-x(root.menu-x, self.w);
+        y: root.fit-y(root.menu-y, root.fit-h(self.h));
+        width: self.w;
+        height: root.fit-h(self.h);
+        MenuCard {
+            Mover {
+                x: -2px;
+                y: -2px;
+                width: parent.width;
+                height: parent.height;
+                content-width: self.width;
+                content-height: source-menu.h;
+                source-col := Down {
+                    padding: 5px;
+                    MenuRow {
+                        text: @say("MiniPlayer" => "Play queue");
+                        checkable: true;
+                        checked: Mini.showing-queue;
+                        activated => { Mini.pick-source(""); source-menu.close(); }
+                    }
+                    MenuRow {
+                        text: @say("MiniPlayer" => "Add music folder…");
+                        activated => { source-menu.close(); Mini.add-folder(); }
+                    }
+                    MenuSeparator { }
+                    LevelsRow {
+                        text: @say("SubfolderLevels" => "Subfolders");
+                        on: Mini.subfolders;
+                        value: Mini.folder-levels;
+                        maximum: Mini.folder-depth;
+                        stepped(n) => { Mini.set-folder-levels(n); }
+                        toggled => { Mini.set-subfolders(!Mini.subfolders); }
+                    }
+                    MenuSeparator { }
+                    for f in Mini.folders: FolderEntry {
+                        node: f;
+                        playing: App.playing;
+                        picked => { Mini.pick-source(f.path); source-menu.close(); }
+                        remove => { Mini.remove-folder(f.path); source-menu.close(); }
+                    }
+                }
+            }
+        }
+    }
+
+    sort-menu := Popup {
+        own <length> w: max(220px, sort-col.wanted-width + 10px);
+        own <length> h: sort-col.wanted-height;
+        x: root.fit-x(root.menu-x - self.w, self.w);
+        y: root.fit-y(root.menu-y, root.fit-h(self.h));
+        width: self.w;
+        height: root.fit-h(self.h);
+        MenuCard {
+            Mover {
+                x: -2px;
+                y: -2px;
+                width: parent.width;
+                height: parent.height;
+                content-width: self.width;
+                content-height: sort-menu.h;
+                sort-col := Down {
+                    padding: 5px;
+                    for f in Mini.sort-fields: MenuRow {
+                        text: f.title;
+                        checkable: !Mini.showing-queue;
+                        checked: f.on;
+                        activated => { Mini.sort-by(f.key); sort-menu.close(); }
+                    }
+                    MenuSeparator { }
+                    MenuRow {
+                        text: @say("MiniPlayer" => "Reverse order");
+                        checkable: !Mini.showing-queue;
+                        checked: Mini.sort-desc;
+                        activated => { Mini.reverse(); sort-menu.close(); }
+                    }
+                    MenuSeparator { }
+                    MenuRow {
+                        text: @say("MiniPlayer" => "Columns…");
+                        activated => {
+                            sort-menu.close();
+                            root.open-columns(root.menu-x - 2 * 150px - 14px, root.menu-y);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // The columns to show: two columns of check boxes.
+    columns-menu := Popup {
+        own <length> w: 2 * 150px + 2px + 10px;
+        own <length> h: columns-col.wanted-height;
+        x: root.fit-x(root.menu-x, self.w);
+        y: root.fit-y(root.menu-y, root.fit-h(self.h));
+        width: self.w;
+        height: root.fit-h(self.h);
+        MenuCard {
+            Mover {
+                x: -2px;
+                y: -2px;
+                width: parent.width;
+                height: parent.height;
+                content-width: self.width;
+                content-height: columns-menu.h;
+                columns-col := Down {
+                    padding: 5px;
+                    Box {
+                        height: ceil(Mini.column-choices.length / 2) * 24px;
+                        for c[i] in Mini.column-choices: ColumnBox {
+                            x: mod(i, 2) * 152px;
+                            y: floor(i / 2) * 24px;
+                            choice: c;
+                            toggled => { Mini.set-column(c.key, !c.on); columns-menu.close(); }
+                        }
+                    }
+                    MenuSeparator { }
+                    MenuRow {
+                        text: @say("TrackColumns" => "Reset columns");
+                        activated => { Mini.reset-columns(); columns-menu.close(); }
+                    }
+                }
+            }
+        }
+    }
+
+    row-menu := Popup {
+        own <length> w: max(220px, row-col.wanted-width + 10px);
+        own <length> h: row-col.wanted-height;
+        x: root.fit-x(root.menu-x, self.w);
+        y: root.fit-y(root.menu-y, root.fit-h(self.h));
+        width: self.w;
+        height: root.fit-h(self.h);
+        MenuCard {
+            row-col := Down {
+                x: -2px;
+                y: -2px;
+                width: parent.width;
+                height: parent.height;
+                padding: 5px;
+                MenuRow {
+                    text: @say("MiniPlayer" => "Play");
+                    activated => { Mini.play-row(root.menu-row); row-menu.close(); }
+                }
+                MenuRow {
+                    text: Mini.showing-queue ? @say("MiniPlayer" => "Remove from queue") : @say("MiniPlayer" => "Add to queue");
+                    activated => {
+                        if (Mini.showing-queue) {
+                            Mini.remove-row(root.menu-row);
+                        } else {
+                            Mini.enqueue-row(root.menu-row);
+                        }
+                        row-menu.close();
+                    }
+                }
+            }
+        }
+    }
+}

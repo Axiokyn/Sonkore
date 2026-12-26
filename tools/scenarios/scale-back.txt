@@ -1,5 +1,5 @@
 # Settings › Interface scale back to 100 % and "Restart now": the new app has to
-# come up at 100 %. It inherited SLINT_SCALE_FACTOR_MULTIPLIER from the one that
+# come up at 100 %. It inherited SONKORE_SCALE_FACTOR_MULTIPLIER from the one that
 # was restarting, and main.rs only set it with a scale other than 100 %: it
 # stayed at 125 % and asked for a restart again (2026-12-13).
 ui-scale 1.25

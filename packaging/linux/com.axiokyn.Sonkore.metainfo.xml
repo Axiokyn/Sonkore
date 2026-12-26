@@ -61,6 +61,16 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="1.0.3" date="2026-12-26">
+      <description>
+        <p>Sonkore's interface is now drawn by an engine of its own: it looks the same, the download is smaller and
+        each frame takes less work. Folders of the library that are renamed keep their tracks' favourites, playlists
+        and dates; those on a drive that is away say so and come back with it; and the mini player's folder menu can
+        remove the library folders themselves. The number fields of Pitch and tempo have a new design. Fixes: the
+        last session's track shows its length before it plays, and pressing its progress bar no longer starts it
+        over; a folder skipped in Settings leaves the list at once.</p>
+      </description>
+    </release>
     <release version="1.0.2" date="2026-12-25">
       <description>
         <p>Pitch and tempo shows the real tuning in Hz, counting pitch and rate together. Fixes: the notice after

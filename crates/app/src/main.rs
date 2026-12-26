@@ -3,7 +3,10 @@
 // Windows: a window application, no console of its own (see attach_console).
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-// The interface Slint generates, in a crate of its own (crates/ui).
+// What draws the interface (docs/gui.md).
+extern crate sonkore_gui as gui;
+
+// The interface, in a crate of its own (crates/ui).
 pub use sonkore_ui::*;
 
 mod audio;
@@ -46,8 +49,8 @@ mod window_drag;
 
 use std::rc::Rc;
 
-use slint::ComponentHandle;
-use slint::winit_030::winit;
+use gui::Handle;
+use gui::native::winit;
 use sonkore_core::settings::Settings;
 
 /// The desktop file's name (Wayland app_id), so the dock shows our icon.
@@ -143,18 +146,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // Interface scale (Settings › Appearance) multiplies the screen's scale:
-    // on top of the screen's own scale (the patched winit backend multiplies).
+    // on top of the screen's own scale.
     // Set or taken away, never left alone: a restart (Settings › Restart
     // now) inherits this run's environment, and back at 100 % the new run
     // kept the old multiplier (and asked to restart again).
     let scale = settings.number("appearance/uiScale", 1.0).clamp(0.5, 3.0);
-    if std::env::var_os("SLINT_SCALE_FACTOR").is_none() {
+    if std::env::var_os("SONKORE_SCALE_FACTOR").is_none() {
         // SAFETY: before any other thread starts.
         unsafe {
             if (scale - 1.0).abs() > 1e-6 {
-                std::env::set_var("SLINT_SCALE_FACTOR_MULTIPLIER", format!("{scale}"));
+                std::env::set_var("SONKORE_SCALE_FACTOR_MULTIPLIER", format!("{scale}"));
             } else {
-                std::env::remove_var("SLINT_SCALE_FACTOR_MULTIPLIER");
+                std::env::remove_var("SONKORE_SCALE_FACTOR_MULTIPLIER");
             }
         }
     }
@@ -163,12 +166,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let shot = std::env::var("SONKORE_SCREENSHOT").ok();
     let offscreen = shot.as_ref().map(|_| screenshot::install());
     // A see-through, frameless window: rounded corners, our own title bar.
-    let renderer = std::env::var("SONKORE_RENDERER").unwrap_or_else(|_| "software".into());
     if offscreen.is_none() {
-        slint::BackendSelector::new()
-            .backend_name("winit".into())
-            .renderer_name(renderer)
-            .with_winit_window_attributes_hook(|attributes| {
+        gui::OnDesktop::new()
+            .with_attributes(|attributes| {
                 let attributes = attributes.with_transparent(true).with_decorations(false).with_title("Sonkore");
                 desktop_identity(attributes)
             })
@@ -194,8 +194,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let window = MainWindow::new()?;
-    // Slint's own texts (@tr): its bundle exists once a component does.
-    i18n::select_slint();
+    // The design's own texts (@say): they are there once a component is.
+    i18n::select_interface();
     // Hinted text widths for what is sized from its text (pills, tabs).
     equalizer_ui::install_metrics(&window);
     // The size (and maximized state) it had last time, in the stored format.
@@ -206,14 +206,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // The decorated ground, painted once the change is through (several
     // properties change together when the theme is applied).
     {
-        let weak = window.as_weak();
+        let weak = window.weak();
         let pending = Rc::new(std::cell::Cell::new(false));
         window.global::<App>().on_ground_changed(move || {
             if pending.replace(true) {
                 return;
             }
             let (weak, pending) = (weak.clone(), pending.clone());
-            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            gui::Timer::once(std::time::Duration::ZERO, move || {
                 pending.set(false);
                 if let Some(w) = weak.upgrade() {
                     paint::refresh_backdrop(&w);
@@ -223,14 +223,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     // The waveform seek bar: painted again once the change is through.
     {
-        let weak = window.as_weak();
+        let weak = window.weak();
         let pending = Rc::new(std::cell::Cell::new(false));
         let again = Rc::new(move || {
             if pending.replace(true) {
                 return;
             }
             let (weak, pending) = (weak.clone(), pending.clone());
-            slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            gui::Timer::once(std::time::Duration::ZERO, move || {
                 pending.set(false);
                 if let Some(w) = weak.upgrade() {
                     paint::refresh_wave(&w);
@@ -258,7 +258,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         });
     }
     if let Some(g) = restored {
-        window.window().set_size(slint::LogicalSize::new(g.width as f32, g.height as f32));
+        window.window().set_size(gui::LogicalSize::new(g.width as f32, g.height as f32));
     }
     let start_compact = controller.ctx.settings.borrow().flag("ui/compactMode", false);
     if start_compact {
@@ -270,7 +270,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let (Some(path), Some(off)) = (shot, offscreen) {
         // A press on the title bar goes the way it goes on screen (the
         // compositor's drag is a no-op here; the release fix is not).
-        let weak = window.as_weak();
+        let weak = window.weak();
         window.global::<WindowActions>().on_start_move(move || {
             if let Some(w) = weak.upgrade() {
                 window_drag::start_move(&w);
@@ -284,13 +284,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     connect_window_actions(&window, &controller, &mini, &extras);
     window.show()?;
     // Files dropped on the window, on Wayland (winit has no drops there).
-    dropped::watch_wayland(window.as_weak());
+    dropped::watch_wayland(window.weak());
     if !start_compact && restored.is_some_and(|g| g.maximized) {
         window.window().set_maximized(true);
         window.global::<WindowActions>().set_maximized(true);
     }
     controller.play_files(files);
-    let weak = window.as_weak();
+    let weak = window.weak();
     // A new screen scale (the window moved to another screen, the desktop's
     // setting): the covers, the ground and the waveform at the new pixels.
     let last_scale = std::cell::Cell::new(window.window().scale_factor());
@@ -313,13 +313,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     // Runs until Quit (not when the window hides: it may go to the tray).
-    slint::run_event_loop_until_quit()?;
+    gui::run_loop()?;
     drop(extras);
     controller.shutdown();
     Ok(())
 }
 
-use slint::Model;
+use gui::Model;
 
 /// The title bar's buttons and edges, through winit.
 fn connect_window_actions(
@@ -329,13 +329,13 @@ fn connect_window_actions(
     extras: &Rc<extras::Extras>,
 ) {
     let actions = window.global::<WindowActions>();
-    let weak = window.as_weak();
+    let weak = window.weak();
     actions.on_minimize(move || {
         if let Some(w) = weak.upgrade() {
             crate::window_drag::minimize(&w);
         }
     });
-    let weak = window.as_weak();
+    let weak = window.weak();
     actions.on_toggle_maximize(move || {
         if let Some(w) = weak.upgrade() {
             let on = !w.window().is_maximized();
@@ -343,7 +343,7 @@ fn connect_window_actions(
             w.global::<WindowActions>().set_maximized(on);
         }
     });
-    let weak = window.as_weak();
+    let weak = window.weak();
     let c = controller.clone();
     let m = mini.clone();
     let x = Rc::downgrade(extras);
@@ -372,17 +372,17 @@ fn connect_window_actions(
         if let Some(w) = weak.upgrade() {
             let _ = w.hide();
         }
-        let _ = slint::quit_event_loop();
+        let _ = gui::quit_loop();
     });
     // The desktop's close (Alt+F4, the taskbar) goes the same way.
-    let weak = window.as_weak();
-    window.window().on_close_requested(move || {
+    let weak = window.weak();
+    window.window().on_close(move || {
         if let Some(w) = weak.upgrade() {
             w.global::<WindowActions>().invoke_close();
         }
-        slint::CloseRequestResponse::KeepWindowShown
+        gui::OnClose::Stay
     });
-    let weak = window.as_weak();
+    let weak = window.weak();
     actions.on_start_move(move || {
         if let Some(w) = weak.upgrade() {
             if crate::window_drag::start_move(&w) {
@@ -390,7 +390,7 @@ fn connect_window_actions(
             }
         }
     });
-    let weak = window.as_weak();
+    let weak = window.weak();
     actions.on_start_resize(move |edge| {
         if let Some(w) = weak.upgrade() {
             crate::window_drag::start_resize(&w, edge.as_str());

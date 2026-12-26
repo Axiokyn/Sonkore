@@ -1,0 +1,15 @@
+# The last session's track, before it plays: its whole length is shown (it said
+# 0:00, with the bar at the start) and a click on the bar goes there (it went
+# back to the start). Window of 1320x840 logical px.
+prepare python3 {repo}/tools/last-session.py {rt}/p/data/sonkore 1
+state tracks=12
+state loaded=false
+state position=1.0
+state bar-total=0:05
+capture restored
+click 607 817             # the middle of the seek bar
+state position=2.5
+state loaded=false
+key space
+state playing=true
+state position>2.6 5

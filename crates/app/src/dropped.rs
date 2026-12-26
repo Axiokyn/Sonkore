@@ -15,7 +15,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use slint::winit_030::winit;
+use gui::native::winit;
 use sonkore_library::{cue, metadata};
 
 /// What is dragged over the window, or dropped on it.
@@ -92,7 +92,7 @@ pub fn winit_event(event: &winit::event::WindowEvent) {
     use winit::event::WindowEvent;
     let schedule = |g: &mut (Vec<PathBuf>, Vec<PathBuf>, bool)| {
         if !std::mem::replace(&mut g.2, true) {
-            slint::Timer::single_shot(std::time::Duration::ZERO, flush_gathered);
+            gui::Timer::once(std::time::Duration::ZERO, flush_gathered);
         }
     };
     match event {
@@ -137,17 +137,17 @@ fn flush_gathered() {
 /// manager. The winit window exists once the event loop runs: asked for
 /// then (every 100 ms, for 5 s).
 #[cfg(target_os = "linux")]
-pub fn watch_wayland(window: slint::Weak<crate::MainWindow>) {
+pub fn watch_wayland(window: gui::Weak<crate::MainWindow>) {
     watch_wayland_try(window, 50);
 }
 
 #[cfg(target_os = "linux")]
-fn watch_wayland_try(window: slint::Weak<crate::MainWindow>, tries: u32) {
-    use slint::ComponentHandle;
-    use slint::winit_030::WinitWindowAccessor;
+fn watch_wayland_try(window: gui::Weak<crate::MainWindow>, tries: u32) {
+    use gui::Handle;
+    use gui::native::DesktopWindow;
     use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
     let Some(w) = window.upgrade() else { return };
-    let handles = w.window().with_winit_window(|w| {
+    let handles = w.window().with_desktop_window(|w| {
         let display = match w.display_handle().ok()?.as_raw() {
             RawDisplayHandle::Wayland(d) => d.display.as_ptr() as usize,
             _ => return None,
@@ -167,16 +167,14 @@ fn watch_wayland_try(window: slint::Weak<crate::MainWindow>, tries: u32) {
         // X11: winit's own events.
         Some(None) => {}
         None if tries > 0 => {
-            slint::Timer::single_shot(std::time::Duration::from_millis(100), move || {
-                watch_wayland_try(window, tries - 1)
-            });
+            gui::Timer::once(std::time::Duration::from_millis(100), move || watch_wayland_try(window, tries - 1));
         }
         None => {}
     }
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn watch_wayland(_window: slint::Weak<crate::MainWindow>) {}
+pub fn watch_wayland(_window: gui::Weak<crate::MainWindow>) {}
 
 #[cfg(target_os = "linux")]
 mod wayland {
@@ -249,7 +247,7 @@ mod wayland {
     }
 
     fn send(event: DropEvent) {
-        let _ = slint::invoke_from_event_loop(move || super::emit(event));
+        let _ = gui::on_main_thread(move || super::emit(event));
     }
 
     impl Dispatch<WlDataDevice, ()> for State {

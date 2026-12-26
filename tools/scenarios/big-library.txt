@@ -1,0 +1,53 @@
+# 20,000 tracks: the pages, the search and the lists answer as fast as with
+# twelve. Window of 1320x840 logical px. (The files do not exist: nothing plays.)
+prepare python3 {repo}/tools/big-library.py {rt}/p/data/sonkore/library.json 20000
+state tracks=20000 10
+state page=tracks
+wait 1
+wheel 800 400 60
+wheel 800 400 60
+wheel 800 400 60
+wheel 800 400 60
+wheel 800 400 600
+wheel 800 400 600
+wheel 800 400 600
+wheel 800 400 -60
+wheel 800 400 -60
+wheel 800 400 -600
+wait 0.6
+capture tracks
+latency albums 400
+click 73 221
+state page=albums
+wait 0.5
+wheel 800 400 60
+wheel 800 400 60
+wheel 800 400 60
+wheel 800 400 600
+wheel 800 400 600
+wheel 800 400 -60
+wait 0.6
+capture albums
+latency artists 400
+click 73 260
+state page=artists
+wait 0.5
+wheel 800 400 60
+wheel 800 400 600
+wait 0.6
+capture artists
+latency tracks 400
+click 73 145
+state page=tracks
+click 785 23
+latency search-key 400
+key n
+latency search-key-2 400
+key i
+latency search-key-3 400
+key g
+state search=nig
+wait 0.6
+capture search
+sh python3 {repo}/tools/memory.py {pid} big
+cpu still 3

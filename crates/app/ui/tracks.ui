@@ -1,0 +1,599 @@
+// The track lists: a header with the columns'
+// titles (a click sorts), rows rounded at both ends, the number (or the
+// playing bars, or play under the pointer), the cover, the cells, the
+// format as a badge, the heart.
+
+import { Theme } from "theme.ui";
+import { Icons } from "icons.ui";
+import { Badge, PillButton, OverlayScrollBar, LongList } from "controls.ui";
+import { App, Column, TrackRow, Cell } from "data.ui";
+import { Menus } from "pagedata.ui";
+import { TurnedIcons } from "pagekit.ui";
+import { PlayingBars } from "sidebar.ui";
+import { WindowActions } from "chrome.ui";
+
+// The column header: at the top of the page's panel the
+// panel's top, edge to edge, a hairline under it (joined); elsewhere a soft
+// rounded band of its own. The sort button over the numbers (sortable
+// lists), each column's title (click: sort; right-click: the columns).
+component Header is Box {
+    given <length> leading;      // the rows' origin + the number column
+    given <length> cover;
+    given <bool> joined: true;
+    given <bool> sortable: true;
+    given <length> origin;       // the rows' left edge
+    given <length> corner: 14px; // joined: the panel's corner (0 under the filters)
+    height: Theme.list-density == "list" ? 28px : 34px;
+    if root.joined: Box {
+        background: Theme.surface;
+        radius-top-left: root.corner;
+        Box {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Theme.border;
+        }
+    }
+    if !root.joined: Box {
+        roundness: Theme.radius-small + 2px;
+        background: Theme.surface;
+        border-width: 1px;
+        border-color: Theme.text.with-opacity(Theme.dark ? 0.05 : 0.08);
+    }
+    // Right-click anywhere on it: the columns.
+    Touch {
+        mouse(e) => {
+            if (e.kind == MouseKind.up && e.button == MouseButton.right) {
+                Menus.anchor-x = self.window-position.x + self.mouse-x;
+                Menus.anchor-y = self.window-position.y + self.mouse-y;
+                App.columns-menu();
+            }
+        }
+    }
+    // The sort button in the number column's head: the orders that are not
+    // a column (folder, added…).
+    if root.sortable: sort := Touch {
+        own <length> side: min(28px, root.height - 4px);
+        x: root.origin + (36px - self.side) / 2;
+        y: (root.height - self.side) / 2;
+        width: self.side;
+        height: self.side;
+        cursor: pointer;
+        clicked => {
+            Menus.anchor-x = root.window-position.x + root.origin;
+            Menus.anchor-y = root.window-position.y;
+            Menus.anchor-width = root.width;
+            Menus.anchor-height = root.height;
+            App.sort-menu();
+        }
+        Box {
+            roundness: self.height / 2;
+            background: sort.under-mouse ? Theme.hover : transparent;
+        }
+        Image {
+            x: floor((sort.side / 2 - 0.5px) / 1px) * 1px - 6px;
+            y: floor((sort.side / 2 - 0.5px) / 1px) * 1px - 6px;
+            width: 14px;
+            height: 14px;
+            source: Icons.sort;
+            recolor: App.sort-key != "" ? Theme.accent : sort.under-mouse ? Theme.text : Theme.text-dim;
+        }
+    }
+    // A divider dragged (its column), a column carried.
+    own <int> resizing: -1;
+    own <length> start-width;
+    own <length> press-abs;
+    own <int> press-col: -1;
+    own <bool> moving;
+    own <length> press-x;
+    own <length> drag-x;
+    own <length> grab;
+    own <length> left: root.leading + root.cover;
+    Across {
+        padding-left: root.left;
+        for c[i] in App.columns: Box {
+            own <bool> sorted: root.sortable && App.sort-key == c.key;
+            width: c.width;
+            opacity: root.moving && root.press-col == i ? 0.3 : 1;
+            ha := Touch {
+                cursor: root.moving ? Cursor.grabbing : pointer;
+                // The pointer in the header's terms.
+                own <length> hx: self.window-position.x - root.window-position.x + self.mouse-x;
+                mouse(e) => {
+                    if (e.kind == MouseKind.down && e.button == MouseButton.left) {
+                        root.press-col = i;
+                        root.press-x = self.hx;
+                    } else if (e.kind == MouseKind.up && e.button == MouseButton.left) {
+                        if (root.moving) {
+                            App.column-move(i, App.column-target(root.drag-x + root.grab - root.left));
+                        } else if (root.press-col == i && self.under-mouse && root.sortable) {
+                            App.sort-by(c.key);
+                        }
+                        root.moving = false;
+                        root.press-col = -1;
+                    } else if (e.kind == MouseKind.up && e.button == MouseButton.right) {
+                        Menus.anchor-x = self.window-position.x + self.mouse-x;
+                        Menus.anchor-y = self.window-position.y + self.mouse-y;
+                        App.columns-menu();
+                    }
+                }
+                moved => {
+                    if (self.pressed && root.press-col == i) {
+                        if (!root.moving && abs(self.hx - root.press-x) > 8px) {
+                            root.moving = true;
+                            root.grab = root.press-x - (root.left + c.x);
+                        }
+                        if (root.moving) {
+                            root.drag-x = self.hx - root.grab;
+                        }
+                    }
+                }
+            }
+            if (ha.under-mouse && root.resizing < 0 && !root.moving) || (ha.pressed && !root.moving): Box {
+                x: 3px;
+                y: 4px;
+                width: parent.width - 6px;
+                height: parent.height - 8px;
+                roundness: Theme.radius-small;
+                background: ha.pressed ? Theme.surface-hi : Theme.hover;
+            }
+            Across {
+                padding-left: 12px;
+                padding-right: 12px;
+                spacing: 4px;
+                align: start;
+                if c.key != "favorite": Text {
+                    text: c.title;
+                    font-size: 11px;
+                    font-weight: 500;
+                    color: sorted ? Theme.accent : Theme.text-dim;
+                    align-down: center;
+                    overflow: cut-short;
+                }
+                if c.key == "favorite": Image {
+                    source: Icons.heart-filled;
+                    width: 11px;
+                    height: 11px;
+                    y: floor(parent.height / 2 / 1px) * 1px - 5px;
+                    recolor: sorted ? Theme.accent : Theme.text-dim;
+                }
+                if sorted: Image {
+                    source: App.sort-descending ? Icons.chevron-down : TurnedIcons.chevron-up;
+                    width: 11px;
+                    height: 11px;
+                    y: floor(parent.height / 2 / 1px) * 1px - 5px;
+                    recolor: Theme.accent;
+                }
+            }
+        }
+    }
+    // The dividers, also the resize grips (8 px either side); not the last
+    // column's. Hidden while a column is carried.
+    for c[i] in App.columns: Touch {
+        x: root.left + c.x + c.width - 8px;
+        width: 16px;
+        visible: i < App.columns.length - 1 && !root.moving;
+        enabled: self.visible;
+        cursor: ew-resize;
+        mouse(e) => {
+            if (e.kind == MouseKind.down && e.button == MouseButton.left) {
+                root.resizing = i;
+                root.start-width = c.width;
+                root.press-abs = self.window-position.x + self.mouse-x;
+            } else if (e.kind == MouseKind.up && e.button == MouseButton.left) {
+                root.resizing = -1;
+            }
+        }
+        moved => {
+            if (self.pressed && root.resizing == i) {
+                App.column-resize(i, root.start-width + (self.window-position.x + self.mouse-x - root.press-abs), false);
+            }
+        }
+        clicked-twice => { App.column-reset-width(i); }
+        own <bool> lit: self.under-mouse || root.resizing == i;
+        Box {
+            x: (parent.width - self.width) / 2;
+            width: parent.lit ? 2px : 1px;
+            height: parent.lit ? root.height - 8px : root.height * 0.42;
+            y: (root.height - self.height) / 2;
+            roundness: 1px;
+            background: parent.lit ? Theme.accent : Theme.border;
+        }
+    }
+    // The column being carried, and where it would land.
+    if root.moving && root.press-col >= 0: Box {
+        x: root.drag-x;
+        y: 3px;
+        width: App.columns[root.press-col].width;
+        height: root.height - 6px;
+        roundness: Theme.radius-small;
+        border-width: 1px;
+        border-color: Theme.accent;
+        background: Theme.surface-hi;
+        opacity: 0.95;
+        Text {
+            x: 12px;
+            width: parent.width - 24px;
+            text: App.columns[root.press-col].title.in-capitals();
+            font-size: 10px;
+            font-weight: 700;
+            letter-spacing: 1.2px;
+            color: Theme.text;
+            align-down: center;
+            overflow: cut-short;
+        }
+    }
+    if root.moving && root.press-col >= 0: Box {
+        own <int> target: App.column-target(root.drag-x + root.grab - root.left);
+        own <length> edge: self.target < App.columns.length ? App.columns[self.target].x
+            : App.columns[App.columns.length - 1].x + App.columns[App.columns.length - 1].width;
+        x: root.left + self.edge - 1px;
+        width: 3px;
+        roundness: 1.5px;
+        background: Theme.accent;
+    }
+}
+
+component Row is Box {
+    given <TrackRow> track;
+    given <int> index;
+    given <length> leading;
+    given <length> cover;
+    own <bool> list: Theme.list-density == "list";
+    own <bool> hovered: area.under-mouse;
+    height: Theme.row-pitch;
+    // The ground, rounded at its two ends (one piece per row).
+    Box {
+        y: 0;
+        height: Theme.row-height;
+        roundness: root.list ? 0 : Theme.radius-small;
+        background: root.track.playing ? Theme.accent.with-opacity(Theme.dark ? 0.11 : 0.08)
+                  : root.track.selected ? Theme.accent.with-opacity(Theme.dark ? 0.045 : 0.035)
+                  : root.hovered ? Theme.hover.with-opacity(0.35)
+                  : Theme.alternate-rows && mod(root.index, 2) == 1 ? Theme.text.with-opacity(Theme.dark ? 0.025 : 0.03)
+                  : transparent;
+    }
+    // A press on a selected row keeps the selection until let go (it may
+    // be dragged); past 10 px the selected tracks are carried.
+    own <bool> deferred;
+    own <length> press-x;
+    own <length> press-y;
+    area := Touch {
+        y: 0;
+        height: Theme.row-height;
+        cursor: App.dragging ? Cursor.grabbing : Cursor.default;
+        mouse(e) => {
+            if (e.kind == MouseKind.down && e.button == MouseButton.left) {
+                App.focus-request += 1;
+                root.press-x = self.mouse-x;
+                root.press-y = self.mouse-y;
+                root.deferred = root.track.selected && !e.modifiers.control && !e.modifiers.shift;
+                if (!root.deferred) {
+                    App.select-row(root.index, e.modifiers.control, e.modifiers.shift);
+                }
+            }
+            if (e.kind == MouseKind.up && e.button == MouseButton.left) {
+                if (App.dragging) {
+                    App.drop-tracks();
+                    App.dragging = false;
+                    App.drop-item = "";
+                    App.drop-area = "";
+                } else if (root.deferred) {
+                    App.select-row(root.index, false, false);
+                }
+                root.deferred = false;
+            }
+            if (e.kind == MouseKind.up && e.button == MouseButton.right) {
+                App.row-menu(root.index, self.window-position.x + self.mouse-x, self.window-position.y + self.mouse-y);
+            }
+        }
+        clicked-twice => { App.activate-row(root.index); }
+        // A wheel's notch (60 px from winit's line delta) scrolls
+        // ui/wheelStep px, eased; a touchpad's pixels go to the list as they are.
+        wheeled(e) => {
+            if (e.delta-y != 0 && mod(round(e.delta-y / 1px), 60) == 0) {
+                App.wheel-amount = -e.delta-y / 60px * App.wheel-step;
+                App.wheel-serial += 1;
+                return accept;
+            }
+            reject
+        }
+        moved => {
+            if (self.pressed) {
+                if (!App.dragging && (abs(self.mouse-x - root.press-x) > 10px || abs(self.mouse-y - root.press-y) > 10px)) {
+                    App.dragging = true;
+                    App.drag-started();
+                }
+                if (App.dragging) {
+                    App.drag-x = self.window-position.x + self.mouse-x;
+                    App.drag-y = self.window-position.y + self.mouse-y;
+                }
+            }
+        }
+    }
+    // The number, the playing bars, or play under the pointer.
+    Box {
+        x: 0;
+        y: 0;
+        width: root.leading;
+        height: Theme.row-height;
+        if root.hovered: Image {
+            width: root.list ? 10px : 13px;
+            height: self.width;
+            source: root.track.playing && App.playing ? Icons.pause : Icons.play;
+            recolor: Theme.text;
+        }
+        if !root.hovered && root.track.playing: PlayingBars {
+        }
+        if !root.hovered && !root.track.playing: Text {
+            text: root.track.number;
+            font-family: Theme.tnum-family;
+            font-size: 11px;
+            color: Theme.text-faint;
+            align-across: center;
+            align-down: center;
+        }
+        Touch {
+            cursor: pointer;
+            // The playing row's pause / play (the icon shown); another plays.
+            clicked => {
+                if (root.track.playing) {
+                    App.toggle-play();
+                } else {
+                    App.activate-row(root.index);
+                }
+            }
+        }
+    }
+    if root.cover > 0: Box {
+        own <length> side: Theme.list-density == "spacious" ? 52px : 40px;
+        x: root.leading;
+        y: (Theme.row-height - self.side) / 2;
+        width: self.side;
+        height: self.side;
+        roundness: Theme.radius-small;
+        background: Theme.surface-hi;
+        border-width: root.track.has-cover ? 0 : 1px;
+        border-color: Theme.border;
+        clip: true;
+        if root.track.has-cover: Image {
+            source: root.track.cover;
+            width: parent.width;
+            height: parent.height;
+            fitting: Fit.cover;
+        }
+        if !root.track.has-cover: Image {
+            width: 14px;
+            height: 14px;
+            source: Icons.music;
+            recolor: Theme.text-faint;
+        }
+    }
+    Across {
+        x: root.leading + root.cover;
+        y: 0;
+        height: Theme.row-height;
+        for c[i] in App.columns: Box {
+            width: c.width;
+            if c.key == "favorite" && (root.track.favorite || root.hovered): Image {
+                x: 12px;
+                width: root.list ? 12px : 15px;
+                height: self.width;
+                source: root.track.favorite ? Icons.heart-filled : Icons.heart-empty;
+                recolor: root.track.favorite ? Theme.accent : Theme.text-dim;
+                Touch {
+                    cursor: pointer;
+                    clicked => { App.toggle-favorite(root.index); }
+                }
+            }
+            if c.badge && !root.list && root.track.cells[i].text != "": Badge {
+                x: 12px;
+                text: root.track.cells[i].text;
+                border: 0.5px;
+                tone: root.track.cells[i].special ? Theme.accent : Theme.text-dim;
+            }
+            if c.key != "favorite" && !(c.badge && !root.list): Down {
+                padding-left: 12px;
+                padding-right: 12px;
+                align: center;
+                spacing: 2px;
+                Text {
+                    text: root.track.cells[i].text;
+                    font-family: c.key == "title" ? Theme.font-family : Theme.tnum-family;
+                    font-size: (c.key == "title" || i == 0) && Theme.list-density != "list" && Theme.list-density != "compact" ? 14px : 13px;
+                    font-weight: (c.key == "title" || i == 0) && !root.list ? 500 : 400;
+                    color: root.track.missing ? Theme.text-faint : root.track.playing && (c.key == "title" || i == 0) ? Theme.accent
+                         : i == 0 || c.key == "title" ? Theme.text : Theme.text-dim;
+                    overflow: cut-short;
+                }
+                if c.key == "title" && root.track.artist-line != "": Text {
+                    text: root.track.artist-line;
+                    font-size: 12px;
+                    color: Theme.text-dim;
+                    overflow: cut-short;
+                }
+            }
+        }
+    }
+}
+
+// `joined`: at the top of the page's panel (Tracks, Favorites, Folders):
+// the header edge to edge, the rows 4 px in (and 4 px short of the right
+// edge). Elsewhere the header is a band
+// 2 px down, 12 px short of the right edge, the rows from the left edge.
+// `sortable`: the lists with a filter sort by their header and the sort
+// button; the queue and the playlists keep their order.
+export component TrackTable is Box {
+    given <bool> joined: true;
+    given <bool> sortable: true;
+    given <length> corner: 14px;     // the joined header's top-left corner
+    own <length> inset: root.joined ? 4px : 0px;
+    own <length> leading: 36px; // in every density
+    own <length> cover: App.cover-width;
+    // The rows' viewport: the view less its inset. Joined, the row's ground
+    // goes on to 4 px from the right edge, as from the left (that edge is
+    // the window's, under its outline: 4 px from the outline); with a scroll
+    // bar, it stops 4 px before the bar's 10 px instead (the bar never over
+    // the row), and the cells fill it. Else the ground stops 14 px short and
+    // the cells 8 px before it.
+    own <length> viewport: root.width - root.inset;
+    // The outline as drawn: each ring's border is whole screen pixels
+    // (crates/gui, at least 1). Counted as 1 px, the
+    // scroll bar's last pixel went under it at 150 %.
+    own <length> ring: max(1phx, round(1px / 1phx) * 1phx);
+    own <length> edge: WindowActions.maximized || Theme.window-outline-width == 0 ? 0px
+        : Theme.window-outline == "bold" ? max(1phx, round(2px / 1phx) * 1phx)
+        : Theme.window-outline-width - 1px + root.ring;
+    own <length> ground: max(0px, root.viewport - (root.joined ? (root.range > 0 ? 14px : 4px) + root.edge : 14px));
+    own <length> cells: root.joined ? root.ground : max(0px, root.ground - 8px);
+    own <length> list-offset;           // the list's content-y
+    changed cells => { App.list-resized(self.cells); }
+    init => { App.list-resized(self.cells); }
+    // A new density or the covers switched lays
+    // the columns out again (the cover column comes and goes with them).
+    own <bool> look-covers: Theme.list-covers;
+    own <string> look-density: Theme.list-density;
+    changed look-covers => { App.list-look-changed(); }
+    changed look-density => { App.list-look-changed(); }
+    header := Header {
+        x: 0;
+        y: root.joined ? 0px : 2px;
+        width: root.joined ? root.width : max(0px, root.width - 12px);
+        origin: root.inset;
+        leading: root.leading + root.inset;
+        cover: root.cover;
+        joined: root.joined;
+        sortable: root.sortable;
+        corner: root.corner;
+    }
+    own <length> top: header.y + header.height + 4px;
+    // The library's empty state (the other lists show nothing).
+    // The logo (a heart on Favorites), the title at
+    // 20 px, the text; the library's "Add music folder" under them.
+    own <bool> favorites: App.page == "favorites";
+    if App.rows.length == 0 && root.joined: Down {
+        y: root.top;
+        height: root.height - root.top;
+        padding-left: 24px;
+        padding-right: 24px;
+        align: center;
+        spacing: root.favorites ? 10px : 14px;
+        Across {
+            align: center;
+            if !root.favorites: Image { source: Icons.logo; width: 72px; height: 72px; }
+            if root.favorites: Image { source: Icons.heart; width: 48px; height: 48px; recolor: Theme.text-faint; }
+        }
+        Text {
+            text: App.empty-title;
+            font-size: 20px;
+            font-weight: 600;
+            color: Theme.text;
+            align-across: center;
+        }
+        if App.empty-text != "": Text {
+            text: App.empty-text;
+            font-size: Theme.font-body;
+            color: Theme.text-dim;
+            align-across: center;
+            wrap: words;
+        }
+        if !root.favorites: Across {
+            align: center;
+            padding-top: 6px;
+            PillButton {
+                has-icon: true;
+                icon: Icons.folder-plus;
+                text: @say("TracksPage" => "Add music folder");
+                primary: true;
+                clicked => { App.add-folder(); }
+            }
+        }
+    }
+    list := LongList {
+        visible: App.rows.length > 0;
+        y: root.top;
+        height: root.height - root.top;
+        // Carried rows over a reorderable list: the boundary nearest the
+        // pointer, shown as a line.
+        own <bool> over: App.dragging && App.reorderable
+            && App.drag-x >= self.window-position.x && App.drag-x < self.window-position.x + self.width
+            && App.drag-y >= self.window-position.y && App.drag-y < self.window-position.y + self.height;
+        own <int> target: clamp(round((App.drag-y - self.window-position.y - self.content-y) / self.row-h), 0, App.rows.length);
+        changed over => {
+            App.drop-row = self.target;
+            if (self.over) { App.drop-area = "list"; } else if (App.drop-area == "list") { App.drop-area = ""; }
+        }
+        changed target => { App.drop-row = self.target; root.list-offset = self.content-y; }
+        changed content-y => { root.list-offset = self.content-y; }
+        // The keyboard's row (or "Show in library") scrolled into view.
+        own <int> reveal: App.reveal-serial;
+        own <length> row-h: Theme.row-pitch;
+        changed reveal => {
+            let top = App.reveal-row * self.row-h;
+            if (App.reveal-centred) {
+                self.content-y = -clamp(top - (self.visible-height - self.row-h) / 2, 0, max(0, self.content-height - self.visible-height));
+            } else if (top < -self.content-y) {
+                self.content-y = -top;
+            } else if (top + self.row-h > -self.content-y + self.visible-height) {
+                self.content-y = -(top + self.row-h - self.visible-height);
+            }
+        }
+        for row[i] in App.rows: Row {
+            x: root.inset;
+            width: root.ground;
+            track: row;
+            index: i;
+            leading: root.leading;
+            cover: root.cover;
+        }
+    }
+    // A wheel notch eases to its goal in 140 ms (cubic ease-out); notches
+    // during the ease add to the goal.
+    own <length> total-h: App.rows.length * (Theme.row-pitch);
+    own <length> range: max(0px, root.total-h - list.visible-height);
+    own <length> wheel-goal;
+    own <length> wheel-from;
+    own <duration> wheel-start;
+    own <bool> easing;
+    own <int> wheel: App.wheel-serial;
+    changed wheel => {
+        let from = root.easing ? root.wheel-goal : -list.content-y;
+        root.wheel-goal = clamp(from + App.wheel-amount, 0px, root.range);
+        root.wheel-from = -list.content-y;
+        root.wheel-start = time-now();
+        root.easing = true;
+    }
+    Timer {
+        interval: 8ms;
+        running: root.easing;
+        triggered => {
+            let t = min(1, (time-now() - root.wheel-start) / 140ms);
+            let k = 1 - pow(1 - t, 3);
+            list.content-y = -(root.wheel-from + (root.wheel-goal - root.wheel-from) * k);
+            if (t >= 1) { root.easing = false; }
+        }
+    }
+    // The overlay scroll bar.
+    // (Joined, inside the window's outline.)
+    if root.range > 0: OverlayScrollBar {
+        x: root.width - (root.joined ? root.edge : 0px) - 10px;
+        y: list.y;
+        width: 10px;
+        height: list.height;
+        position: -list.content-y;
+        page: list.visible-height;
+        range: root.range;
+        scroll-to(y) => {
+            root.easing = false;
+            list.content-y = -clamp(y, 0px, root.range);
+        }
+    }
+    // Where carried rows would land.
+    if App.dragging && App.drop-area == "list" && App.drop-item == "": Box {
+        x: root.inset;
+        width: root.ground;
+        y: root.top + root.list-offset + App.drop-row * (Theme.row-pitch) - 1px;
+        height: 2px;
+        roundness: 1px;
+        background: Theme.accent;
+    }
+}

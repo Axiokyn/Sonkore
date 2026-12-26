@@ -1,0 +1,52 @@
+// Files dragged over the window (src/dropped.rs, src/drop_files.rs): the
+// window dims, a rounded frame in the accent 12 px in, and in its middle an
+// arrow and what the drop will do.
+
+import { Theme } from "theme.ui";
+import { Icons } from "icons.ui";
+
+export global Drops {
+    given <bool> shown;
+    given <string> hint;
+}
+
+export component DropOverlay is Box {
+    given <length> corner;
+    roundness: root.corner;
+    background: Theme.bg.with-opacity(0.82);
+    // Under it nothing takes the pointer meanwhile.
+    Touch { }
+    Box {
+        x: 12px;
+        y: 12px;
+        width: root.width - 24px;
+        height: root.height - 24px;
+        roundness: max(Theme.radius, root.corner - 12px);
+        border-width: 2px;
+        border-color: Theme.accent;
+        background: Theme.accent-soft;
+    }
+    Down {
+        x: 24px;
+        width: root.width - 48px;
+        align: center;
+        spacing: 12px;
+        Across {
+            align: center;
+            Image {
+                width: 40px;
+                height: 40px;
+                source: Icons.download;
+                recolor: Theme.accent;
+            }
+        }
+        Text {
+            text: Drops.hint;
+            font-size: 17px;
+            font-weight: 600;
+            color: Theme.text;
+            align-across: center;
+            wrap: words;
+        }
+    }
+}

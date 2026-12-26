@@ -63,7 +63,7 @@ impl Spectrum {
 pub struct View {
     pub meter: crate::paint::SpectrumMeter,
     pub last: Option<std::time::Instant>,
-    pub timer: slint::Timer,
+    pub timer: gui::Timer,
     /// The playing bars' clock.
     pub clock: std::time::Instant,
 }

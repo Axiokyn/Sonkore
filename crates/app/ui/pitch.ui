@@ -1,0 +1,628 @@
+// The Pitch & tempo window: SoundTouch on
+// or off, pitch / tempo / rate to seven decimals, the step of − and +, and
+// SoundTouch's own settings. Rust (pitch_ui.rs) fills `PitchUi` and answers
+// its callbacks.
+
+import { Theme } from "theme.ui";
+import { Icons } from "icons.ui";
+import { WindowActions, WindowOutline, ResizeGrips } from "chrome.ui";
+import { AppWindowBar, Card, LSwitch, StatusCard, Pill, ComboBox, Caps, WindowGround, TextMetrics } from "panels.ui";
+
+export global PitchUi {
+    given <bool> enabled;
+    given <string> subtitle;
+    // Pitch, tempo and rate as shown ("-0.3176660"), and whether − / + apply.
+    given <string> pitch-text: "0.0000000";
+    given <string> tempo-text: "1.0000000";
+    given <string> rate-text: "1.0000000";
+    given <bool> pitch-down: true;
+    given <bool> pitch-up: true;
+    given <bool> tempo-down: true;
+    given <bool> tempo-up: true;
+    given <bool> rate-down: true;
+    given <bool> rate-up: true;
+    given <string> pitch-hint;
+    given <string> tempo-hint;
+    given <string> rate-hint;
+    // The A that is heard, pitch and rate counted, and how far from 440 Hz.
+    given <string> tuning-text;
+    given <string> tuning-hint;
+    given <[string]> steps;
+    given <int> step-index;
+    given <string> step-text;           // "0.000001", for the tooltips
+    given <bool> aa-filter;
+    given <int> aa-length: 64;
+    given <bool> quick-seek;
+    given <int> sequence-ms;
+    given <int> seek-window-ms;
+    given <int> overlap-ms: 8;
+
+    callback set-enabled(bool);
+    // "pitch" | "tempo" | "rate": a text typed (valid or not), Enter / focus
+    // out, − / + (direction).
+    callback typed(string, string);
+    callback finished(string, string);
+    callback nudge(string, int);
+    pure callback valid(string, string) -> bool;
+    callback set-step(int);
+    callback set-aa-filter(bool);
+    callback set-aa-length(int);
+    callback set-quick-seek(bool);
+    callback set-sequence-ms(int);
+    callback set-seek-window-ms(int);
+    callback set-overlap-ms(int);
+    callback reset();
+    callback done();
+}
+
+// The − or the + inside a number field: only its icon until the pointer is on
+// it; held down it repeats (after 350 ms, every `pace`).
+component StepButton is Box {
+    given <image> icon;
+    given <bool> enabled: true;
+    given <duration> pace;
+    callback step();
+    width: self.height;
+    own <bool> hot: area.under-mouse && root.enabled;
+    background: root.hot && area.pressed ? Theme.border : root.hot ? Theme.hover : transparent;
+    Image {
+        x: round((root.width - 14px) / 2 / 1px) * 1px;
+        y: round((root.height - 14px) / 2 / 1px) * 1px;
+        width: 14px;
+        height: 14px;
+        source: root.icon;
+        recolor: !root.enabled ? Theme.text-faint.with-opacity(0.5) : root.hot ? Theme.text : Theme.text-dim;
+    }
+    area := Touch {
+        enabled: root.enabled;
+        cursor: pointer;
+        mouse(e) => {
+            if (e.kind == MouseKind.down && e.button == MouseButton.left) {
+                root.step();
+                repeat.interval = 350ms;
+                repeat.running = true;
+            } else if (e.kind == MouseKind.up) {
+                repeat.running = false;
+            }
+        }
+    }
+    repeat := Timer {
+        running: false;
+        interval: 350ms;
+        triggered => {
+            self.interval = root.pace;
+            if (area.pressed && root.enabled) { root.step(); } else { self.running = false; }
+        }
+    }
+}
+
+// What every number of this window looks like, as tall and round as a
+// ComboBox:  ( −      value      + ). The text goes inside, `side` in.
+component Stepper is Box {
+    given <bool> focused;
+    given <bool> can-down;
+    given <bool> can-up;
+    given <duration> pace: 35ms;
+    shown <length> side: self.height;
+    callback step(int);
+    height: Theme.control-height;
+    roundness: Theme.radius <= 2px ? Theme.radius-small : min(self.height / 2, Theme.radius);
+    background: Theme.surface-hi;
+    border-width: 1px;
+    border-color: root.focused ? Theme.accent : Theme.border;
+    StepButton {
+        x: 3px;
+        y: 3px;
+        height: root.height - 6px;
+        roundness: max(2px, root.roundness - 3px);
+        icon: Icons.minus;
+        enabled: root.can-down;
+        pace: root.pace;
+        step => { root.step(-1); }
+    }
+    StepButton {
+        x: root.width - self.width - 3px;
+        y: 3px;
+        height: root.height - 6px;
+        roundness: max(2px, root.roundness - 3px);
+        icon: Icons.plus;
+        enabled: root.can-up;
+        pace: root.pace;
+        step => { root.step(1); }
+    }
+    @inside
+}
+
+// A precision field:  [label]  ( −   -0.3176660   st + )
+// The text is sent as typed when it is valid; it is re-formatted when the
+// field loses focus, so the caret never jumps.
+component PrecisionField is Box {
+    given <string> key;
+    given <string> label;
+    given <string> suffix;
+    given <string> value-text;
+    given <bool> can-down;
+    given <bool> can-up;
+    height: Theme.control-height;
+    Text {
+        x: 0;
+        width: 72px;
+        height: root.height;
+        align-down: center;
+        text: root.label;
+        font-size: 13px;
+        font-weight: 600;
+        color: PitchUi.enabled ? Theme.text : Theme.text-faint;
+    }
+    field := Stepper {
+        x: 78px;
+        width: root.width - 78px;
+        focused: input.has-keys;
+        can-down: root.can-down;
+        can-up: root.can-up;
+        step(by) => {
+            PitchUi.nudge(root.key, by);
+            input.text = root.value-text;
+        }
+        Text {
+            x: field.width - field.side - 4px - self.width;
+            width: self.wanted-width;
+            height: field.height;
+            align-down: center;
+            text: root.suffix;
+            font-size: 11px;
+            color: Theme.text-faint;
+        }
+        input := Input {
+            x: field.side;
+            width: field.width - 2 * field.side;
+            height: field.height;
+            align-across: center;
+            align-down: center;
+            one-line: true;
+            font-family: Theme.tnum-family;
+            font-size: 14px;
+            color: PitchUi.valid(root.key, self.text) ? Theme.text : Theme.warn;
+            selected-background: Theme.accent;
+            selected-color: Theme.on-accent;
+            init => { self.text = root.value-text; }
+            edited => { PitchUi.typed(root.key, self.text); }
+            accepted => {
+                PitchUi.finished(root.key, self.text);
+                self.text = root.value-text;
+            }
+            changed has-keys => {
+                if (!self.has-keys) { self.text = root.value-text; }
+            }
+            key-typed(e) => {
+                if (e.text == Key.Up || e.text == Key.Low) {
+                    PitchUi.nudge(root.key, e.text == Key.Up ? 1 : -1);
+                    self.text = root.value-text;
+                    return accept;
+                }
+                if (e.text == Key.Escape) {
+                    self.text = root.value-text;
+                    self.unfocus();
+                    return accept;
+                }
+                reject
+            }
+        }
+    }
+    changed value-text => {
+        if (!input.has-keys) { input.text = root.value-text; }
+    }
+}
+
+// A line under a field (11 px, dim, 78 px in).
+component Hint is Box {
+    given <string> text;
+    height: 14px;
+    Text {
+        x: 78px;
+        y: 0;
+        width: root.width - 78px;
+        text: root.text;
+        font-size: 11px;
+        color: Theme.text-dim;
+    }
+}
+
+// What the three fields give together: the A that is heard.
+component TuningRow is Box {
+    height: 28px;
+    Text {
+        x: 0;
+        width: 76px;
+        height: root.height;
+        align-down: center;
+        text: @say("EditSoundtouch" => "Tuning");
+        font-size: 13px;
+        font-weight: 600;
+        color: PitchUi.enabled ? Theme.text : Theme.text-faint;
+        overflow: cut-short;
+    }
+    Across {
+        x: 78px;
+        width: root.width - 78px;
+        height: root.height;
+        spacing: 10px;
+        Text {
+            align-down: center;
+            text: PitchUi.tuning-text;
+            font-family: Theme.tnum-family;
+            font-size: 15px;
+            font-weight: 600;
+            color: PitchUi.enabled ? Theme.accent : Theme.text-faint;
+        }
+        Text {
+            align-down: center;
+            grow-across: 1;
+            text: PitchUi.tuning-hint;
+            font-family: Theme.tnum-family;
+            font-size: 11px;
+            color: Theme.text-dim;
+        }
+    }
+}
+
+// A whole number with its unit; "auto" for 0 where that means automatic.
+component SettingSpin is Stepper {
+    given <int> value;
+    given <int> minimum;
+    given <int> maximum;
+    given <int> by: 1;
+    given <string> unit;
+    given <bool> auto-at-zero;
+    given <bool> enabled: true;
+    callback modified(int);
+    own <string> shown: root.auto-at-zero && root.value == 0 ? @say("EditSoundtouch" => "auto") : root.value + " " + root.unit;
+    focused: input.has-keys;
+    can-down: root.enabled && root.value > root.minimum;
+    can-up: root.enabled && root.value < root.maximum;
+    pace: 100ms;
+    step(way) => { root.move(way); }
+    function set(v: int) {
+        let c = clamp(v, root.minimum, root.maximum);
+        if (c != root.value) { root.modified(c); }
+    }
+    // Being written, the number follows: leaving the field sets what it says.
+    function move(way: int) {
+        root.set(root.value + way * root.by);
+        if (input.has-keys) { input.text = root.value; }
+    }
+    input := Input {
+        x: root.side;
+        width: root.width - 2 * root.side;
+        height: root.height;
+        align-across: center;
+        align-down: center;
+        one-line: true;
+        enabled: root.enabled;
+        font-family: Theme.tnum-family;
+        font-size: 13px;
+        color: root.enabled ? Theme.text : Theme.text-faint;
+        selected-background: Theme.accent;
+        selected-color: Theme.on-accent;
+        init => { self.text = root.shown; }
+        accepted => { self.unfocus(); }
+        // Focused: the bare number, to edit. Left: only a number changes the
+        // value. The shown text ("64 taps", "8 ms") is no number, and as-number
+        // gave 0: clicking in and out set the minimum.
+        changed has-keys => {
+            if (self.has-keys) {
+                self.text = root.value;
+            } else {
+                if (self.text.is-number()) {
+                    root.set(self.text.as-number());
+                }
+                self.text = root.shown;
+            }
+        }
+        key-typed(e) => {
+            if (e.text == Key.Up || e.text == Key.Low) {
+                root.move(e.text == Key.Up ? 1 : -1);
+                return accept;
+            }
+            if (e.text == Key.Escape) {
+                self.text = root.value;
+                self.unfocus();
+                return accept;
+            }
+            reject
+        }
+    }
+    changed shown => {
+        if (!input.has-keys) { input.text = root.shown; }
+    }
+}
+
+// LSwitch with its text: the text 10 px after the track; a click anywhere
+// on it toggles.
+component LabeledSwitch is Box {
+    given <string> text;
+    given <bool> checked;
+    callback toggled(bool);
+    height: 34px;
+    LSwitch {
+        x: -6px;        // its track starts where the names do
+        checked: root.checked;
+        toggled(v) => { root.toggled(v); }
+    }
+    Text {
+        x: 48px;
+        width: root.width - 48px;
+        height: root.height;
+        align-down: center;
+        text: root.text;
+        font-size: 13px;
+        color: PitchUi.enabled ? Theme.text : Theme.text-faint;
+        overflow: cut-short;
+    }
+    Touch {
+        x: 44px;
+        width: root.width - 44px;
+        cursor: pointer;
+        clicked => { root.toggled(!root.checked); }
+    }
+}
+
+// A row of the advanced settings: the name, the number after the column
+// of names.
+component SpinRow is Box {
+    given <string> label;
+    given <length> column;
+    given <color> label-color: PitchUi.enabled ? Theme.text : Theme.text-faint;
+    height: Theme.control-height;
+    Text {
+        x: 0;
+        width: root.column;
+        height: root.height;
+        align-down: center;
+        text: root.label;
+        font-size: 13px;
+        color: root.label-color;
+        overflow: cut-short;
+    }
+    @inside
+}
+
+export component PitchWindow is Window {
+    title: @say("EditSoundtouch" => "Pitch & tempo");
+    icon: Icons.logo;
+    frameless: true;
+    background: transparent;
+    base-font-family: Theme.font-family;
+    base-font-size: 13px;
+    min-width: 480px;      // "128 coefficients" between − and +, in French
+    max-width: 760px;
+    wanted-width: 580px;
+    shown <length> full-height: content.wanted-height + 38px;
+    wanted-height: self.full-height;
+    // Never taller than its content.
+    min-height: min(360px, self.full-height);
+    max-height: self.full-height;
+    own <length> corner: WindowActions.maximized ? 0 : Theme.window-radius;
+
+    // The widest name of the advanced settings' first column.
+    own <length> names: ceil(max(TextMetrics.width(@say("EditSoundtouch" => "AA Filter Length"), 13px, 400),
+                                      TextMetrics.width(@say("EditSoundtouch" => "Sequence Length"), 13px, 400),
+                                      TextMetrics.width(@say("EditSoundtouch" => "Seek Window Length"), 13px, 400),
+                                      TextMetrics.width(@say("EditSoundtouch" => "Overlap Length"), 13px, 400)) / 1px) * 1px;
+
+    WindowGround {
+        corner: root.corner;
+        clip: true;
+        // Escape closes the window.
+        keys := Keys {
+            init => { self.focus(); }
+            key-typed(e) => {
+                if (e.text == Key.Escape) {
+                    WindowActions.close();
+                    return accept;
+                }
+                reject
+            }
+        }
+        AppWindowBar {
+            x: 0;
+            y: 0;
+            width: parent.width;
+            icon: Icons.wave;
+            title: root.title;
+            maximizable: false;
+            corner: root.corner;
+        }
+        flick := Mover {
+            // Wheel and touch only: a mouse drag is for the sliders and
+            // the graph's points, never for scrolling.
+            x: 0;
+            y: 38px;
+            width: parent.width;
+            height: parent.height - 38px;
+            content-height: content.wanted-height;
+            content := Down {
+                width: flick.width;
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 4px;
+                padding-bottom: 12px;
+                spacing: 10px;
+                align: start;
+
+                StatusCard {
+                    title: "SoundTouch";
+                    subtitle: PitchUi.subtitle;
+                    on: PitchUi.enabled;
+                    toggled(v) => { PitchUi.set-enabled(v); }
+                }
+
+                // Pitch · Tempo · Rate.
+                Card {
+                    opacity: PitchUi.enabled ? 1 : 0.45;
+                    Down {
+                        padding: 12px;
+                        spacing: 6px;
+                        Caps {
+                            height: 14px;   // 2 px more before the fields
+                            label: @say("EditSoundtouch" => "Pitch · Tempo · Rate");
+                        }
+                        PrecisionField {
+                            key: "pitch";
+                            label: @say("EditSoundtouch" => "Pitch");
+                            suffix: @say("EditSoundtouch" => "st");
+                            value-text: PitchUi.pitch-text;
+                            can-down: PitchUi.pitch-down && PitchUi.enabled;
+                            can-up: PitchUi.pitch-up && PitchUi.enabled;
+                        }
+                        Hint { text: PitchUi.pitch-hint; }
+                        PrecisionField {
+                            key: "tempo";
+                            label: @say("EditSoundtouch" => "Tempo");
+                            suffix: "×";
+                            value-text: PitchUi.tempo-text;
+                            can-down: PitchUi.tempo-down && PitchUi.enabled;
+                            can-up: PitchUi.tempo-up && PitchUi.enabled;
+                        }
+                        Hint { text: PitchUi.tempo-hint; }
+                        PrecisionField {
+                            key: "rate";
+                            label: @say("EditSoundtouch" => "Rate");
+                            suffix: "×";
+                            value-text: PitchUi.rate-text;
+                            can-down: PitchUi.rate-down && PitchUi.enabled;
+                            can-up: PitchUi.rate-up && PitchUi.enabled;
+                        }
+                        Hint { text: PitchUi.rate-hint; }
+                        TuningRow { }
+                        Box {
+                            height: Theme.control-height;
+                            Text {
+                                x: 0;
+                                width: 72px;
+                                height: parent.height;
+                                align-down: center;
+                                text: @say("EditSoundtouch" => "± step");
+                                font-size: 13px;
+                                color: PitchUi.enabled ? Theme.text : Theme.text-faint;
+                            }
+                            ComboBox {
+                                x: 78px;
+                                width: parent.width - 78px;
+                                model: PitchUi.steps;
+                                current-index: PitchUi.step-index;
+                                enabled: PitchUi.enabled;
+                                activated(i) => { PitchUi.set-step(i); }
+                            }
+                        }
+                    }
+                }
+
+                // Advanced SoundTouch.
+                Card {
+                    opacity: PitchUi.enabled ? 1 : 0.45;
+                    Down {
+                        padding: 12px;
+                        spacing: 8px;
+                        Caps {
+                            height: 12px;
+                            label: @say("EditSoundtouch" => "Advanced SoundTouch");
+                        }
+                        LabeledSwitch {
+                            text: @say("EditSoundtouch" => "Use AA Filter (anti-aliasing)");
+                            checked: PitchUi.aa-filter;
+                            toggled(v) => { PitchUi.set-aa-filter(v); }
+                        }
+                        SpinRow {
+                            label: @say("EditSoundtouch" => "AA Filter Length");
+                            column: root.names;
+                            label-color: PitchUi.enabled && PitchUi.aa-filter ? Theme.text : Theme.text-faint;
+                            SettingSpin {
+                                x: root.names + 12px;
+                                width: parent.width - self.x;
+                                minimum: 8;
+                                maximum: 128;
+                                by: 8;
+                                unit: @say("EditSoundtouch" => "taps");
+                                value: PitchUi.aa-length;
+                                enabled: PitchUi.aa-filter && PitchUi.enabled;
+                                modified(v) => { PitchUi.set-aa-length(v); }
+                            }
+                        }
+                        LabeledSwitch {
+                            text: @say("EditSoundtouch" => "Use Quickseek (faster, slightly lower quality)");
+                            checked: PitchUi.quick-seek;
+                            toggled(v) => { PitchUi.set-quick-seek(v); }
+                        }
+                        SpinRow {
+                            label: @say("EditSoundtouch" => "Sequence Length");
+                            column: root.names;
+                            SettingSpin {
+                                x: root.names + 12px;
+                                width: parent.width - self.x;
+                                minimum: 0;
+                                maximum: 500;
+                                unit: "ms";
+                                auto-at-zero: true;
+                                value: PitchUi.sequence-ms;
+                                enabled: PitchUi.enabled;
+                                modified(v) => { PitchUi.set-sequence-ms(v); }
+                            }
+                        }
+                        SpinRow {
+                            label: @say("EditSoundtouch" => "Seek Window Length");
+                            column: root.names;
+                            SettingSpin {
+                                x: root.names + 12px;
+                                width: parent.width - self.x;
+                                minimum: 0;
+                                maximum: 250;
+                                unit: "ms";
+                                auto-at-zero: true;
+                                value: PitchUi.seek-window-ms;
+                                enabled: PitchUi.enabled;
+                                modified(v) => { PitchUi.set-seek-window-ms(v); }
+                            }
+                        }
+                        SpinRow {
+                            label: @say("EditSoundtouch" => "Overlap Length");
+                            column: root.names;
+                            SettingSpin {
+                                x: root.names + 12px;
+                                width: parent.width - self.x;
+                                minimum: 1;
+                                maximum: 100;
+                                unit: "ms";
+                                value: PitchUi.overlap-ms;
+                                enabled: PitchUi.enabled;
+                                modified(v) => { PitchUi.set-overlap-ms(v); }
+                            }
+                        }
+                    }
+                }
+
+                // Reset / Done.
+                Across {
+                    Pill {
+                        has-icon: true;
+                        icon: Icons.refresh;
+                        text: @say("EditSoundtouch" => "Reset to neutral");
+                        clicked => { PitchUi.reset(); }
+                    }
+                    Box { grow-across: 1; }
+                    Pill {
+                        text: @say("EditSoundtouch" => "Done");
+                        primary: true;
+                        clicked => { PitchUi.done(); }
+                    }
+                }
+            }
+        }
+        WindowOutline {
+            radius: root.corner;
+        }
+        ResizeGrips {
+            enabled: !WindowActions.maximized;
+        }
+    }
+}

@@ -1,8 +1,8 @@
 //! Pictures painted on the CPU (anti-aliased shapes at fractional
-//! positions), shown in Slint as images at the window's device pixels: the
+//! positions), shown as images at the window's device pixels: the
 //! visualizer (SpectrumMeter), the window backdrop and the waveform seek bar.
 
-use slint::{Color, Image, Rgba8Pixel, SharedPixelBuffer};
+use gui::{Color, Image, PixelBuffer, PixelRgba};
 use tiny_skia::{
     FillRule, GradientStop, LinearGradient, Paint, PathBuilder, Pixmap, Point, Rect, Shader, SpreadMode, Stroke,
     Transform,
@@ -19,7 +19,7 @@ pub struct Rgba {
 }
 
 impl Rgba {
-    pub fn from_slint(c: Color) -> Rgba {
+    pub fn from_color(c: Color) -> Rgba {
         Rgba {
             r: c.red() as f32 / 255.0,
             g: c.green() as f32 / 255.0,
@@ -28,7 +28,7 @@ impl Rgba {
         }
     }
     /// The alpha multiplied by `alpha` (alpha · the colour's own).
-    pub fn with_alpha(self, alpha: f64) -> Rgba {
+    pub fn with_opacity(self, alpha: f64) -> Rgba {
         Rgba { a: (alpha.clamp(0.0, 1.0) as f32) * self.a, ..self }
     }
     fn skia(self) -> tiny_skia::Color {
@@ -192,12 +192,9 @@ impl Canvas {
         }
     }
     pub fn image(&self) -> Image {
-        let buf = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(
-            self.pixmap.data(),
-            self.pixmap.width(),
-            self.pixmap.height(),
-        );
-        Image::from_rgba8_premultiplied(buf)
+        let buf =
+            PixelBuffer::<PixelRgba>::clone_from_slice(self.pixmap.data(), self.pixmap.width(), self.pixmap.height());
+        Image::from_premultiplied(buf)
     }
 }
 
@@ -303,7 +300,7 @@ impl SpectrumMeter {
             area.line_to(pts[n - 1].0 as f32, h as f32);
             area.line_to(pts[0].0 as f32, h as f32);
             area.close();
-            c.fill(area, &vertical(0.0, h as f32, &[(0.0, color.with_alpha(0.32)), (1.0, color.with_alpha(0.04))]));
+            c.fill(area, &vertical(0.0, h as f32, &[(0.0, color.with_opacity(0.32)), (1.0, color.with_opacity(0.04))]));
             let mut line = PathBuilder::new();
             curve(&mut line);
             let stroke = Stroke {
@@ -332,7 +329,7 @@ impl SpectrumMeter {
                     {
                         pb.push_oval(rect);
                     }
-                    c.fill(pb, &solid(tone.with_alpha(0.14 + 0.86 * lit)));
+                    c.fill(pb, &solid(tone.with_opacity(0.14 + 0.86 * lit)));
                 }
             }
             return;
@@ -358,13 +355,13 @@ impl SpectrumMeter {
         }
         // Brighter towards the top (from the middle for the mirror).
         let shade = if mirror {
-            vertical(0.0, h as f32, &[(0.0, top), (0.5, color.with_alpha(0.55)), (1.0, top)])
+            vertical(0.0, h as f32, &[(0.0, top), (0.5, color.with_opacity(0.55)), (1.0, top)])
         } else {
-            vertical(0.0, h as f32, &[(0.0, top), (1.0, color.with_alpha(0.5))])
+            vertical(0.0, h as f32, &[(0.0, top), (1.0, color.with_opacity(0.5))])
         };
         c.fill(bars, &shade);
         if caps {
-            c.fill(peaks, &solid(top.with_alpha(0.9)));
+            c.fill(peaks, &solid(top.with_opacity(0.9)));
         }
     }
 }
@@ -513,8 +510,8 @@ pub fn backdrop(style: &str, w: f32, h: f32, dpr: f32, bg: Rgba, accent: Rgba, d
     }
     const FIXED: f32 = 255.0 * 65536.0;
     let level = |v: i32| ((v + 32768) >> 16).clamp(0, 255) as u8;
-    let mut buf = SharedPixelBuffer::<Rgba8Pixel>::new(width as u32, height as u32);
-    let pixels = buf.make_mut_slice();
+    let mut buf = PixelBuffer::<PixelRgba>::new(width as u32, height as u32);
+    let pixels = buf.pixels_mut();
     let mut row = vec![0i32; gw * 3];
     DITHER.with(|dither| {
         for y in 0..height {
@@ -535,7 +532,7 @@ pub fn backdrop(style: &str, w: f32, h: f32, dpr: f32, bg: Rgba, accent: Rgba, d
                 let (mut r, mut g, mut bl) = (c0[0], c0[1], c0[2]);
                 for x in x0..(x0 + STEP).min(width) {
                     let n = noise[x & 255];
-                    line[x] = Rgba8Pixel { r: level(r + n), g: level(g + n), b: level(bl + n), a: 255 };
+                    line[x] = PixelRgba { r: level(r + n), g: level(g + n), b: level(bl + n), a: 255 };
                     r += dr;
                     g += dg;
                     bl += db;
@@ -544,14 +541,14 @@ pub fn backdrop(style: &str, w: f32, h: f32, dpr: f32, bg: Rgba, accent: Rgba, d
             }
         }
     });
-    Some(Image::from_rgba8(buf))
+    Some(Image::from_pixels(buf))
 }
 
 /// Paints the main window's ground again when what it depends on changed
 /// (the picture is kept between calls: a resize to the same size, or a
 /// colour that came back, costs nothing).
 pub fn refresh_backdrop(window: &crate::MainWindow) {
-    use slint::ComponentHandle;
+    use gui::Handle;
     thread_local! {
         static LAST: std::cell::RefCell<Option<(String, u32, u32, u32, [u8; 8], bool)>> = const { std::cell::RefCell::new(None) };
     }
@@ -572,7 +569,7 @@ pub fn refresh_backdrop(window: &crate::MainWindow) {
         return;
     }
     let (w, h) = (size.width as f32 / dpr, size.height as f32 / dpr);
-    if let Some(image) = backdrop(&style, w, h, dpr, Rgba::from_slint(bg), Rgba::from_slint(accent), dark) {
+    if let Some(image) = backdrop(&style, w, h, dpr, Rgba::from_color(bg), Rgba::from_color(accent), dark) {
         theme.set_backdrop_image(image);
         LAST.with(|l| *l.borrow_mut() = Some(key));
     }
@@ -653,7 +650,7 @@ mod tests {
 /// Paints the waveform seek bars again (the player bar's and the mini
 /// player's) from the track's peaks; the made-up wave with nothing loaded.
 pub fn refresh_wave(window: &crate::MainWindow) {
-    use slint::ComponentHandle;
+    use gui::Handle;
     let theme = window.global::<crate::Theme>();
     let on = theme.get_slider_style() == "wave";
     crate::waveform::set_active(on);
@@ -662,8 +659,8 @@ pub fn refresh_wave(window: &crate::MainWindow) {
     }
     let peaks = if window.global::<crate::App>().get_loaded() { crate::waveform::peaks() } else { resting_wave() };
     let dpr = window.window().scale_factor();
-    let played = Rgba::from_slint(theme.get_accent());
-    let rest = Rgba::from_slint(theme.get_text()).with_alpha(if theme.get_dark() { 0.22 } else { 0.28 });
+    let played = Rgba::from_color(theme.get_accent());
+    let rest = Rgba::from_color(theme.get_text()).with_opacity(if theme.get_dark() { 0.22 } else { 0.28 });
     let visual = window.global::<crate::Visual>();
     let bar = visual.get_seek_width();
     if bar > 0.0 {

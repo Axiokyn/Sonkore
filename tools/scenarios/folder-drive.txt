@@ -1,0 +1,23 @@
+# The drive of a library folder disconnected and connected again with the app
+# open: its tracks stay in the list, Settings says it is not available, and
+# what is new on it appears by itself.
+setting library/rescanOnStartup=true
+setting library/watchFolders=true
+prepare python3 {repo}/tools/folder-profile.py {rt}
+state tracks=12 8
+key ctrl+comma
+windows 2
+focus last
+wait 0.8
+click 785 67
+wait 0.8
+# (Its place is empty without it, as a mount point.)
+sh mkdir "{rt}/away" && mkdir "{rt}/point" && touch -d 2020-01-01 "{rt}/point" && mv "{rt}/Music" "{rt}/away/" && mv -T "{rt}/point" "{rt}/Music"
+wait 8
+state tracks=12
+state folders-away=1
+capture away
+sh cp "{rt}/away/Music/Verdigris/01.flac" "{rt}/away/Music/New.flac" && rmdir "{rt}/Music" && mv "{rt}/away/Music" "{rt}/Music"
+state tracks=13 12
+state folders-away=0
+capture back

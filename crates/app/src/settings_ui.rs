@@ -8,8 +8,9 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use gui::{AnyRows, Color, Handle, LogicalSize, Model, RowList, SharedText, Timer, Times};
 use serde_json::{Map, Value as Json};
-use slint::{Color, ComponentHandle, LogicalSize, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
+use sonkore_core::paths::within;
 use sonkore_core::settings::{Settings, Value};
 
 use crate::context::Ctx;
@@ -17,8 +18,8 @@ use crate::i18n::{self, tr, trf};
 use crate::theme;
 use crate::tracklist::{CATALOG, DEFAULT_KEYS};
 use crate::{
-    Appearance, ColumnLine, Opt, OutputDevice, SettingsData, SettingsOverlay, SettingsWindow, SkinTile, Skins,
-    WindowActions,
+    Appearance, ColumnLine, LibraryFolder, Opt, OutputDevice, SettingsData, SettingsOverlay, SettingsWindow, SkinTile,
+    Skins, WindowActions,
 };
 
 const CTX: &str = "SettingsPage";
@@ -153,7 +154,7 @@ thread_local! {
 }
 
 /// Opens the settings window (or raises it), the tab last shown.
-pub fn open(ctx: &Rc<Ctx>, hooks: Rc<dyn SettingsHooks>) -> Result<Rc<SettingsUi>, slint::PlatformError> {
+pub fn open(ctx: &Rc<Ctx>, hooks: Rc<dyn SettingsHooks>) -> Result<Rc<SettingsUi>, gui::ScreenError> {
     if let Some(ui) = CURRENT.with(|c| c.borrow().clone()) {
         ui.refresh();
         ui.show()?;
@@ -170,7 +171,7 @@ pub fn open(ctx: &Rc<Ctx>, hooks: Rc<dyn SettingsHooks>) -> Result<Rc<SettingsUi
 pub fn list_devices() {
     std::thread::spawn(|| {
         let list = sonkore_engine::output::devices();
-        let _ = slint::invoke_from_event_loop(move || {
+        let _ = gui::on_main_thread(move || {
             let before = KNOWN_DEVICES.with(|k| k.borrow_mut().replace(list.clone()));
             if let Some(ui) = current() {
                 ui.set_devices(list.clone());
@@ -233,7 +234,7 @@ fn saved_size(settings: &Settings, key: &str) -> Option<(f32, f32)> {
 
 impl SettingsUi {
     /// The window, filled and connected; not shown yet.
-    pub fn new(ctx: &Rc<Ctx>, hooks: Rc<dyn SettingsHooks>) -> Result<Rc<SettingsUi>, slint::PlatformError> {
+    pub fn new(ctx: &Rc<Ctx>, hooks: Rc<dyn SettingsHooks>) -> Result<Rc<SettingsUi>, gui::ScreenError> {
         let window = SettingsWindow::new()?;
         crate::equalizer_ui::install_metrics(&window);
         let ui = Rc::new(SettingsUi {
@@ -258,12 +259,12 @@ impl SettingsUi {
     }
 
     /// Shows the window at the size it had (920 × 760 the first time).
-    pub fn show(self: &Rc<Self>) -> Result<(), slint::PlatformError> {
+    pub fn show(self: &Rc<Self>) -> Result<(), gui::ScreenError> {
         let (w, h) = saved_size(&self.ctx.settings.borrow(), "settings").unwrap_or((920.0, 760.0));
         self.window.window().set_size(LogicalSize::new(w.max(560.0), h.max(420.0)));
         self.window.show()?;
         let weak = Rc::downgrade(self);
-        self.status_timer.start(TimerMode::Repeated, std::time::Duration::from_millis(500), move || {
+        self.status_timer.start(Times::Forever, std::time::Duration::from_millis(500), move || {
             if let Some(ui) = weak.upgrade() {
                 ui.refresh_status();
             }
@@ -313,7 +314,7 @@ impl SettingsUi {
             Some(g) if g.is_finite() => {
                 format!("{}{}", if g >= 0.0 { "+" } else { "" }, i18n::locale_number(g, 1)).into()
             }
-            _ => SharedString::new(),
+            _ => SharedText::new(),
         });
         if !audio.test_signal_playing {
             self.test_running.borrow_mut().clear();
@@ -322,6 +323,7 @@ impl SettingsUi {
         data.set_dts_available(audio.dts_test_available);
         data.set_components(audio.components.clone().unwrap_or_else(default_components).into());
         // The library.
+        self.fill_folders();
         let lib = self.hooks.library_status();
         let count = lib.count.unwrap_or_else(|| self.ctx.library.borrow().tracks.len());
         data.set_scanning(lib.scanning);
@@ -479,7 +481,7 @@ impl SettingsUi {
                 });
             }
         }
-        data.set_devices(ModelRc::new(VecModel::from(rows)));
+        data.set_devices(AnyRows::new(RowList::from(rows)));
         data.set_release_when_idle(s.flag("playback/releaseDacWhenIdle", true));
         data.set_sound_per_output(s.flag("playback/soundPerOutput", true));
         data.set_volume_mode(s.int("playback/volumeMode", 2).clamp(0, 2).to_string().into());
@@ -524,15 +526,38 @@ impl SettingsUi {
         data.set_replay_gain_prevent_clipping(s.flag("playback/replayGainPreventClipping", true));
     }
 
+    /// The library's folders and the skipped ones, when they are not the ones
+    /// shown (they change in the main window too, and by themselves: a folder
+    /// renamed, a drive connected).
+    fn fill_folders(&self) {
+        let data = self.window.global::<SettingsData>();
+        let folders: Vec<LibraryFolder> = {
+            let lib = self.ctx.library.borrow();
+            let away = lib.inner().away();
+            lib.folders.iter().map(|f| LibraryFolder { path: f.into(), away: away.contains(f) }).collect()
+        };
+        if !data.get_folders().iter().eq(folders.iter().cloned()) {
+            data.set_folders(AnyRows::new(RowList::from(folders)));
+        }
+        let excluded: Vec<SharedText> = self
+            .ctx
+            .settings
+            .borrow()
+            .list("library/excludedFolders")
+            .into_iter()
+            .filter(|f| !f.is_empty())
+            .map(Into::into)
+            .collect();
+        if !data.get_excluded().iter().eq(excluded.iter().cloned()) {
+            data.set_excluded(AnyRows::new(RowList::from(excluded)));
+        }
+    }
+
     fn fill_library(&self) {
+        self.fill_folders();
         let data = self.window.global::<SettingsData>();
         let s = self.ctx.settings.borrow();
         data.set_online_covers(s.flag("library/onlineCovers", false));
-        let folders: Vec<SharedString> = self.ctx.library.borrow().folders.iter().map(|f| f.into()).collect();
-        data.set_folders(ModelRc::new(VecModel::from(folders)));
-        let excluded: Vec<SharedString> =
-            s.list("library/excludedFolders").into_iter().filter(|f| !f.is_empty()).map(Into::into).collect();
-        data.set_excluded(ModelRc::new(VecModel::from(excluded)));
         data.set_min_duration(pick(s.int("library/minDuration", 0), &[0, 5, 10, 30, 60]).into());
         data.set_watch_folders(s.flag("library/watchFolders", true));
         data.set_rescan_on_startup(s.flag("library/rescanOnStartup", true));
@@ -547,7 +572,7 @@ impl SettingsUi {
                 count,
             })
             .collect();
-        data.set_columns(ModelRc::new(VecModel::from(lines)));
+        data.set_columns(AnyRows::new(RowList::from(lines)));
     }
 
     fn fill_appearance(&self) {
@@ -581,7 +606,7 @@ impl SettingsUi {
         }
         let tiles: Vec<SkinTile> = order
             .into_iter()
-            .filter_map(|i| skins.row_data(i).map(|s| (i, s)))
+            .filter_map(|i| skins.row_at(i).map(|s| (i, s)))
             .map(|(i, s)| {
                 let inv = inverted.iter().any(|name| *name == s.name.as_str());
                 let (frame, pane) = theme::tones(&s, inv);
@@ -601,11 +626,11 @@ impl SettingsUi {
                 }
             })
             .collect();
-        a.set_skins(ModelRc::new(VecModel::from(tiles)));
+        a.set_skins(AnyRows::new(RowList::from(tiles)));
         let skin_index = int_of(&edited("skinIndex"), 0).clamp(0, n.saturating_sub(1) as i64);
         a.set_skin(skin_index as i32);
         // The accent swatches and the density preview: the skin shown now.
-        if let Some(shown) = skins.row_data(look.skin_index) {
+        if let Some(shown) = skins.row_at(look.skin_index) {
             a.set_skin_accent(shown.accent);
             a.set_skin_on_accent(shown.on_accent);
             a.set_skin_sidebar(shown.sidebar);
@@ -621,7 +646,7 @@ impl SettingsUi {
         a.set_backdrop(text_of(&edited("backdrop"), "plain").into());
         a.set_visualizer(text_of(&edited("visualizer"), "bars").into());
         let density = text_of(&edited("density"), "comfortable");
-        let skin_compact = skins.row_data(skin_index as usize).is_some_and(|s| s.compact);
+        let skin_compact = skins.row_at(skin_index as usize).is_some_and(|s| s.compact);
         a.set_density(
             if density == "auto" { if skin_compact { "compact" } else { "comfortable" } } else { density.as_str() }
                 .into(),
@@ -642,7 +667,7 @@ impl SettingsUi {
         a.set_alternate_rows(bool_of(&edited("alternateRows"), false));
         // The list density the window shows.
         let shown_compact = if look.density == "auto" {
-            skins.row_data(look.skin_index).is_some_and(|s| s.compact)
+            skins.row_at(look.skin_index).is_some_and(|s| s.compact)
         } else {
             look.density == "compact"
         };
@@ -654,13 +679,13 @@ impl SettingsUi {
         };
         a.set_shown_list_density(shown.into());
         a.set_restart_for_corners(false); // the window is always see-through here
-        let own: Vec<SharedString> = values.keys().map(|k| k.as_str().into()).collect();
-        a.set_own(ModelRc::new(VecModel::from(own)));
+        let own: Vec<SharedText> = values.keys().map(|k| k.as_str().into()).collect();
+        a.set_own(AnyRows::new(RowList::from(own)));
         // The backdrop preview's colours: the accent's hue turned.
         let accent = window_accent(&look, &skins);
         a.set_backdrop_a2(shifted(accent, 0.11));
         a.set_backdrop_a3(shifted(accent, 0.86));
-        a.set_wave(ModelRc::new(VecModel::from(wave_preview())));
+        a.set_wave(AnyRows::new(RowList::from(wave_preview())));
         drop(settings);
         theme::apply(&self.window, &look);
     }
@@ -731,13 +756,13 @@ impl SettingsUi {
     /// The bar's buttons and the edges, through winit.
     fn connect_window_actions(self: &Rc<Self>) {
         let actions = self.window.global::<WindowActions>();
-        let weak = self.window.as_weak();
+        let weak = self.window.weak();
         actions.on_minimize(move || {
             if let Some(w) = weak.upgrade() {
                 crate::window_drag::minimize(&w);
             }
         });
-        let weak = self.window.as_weak();
+        let weak = self.window.weak();
         actions.on_toggle_maximize(move || {
             if let Some(w) = weak.upgrade() {
                 let on = !w.window().is_maximized();
@@ -751,7 +776,7 @@ impl SettingsUi {
                 ui.close();
             }
         });
-        let weak = self.window.as_weak();
+        let weak = self.window.weak();
         actions.on_start_move(move || {
             if let Some(w) = weak.upgrade() {
                 if crate::window_drag::start_move(&w) {
@@ -759,7 +784,7 @@ impl SettingsUi {
                 }
             }
         });
-        let weak = self.window.as_weak();
+        let weak = self.window.weak();
         actions.on_start_resize(move |edge| {
             if let Some(w) = weak.upgrade() {
                 crate::window_drag::start_resize(&w, edge.as_str());
@@ -767,11 +792,11 @@ impl SettingsUi {
         });
         crate::window_drag::follow_maximized(&self.window, |w, on| w.global::<WindowActions>().set_maximized(on));
         let weak = Rc::downgrade(self);
-        self.window.window().on_close_requested(move || {
+        self.window.window().on_close(move || {
             if let Some(ui) = weak.upgrade() {
                 ui.close();
             }
-            slint::CloseRequestResponse::HideWindow
+            gui::OnClose::Hide
         });
     }
 
@@ -793,7 +818,7 @@ impl SettingsUi {
 
     fn save_soon(&self) {
         let settings = self.ctx.settings.clone();
-        self.save_timer.start(TimerMode::SingleShot, std::time::Duration::from_millis(300), move || {
+        self.save_timer.start(Times::Once, std::time::Duration::from_millis(300), move || {
             let _ = settings.borrow_mut().save();
         });
     }
@@ -806,7 +831,7 @@ impl SettingsUi {
 
     fn set(&self, key: &str, value: &str) {
         let on = value == "true";
-        // A number from a field comes as Slint writes it, with the
+        // A number from a field comes as the interface writes it, with the
         // language's decimal comma ("-3,5" in Spanish).
         let number = |fallback: f64| i18n::parse_number(value).unwrap_or(fallback);
         let int = || number(0.0).round() as i64;
@@ -989,21 +1014,14 @@ impl SettingsUi {
             "clear-covers" => self.hooks.clear_downloaded_covers(),
             "add-folder" => {
                 choose(&tr("TracksPage", "Add music folder"), true, |ui, dir| {
-                    {
-                        let mut lib = ui.ctx.library.borrow_mut();
-                        if !lib.folders.contains(&dir) {
-                            lib.folders.push(dir.clone());
-                        }
-                    }
                     ui.hooks.add_library_folder(&dir);
-                    ui.fill_library();
+                    ui.refresh_status();
                 });
             }
             "remove-folder" => {
                 // Asks first, as removing a folder does everywhere.
                 let name = arg.rsplit('/').next().unwrap_or(arg);
-                let prefix = format!("{}/", arg.trim_end_matches('/'));
-                let tracks = self.ctx.library.borrow().tracks.iter().filter(|t| t.path.starts_with(&prefix)).count();
+                let tracks = self.ctx.library.borrow().tracks.iter().filter(|t| within(arg, &t.path).is_some()).count();
                 let o = self.window.global::<SettingsOverlay>();
                 o.set_confirm_title(trf("Main", "Remove “{0}” from the library?", &[name]).into());
                 o.set_confirm_text(trf("Main", "Its {0} tracks disappear from Sonkore; the files stay on disk. You can add the folder again with +.", &[&tracks.to_string()]).into());
@@ -1013,9 +1031,7 @@ impl SettingsUi {
                 o.set_confirm_shown(true);
             }
             "remove-folder-now" => {
-                self.ctx.library.borrow_mut().folders.retain(|f| f != arg);
                 self.hooks.remove_library_folder(arg);
-                self.fill_library();
             }
             "rescan" => self.hooks.rescan_library(),
             "restore-hidden" => self.hooks.restore_hidden_tracks(),
@@ -1102,7 +1118,7 @@ impl SettingsUi {
 
     fn invert_skin(&self, index: usize) {
         let skins = self.window.global::<Skins>().get_list();
-        let Some(skin) = skins.row_data(index) else { return };
+        let Some(skin) = skins.row_at(index) else { return };
         {
             let mut s = self.ctx.settings.borrow_mut();
             let mut names: Vec<String> = s
@@ -1169,8 +1185,8 @@ fn opt(text: &str, value: &str) -> Opt {
     Opt { text: text.into(), value: value.into() }
 }
 
-fn model(v: Vec<Opt>) -> ModelRc<Opt> {
-    ModelRc::new(VecModel::from(v))
+fn model(v: Vec<Opt>) -> AnyRows<Opt> {
+    AnyRows::new(RowList::from(v))
 }
 
 /// The value of a combo box: the setting when it is one of the choices,
@@ -1195,13 +1211,13 @@ fn scale_value(scale: f64) -> &'static str {
     SCALES.iter().min_by(|a, b| (a.0 - scale).abs().total_cmp(&(b.0 - scale).abs())).map_or("1", |s| s.1)
 }
 
-/// The scale this run started with (main.rs sets SLINT_SCALE_FACTOR_MULTIPLIER from it).
+/// The scale this run started with (main.rs sets SONKORE_SCALE_FACTOR_MULTIPLIER from it).
 pub fn applied_scale() -> f64 {
-    std::env::var("SLINT_SCALE_FACTOR_MULTIPLIER").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0)
+    std::env::var("SONKORE_SCALE_FACTOR_MULTIPLIER").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0)
 }
 
 fn default_components() -> String {
-    "Slint 1.19 · PipeWire · ALSA".into()
+    format!("{} · PipeWire · ALSA", crate::extras::INTERFACE)
 }
 
 /// The shown columns' keys (columns/keys, else the default).
@@ -1326,11 +1342,11 @@ fn bool_of(v: &Json, fallback: bool) -> bool {
 }
 
 /// The accent the window shows (the override, else the skin's).
-fn window_accent(look: &theme::Look, skins: &ModelRc<crate::Skin>) -> Color {
-    let skin = skins.row_data(look.skin_index).map(|s| s.accent).unwrap_or(Color::from_rgb_u8(0x1e, 0xd7, 0x60));
+fn window_accent(look: &theme::Look, skins: &AnyRows<crate::Skin>) -> Color {
+    let skin = skins.row_at(look.skin_index).map(|s| s.accent).unwrap_or(Color::rgb(0x1e, 0xd7, 0x60));
     let hex = look.accent_override.trim().trim_start_matches('#');
     match (hex.len(), u32::from_str_radix(hex, 16)) {
-        (6, Ok(v)) => Color::from_rgb_u8((v >> 16) as u8, (v >> 8) as u8, v as u8),
+        (6, Ok(v)) => Color::rgb((v >> 16) as u8, (v >> 8) as u8, v as u8),
         _ => skin,
     }
 }
@@ -1370,7 +1386,7 @@ fn from_hsl(h: f64, s: f64, l: f64) -> Color {
     };
     let m = l - c / 2.0;
     let to = |v: f64| ((v + m) * 255.0).round().clamp(0.0, 255.0) as u8;
-    Color::from_rgb_u8(to(r), to(g), to(b))
+    Color::rgb(to(r), to(g), to(b))
 }
 
 /// The backdrop's other colours (the accent's hue turned).

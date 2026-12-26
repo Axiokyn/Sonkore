@@ -1,0 +1,156 @@
+// Artists or genres: the
+// names on the left (each over "3 albums · 41 tracks"), a line, then the
+// one picked: its name, its count, play and shuffle, and its tracks.
+
+import { Theme } from "theme.ui";
+import { Icons } from "icons.ui";
+import { PillButton, OverlayScrollBar, LongList } from "controls.ui";
+import { App } from "data.ui";
+import { Pages, BrowseEntry } from "pagedata.ui";
+import { Divider } from "pagekit.ui";
+import { TrackTable } from "tracks.ui";
+
+// A row of the list: a rounded highlight on the picked one
+// (the hover colour under the pointer), the name over its detail.
+component EntryRow is Box {
+    given <BrowseEntry> entry;
+    given <int> index;
+    given <bool> scrollable;
+    own <bool> current: root.entry.key == Pages.selected;
+    own <bool> detail: !Theme.compact;
+    height: (Theme.compact ? 26px : 50px) + 3px;
+    // As wide as the list less 6 px (12 while it scrolls), 3 px between rows.
+    ground := Box {
+        x: 0;
+        y: 0;
+        width: parent.width - (root.scrollable ? 12px : 6px);
+        height: parent.height - 3px;
+        roundness: Theme.radius-small;
+        background: root.current ? Theme.accent-soft : area.under-mouse ? Theme.hover : transparent;
+    }
+    // Centred as a pair, a pixel low (the centre rounds down).
+    own <length> name-h: 16px;
+    own <length> detail-h: 14px; // the line height at 11 px: 11 + 3
+    own <length> total: root.name-h + (root.detail ? 2px + root.detail-h : 0px);
+    own <length> top: floor((ground.height - 1px) / 2 / 1px) * 1px - floor(root.total / 2 / 1px) * 1px + 1px;
+    Text {
+        x: 8px;
+        y: root.top;
+        width: ground.width - 16px;
+        height: root.name-h;
+        text: root.entry.name;
+        font-size: 13px;
+        font-weight: root.current || root.index == 0 ? 600 : 400;
+        color: !root.current && root.entry.unknown ? Theme.text-dim : Theme.text;
+        align-down: center;
+        overflow: cut-short;
+    }
+    if root.detail: Text {
+        x: 8px;
+        y: root.top + root.name-h + 2px;
+        width: ground.width - 16px;
+        height: root.detail-h;
+        text: root.entry.detail;
+        font-size: 11px;
+        color: Theme.text-faint;
+        align-down: center;
+        overflow: cut-short;
+    }
+    area := Touch {
+        width: ground.width;
+        height: ground.height;
+        x: 0;
+        y: 0;
+        clicked => { Pages.browse-select(root.entry.key); }
+        clicked-twice => { Pages.browse-activate(root.entry.key); }
+    }
+}
+
+export component BrowsePage is Box {
+    // 8 px in, 18 px under the page's 6 px heading.
+    own <length> left: 8px;
+    own <length> top: 24px;
+    own <length> list-width: clamp(floor(root.width * 0.26 / 1px) * 1px, 200px, 300px);
+    own <length> row-height: (Theme.compact ? 26px : 50px) + 3px;
+    own <bool> scrollable: Pages.entries.length * root.row-height > root.height - root.top;
+    entries := LongList {
+        x: root.left;
+        y: root.top;
+        width: root.list-width;
+        height: root.height - root.top;
+        for e[i] in Pages.entries: EntryRow {
+            entry: e;
+            index: i;
+            scrollable: root.scrollable;
+        }
+    }
+    own <length> range: max(0px, entries.content-height - entries.visible-height);
+    if root.range > 0: OverlayScrollBar {
+        x: entries.x + entries.width - 10px;
+        y: entries.y;
+        width: 10px;
+        height: entries.height;
+        position: -entries.content-y;
+        page: entries.visible-height;
+        range: root.range;
+        scroll-to(y) => { entries.content-y = -clamp(y, 0px, root.range); }
+    }
+    Divider {
+        x: root.left + root.list-width + 6px;
+        y: root.top;
+        width: 1px;
+        height: root.height - root.top;
+    }
+    own <length> right: root.left + root.list-width + 6px + 1px;
+    // The picked one: its name and count, play and shuffle.
+    names := Down {
+        x: root.right + 16px;
+        y: root.top;
+        width: max(0px, pills.x - 8px - self.x);
+        spacing: 0;
+        Text {
+            text: Pages.browse-name;
+            font-size: 17px;
+            font-weight: 600;
+            color: Theme.text;
+            height: 20px; // the line height at 17 px with full hinting: 16 + 4
+            align-down: center;
+        }
+        Text {
+            text: Pages.browse-count;
+            font-size: 12px;
+            color: Theme.text-dim;
+            height: 15px; // 12 + 3
+            align-down: center;
+        }
+    }
+    pills := Across {
+        x: root.width - 12px - self.wanted-width;
+        y: root.top + 1px;
+        spacing: 8px;
+        PillButton {
+            has-icon: true;
+            icon: Icons.play;
+            text: @say("BrowsePage" => "Play");
+            primary: true;
+            enabled: Pages.browse-playable;
+            clicked => { Pages.browse-play(); }
+        }
+        PillButton {
+            has-icon: true;
+            icon: Icons.shuffle;
+            text: @say("BrowsePage" => "Shuffle");
+            enabled: Pages.browse-playable;
+            clicked => { Pages.browse-shuffle(); }
+        }
+    }
+    own <length> head: 35px;   // the names (21 + 14) and the pills (1 + 34)
+    TrackTable {
+        x: root.right + 12px;
+        y: root.top + root.head + 8px;
+        width: root.width - self.x;
+        height: root.height - self.y;
+        joined: false;
+        sortable: true;
+    }
+}

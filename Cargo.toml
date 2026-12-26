@@ -1,10 +1,11 @@
-# Sonkore: a hi-fi music player for the desktop. Slint draws the interface.
+# Sonkore: a hi-fi music player for the desktop. Its interface (crates/app/ui)
+# is drawn by an engine of its own (crates/gui, docs/gui.md).
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/engine", "crates/soundtouch", "crates/eq", "crates/dsp", "crates/dsd", "crates/hdcd", "crates/ffmpeg", "crates/platform", "crates/library", "crates/ui", "crates/app"]
+members = ["crates/core", "crates/engine", "crates/soundtouch", "crates/eq", "crates/dsp", "crates/dsd", "crates/hdcd", "crates/ffmpeg", "crates/platform", "crates/library", "crates/ui", "crates/gui", "crates/gui-build", "crates/app"]
 
 [workspace.package]
-version = "1.0.2"
+version = "1.0.3"
 edition = "2024"
 license = "GPL-3.0-or-later"
 rust-version = "1.88"
@@ -44,26 +45,23 @@ incremental = true
 opt-level = 1
 debug = "line-tables-only"
 
+# It draws every frame, and it seldom changes.
+[profile.dev.package.sonkore-gui]
+opt-level = 3
+
 [profile.dev.package."*"]
 opt-level = 3
 # No debug info for the dependencies: it was most of target/debug (gigabytes)
 # and is almost never needed; Sonkore's own crates keep theirs.
 debug = false
 
-# Two dependencies patched for Sonkore (see the "Sonkore:" comments):
+# Dependencies patched for Sonkore (see the "Sonkore:" comments):
 # softbuffer hands Wayland ARGB buffers, so the rounded corners are see-through;
-# Slint's winit backend multiplies the screen's scale by SLINT_SCALE_FACTOR_MULTIPLIER
-# (Settings › Appearance › Interface scale) instead of replacing it;
-# the software renderer rounds border widths to whole device pixels, at least
-# one (stock Slint truncates: 1 px at 150 % drew 1 device pixel instead of 2,
-# 0.5 px vanished); parley lays text out with full-hinting vertical metrics
-# (ascent / descent rounded to whole logical pixels).
+# parley lays text out with full-hinting vertical metrics (ascent / descent
+# rounded to whole logical pixels).
 [patch.crates-io]
 softbuffer = { path = "vendor/softbuffer" }
-i-slint-backend-winit = { path = "vendor/i-slint-backend-winit" }
-i-slint-renderer-software = { path = "vendor/i-slint-renderer-software" }
 parley = { path = "vendor/parley" }
-i-slint-core = { path = "vendor/i-slint-core" }
 # symphonia 0.5.5 trusted sizes from the file for allocations: a CAF packet
 # table reserved the packet count it claims (16 TiB: an allocation failure,
 # which aborts even with panic = "unwind"), a CAF cookie or packet, MP4

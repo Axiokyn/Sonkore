@@ -9,6 +9,7 @@ use std::path::Path;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
+use std::time::{Duration, Instant};
 
 use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
 
@@ -177,6 +178,7 @@ struct CacheState {
     lru: Lru,
     none: HashSet<String>,
     pending: HashSet<String>,
+    arrived: bool,
 }
 
 type Ready = Arc<dyn Fn(&str) + Send + Sync>;
@@ -198,6 +200,7 @@ impl CoverCache {
             lru: Lru { map: HashMap::new(), order: VecDeque::new(), bytes: 0, max: max_bytes },
             none: HashSet::new(),
             pending: HashSet::new(),
+            arrived: false,
         }));
         let ready: Arc<Mutex<Option<Ready>>> = Arc::new(Mutex::new(None));
         let (jobs, rx) = mpsc::channel::<(String, String, u32, u32)>();
@@ -219,7 +222,10 @@ impl CoverCache {
                             let mut st = state.lock().unwrap();
                             st.pending.remove(&k);
                             match image {
-                                Some(img) => st.lru.insert(k, Arc::new(img)),
+                                Some(img) => {
+                                    st.lru.insert(k, Arc::new(img));
+                                    st.arrived = true;
+                                }
                                 None => {
                                     st.none.insert(k);
                                     continue;
@@ -262,6 +268,17 @@ impl CoverCache {
         drop(st);
         let _ = self.jobs.send((k, path.to_string(), side, radius));
         None
+    }
+
+    /// Waits for what is being decoded, `most` at most. Whether some cover
+    /// arrived since the last time. For pictures of the interface without a
+    /// window.
+    pub fn wait(&self, most: Duration) -> bool {
+        let start = Instant::now();
+        while !self.state.lock().unwrap().pending.is_empty() && start.elapsed() < most {
+            thread::sleep(Duration::from_millis(1));
+        }
+        std::mem::take(&mut self.state.lock().unwrap().arrived)
     }
 
     /// The cover decoded here and now:

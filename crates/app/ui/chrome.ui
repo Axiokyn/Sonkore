@@ -1,0 +1,437 @@
+// The window's own frame: the title bar with the
+// brand, the page's heading and the search; the window buttons in the
+// style chosen in Settings; the edges that resize it.
+
+import { Theme } from "theme.ui";
+import { Icons } from "icons.ui";
+import { SearchField } from "controls.ui";
+
+// What the frame asks of the window (handled in Rust through winit).
+export global WindowActions {
+    given <bool> maximized: false;
+    // The buttons the desktop shows (minimize, maximize, close); none under a
+    // tiling window manager.
+    given <bool> show-minimize: true;
+    given <bool> show-maximize: true;
+    given <bool> show-close: true;
+    // The close button lit in Windows' style (hovered or pressed): its red
+    // fills the window's corner.
+    shared <bool> close-lit: false;
+    callback minimize();
+    callback toggle-maximize();
+    callback close();
+    callback start-move();
+    // "n", "s", "e", "w", "ne", "nw", "se", "sw".
+    callback start-resize(string);
+
+    // The top-right radius of what lies under the close button. Two shapes
+    // with the same smoothed edge let the lower one through at the edge (its
+    // share of each pixel the upper one covers only in part): the red showed
+    // a dark ring of the window's ground along the corner. While it is lit
+    // the layers under it curve away 5 px further in (2 screen pixels along
+    // the diagonal at 100 %), inside its solid red, never below its 32 px.
+    public pure function under-close(corner: length) -> length {
+        return close-lit && corner > 0 ? min(corner + 5px, 32px / Theme.interface-scale) : corner;
+    }
+}
+
+// The signs of Windows' style, the same as in the other Axiokyn apps: 10 px,
+// one pixel of the screen thick at any scale (two on the very dense ones). An
+// icon scaled with the rest comes out thick and blurred. The interface scale
+// does not count, as in the button.
+component WinSign is Box {
+    given <string> kind;          // minimize | maximize | close
+    given <color> ink;
+    own <length> unit: 1px / Theme.interface-scale;
+    own <length> thin: max(1, floor(0.75 * unit / 1phx)) * 1phx;
+    own <length> side: round(10 * unit / 1phx) * 1phx;
+    own <length> step: round(2 * unit / 1phx) * 1phx;
+    width: side;
+    height: side;
+    if root.kind == "minimize": Box {
+        y: round(parent.height / 2 / 1phx) * 1phx;
+        width: 100%;
+        height: root.thin;
+        background: root.ink;
+    }
+    if root.kind == "maximize" && !WindowActions.maximized: Box {
+        border-width: root.thin;
+        border-color: root.ink;
+        roundness: 1.5 * root.unit;
+    }
+    if root.kind == "maximize" && WindowActions.maximized: Box {
+        // The one behind shows only over and at the right of the one in front.
+        Box {
+            x: root.step;
+            y: 0;
+            width: parent.width - self.x;
+            height: root.step;
+            clip: true;
+            Box {
+                y: 0;
+                height: root.side;
+                border-width: root.thin;
+                border-color: root.ink;
+                roundness: 1.5 * root.unit;
+            }
+        }
+        Box {
+            x: parent.width - root.step;
+            y: root.step;
+            width: root.step;
+            height: parent.height - 2 * root.step;
+            clip: true;
+            Box {
+                x: parent.width - root.side;
+                y: -root.step;
+                width: root.side;
+                height: root.side - root.step;
+                border-width: root.thin;
+                border-color: root.ink;
+                roundness: 1.5 * root.unit;
+            }
+        }
+        Box {
+            x: 0;
+            y: root.step;
+            width: parent.width - root.step;
+            height: parent.height - root.step;
+            border-width: root.thin;
+            border-color: root.ink;
+            roundness: 1.5 * root.unit;
+        }
+    }
+    if root.kind == "close": Path {
+        // Half the stroke is left free inside the box.
+        own <length> out: self.stroke-width / 2;
+        x: -out;
+        y: -out;
+        width: parent.width + 2 * out;
+        height: parent.height + 2 * out;
+        view-width: 100;
+        view-height: 100;
+        // A slanted line is spread over more pixels: a little thicker, it
+        // weighs the same.
+        stroke-width: root.thin * 1.15;
+        stroke: root.ink;
+        drawing: "M3 3L97 97M97 3L3 97";
+    }
+}
+
+// One window button: each style its own shape.
+component TitleButton is Box {
+    given <string> kind;          // minimize | maximize | close
+    given <length> corner: 0px;   // the window's corner, for the close button
+    callback clicked();
+    own <string> style: Theme.window-buttons;
+    own <bool> danger: kind == "close";
+    own <bool> hot: area.under-mouse;
+    own <bool> down: area.pressed;
+    own <color> light: danger ? #ff5f57 : kind == "minimize" ? #febc2e : #28c840;
+    // Windows' close button lit: the window's layers clear its corner.
+    own <bool> lit: danger && style == "windows" && (hot || down);
+    changed lit => { WindowActions.close-lit = self.lit; }
+    // Windows': 46 x 32 px as in the other Axiokyn apps, whatever the interface scale.
+    own <length> unit: 1px / Theme.interface-scale;
+    width: style == "windows" ? 46 * unit : style == "mac" ? 20px : style == "cinnamon" ? 28px : 30px;
+    height: style == "windows" ? 32 * unit : 30px;
+    // Windows: the whole cell. The close button's corner is the window's
+    // clip alone: a curve of its own, smoothed again by the clip, left the
+    // red fainter along the corner than the window's own edge.
+    if style == "windows": Box {
+        // A window corner past 20 px reaches the 8 px one under it.
+        radius-bottom-right: root.kind == "close" && root.corner > 20 * root.unit ? 0 : 8 * root.unit;
+        radius-bottom-left: 8 * root.unit;
+        background: root.down ? (root.danger ? #b32618 : Theme.border)
+                  : root.hot ? (root.danger ? #c42b1c : Theme.hover) : transparent;
+    }
+    if style == "cinnamon": Box {
+        width: root.danger ? 18px : 22px;
+        height: self.width;
+        roundness: self.width / 2;
+        background: root.danger ? (root.down ? #1883ba : root.hot ? #45b3ec : #1f9ede)
+                  : Theme.text.with-opacity(root.down ? 0.16 : root.hot ? 0.1 : 0);
+    }
+    if style == "mac": Box {
+        width: 13px;
+        height: 13px;
+        roundness: 6.5px;
+        background: root.down ? root.light.deeper(20%) : root.light;
+        border-width: 1px;
+        border-color: #00000030;
+    }
+    if style == "gnome": Box {
+        width: 24px;
+        height: 24px;
+        roundness: 12px;
+        background: Theme.text.with-opacity(root.down ? 0.2 : root.hot ? 0.15 : 0.09);
+    }
+    if style == "breeze": Box {
+        width: 26px;
+        height: 26px;
+        roundness: 13px;
+        background: root.danger && root.hot ? (root.down ? #da4453.deeper(15%) : #da4453) : Theme.text.with-opacity(root.down ? 0.18 : root.hot ? 0.12 : 0);
+    }
+    if style == "windows": WinSign {
+        x: round((parent.width - self.width) / 2 / 1phx) * 1phx;
+        y: round((parent.height - self.height) / 2 / 1phx) * 1phx;
+        kind: root.kind;
+        ink: root.lit ? white : Theme.text;
+    }
+    if style != "windows" && !(style == "mac" && !root.hot): Image {
+        own <length> size: root.style == "mac" ? 8px : root.style == "breeze" ? 14px
+                                 : root.style == "cinnamon" && root.danger ? 10px : 12px;
+        width: self.size;
+        height: self.size;
+        y: (parent.height - self.size) / 2 + (root.style == "cinnamon" && root.kind == "minimize" ? 4px : 0);
+        source: root.style == "breeze"
+            ? (root.kind == "close" ? Icons.breeze-close : root.kind == "minimize" ? Icons.breeze-min : WindowActions.maximized ? Icons.breeze-restore : Icons.breeze-max)
+            : (root.kind == "close" ? Icons.close : root.kind == "minimize" ? Icons.win-min : WindowActions.maximized ? Icons.win-restore : Icons.win-max);
+        recolor: root.style == "mac" ? #00000099
+                : root.style == "cinnamon" && root.danger ? white
+                : root.style == "breeze" && root.danger && root.hot ? white
+                : root.style == "minimal" && root.hot ? (root.danger ? #e81123 : Theme.accent)
+                : root.hot || root.style == "gnome" || root.style == "cinnamon" || root.style == "breeze" ? Theme.text : Theme.text-dim;
+    }
+    area := Touch {
+        clicked => { root.clicked(); }
+    }
+}
+
+// The window buttons (WindowButtons): flush in the corner for Windows'
+// style, a little inside for the others.
+export component WindowButtons is Across {
+    given <length> corner: 0px;
+    spacing: Theme.window-buttons == "mac" ? 4px : Theme.window-buttons == "windows" ? 0 : 2px;
+    if WindowActions.show-minimize: TitleButton {
+        kind: "minimize";
+        clicked => { WindowActions.minimize(); }
+    }
+    if WindowActions.show-maximize: TitleButton {
+        kind: "maximize";
+        clicked => { WindowActions.toggle-maximize(); }
+    }
+    if WindowActions.show-close: TitleButton {
+        kind: "close";
+        corner: root.corner;
+        clicked => { WindowActions.close(); }
+    }
+}
+
+// The logo and the wordmark ("son" in the text colour, "kore" in the accent,
+// Sora bold), with a faint rim around the logo.
+export component Brand is Box {
+    given <length> logo: 30px;
+    width: logo + 5px + 8px + word.wanted-width;
+    height: logo + 5px;
+    for i in 3: Box {
+        own <length> w: round(root.logo / 1px * 0.9375) * 1px + (i + 1) * 2px;
+        x: (root.logo + 5px - self.w) / 2;
+        y: (root.height - self.w) / 2;
+        width: self.w;
+        height: self.w;
+        roundness: self.w * 0.32;
+        background: Theme.dark ? #0000001c : #0000000a;
+    }
+    Image {
+        x: 2.5px;
+        y: (root.height - root.logo) / 2;
+        width: root.logo;
+        height: root.logo;
+        source: Icons.logo;
+    }
+    // The baseline at height / 2 + (ascent - descent) / 2
+    // with whole-pixel ascent and descent (Sora: 0.97 / 0.29 em);
+    // A top-aligned baseline goes at the top plus the rounded ascent.
+    own <length> word-px: round(root.logo / 1px * 0.62) * 1px;
+    own <length> baseline: root.height / 2 + (round(root.word-px * 0.97 / 1px) - round(root.word-px * 0.29 / 1px)) * 1px / 2;
+    word := Across {
+        x: root.logo + 13px;
+        y: root.baseline - round(root.word-px * 0.97 / 1px) * 1px;
+        width: self.wanted-width;
+        spacing: 0;
+        Text {
+            text: "son";
+            font-family: "Sora";
+            font-weight: 700;
+            font-size: root.word-px;
+            color: Theme.text;
+            align-down: top;
+        }
+        Text {
+            text: "kore";
+            font-family: "Sora";
+            font-weight: 700;
+            font-size: root.word-px;
+            color: Theme.accent;
+            align-down: top;
+        }
+    }
+}
+
+// The top bar (TopBar): the logo 13 px in; the page's heading over the pages
+// (28 px in) or centred; the search centred over the pages, never over the
+// heading or the buttons; the window buttons in the corner. Dragging it
+// moves the window, a double click maximizes it.
+export component TopBar is Box {
+    given <length> pages-left: 248px;
+    given <string> title;
+    given <string> subtitle;
+    given <bool> centered: false;
+    given <bool> searchable: true;
+    given <bool> show-search: true;
+    given <string> search-placeholder;
+    shared <string> search-text;
+    given <int> focus-search;          // bumped by Ctrl+F
+    callback search-escaped();
+    given <length> corner: 0px;
+    callback search-edited(string);
+    height: Theme.top-bar-height;
+
+    drag := Touch {
+        mouse(e) => {
+            if (e.kind == MouseKind.down && e.button == MouseButton.left) {
+                WindowActions.start-move();
+            }
+        }
+        clicked-twice => { WindowActions.toggle-maximize(); }
+    }
+    brand := Brand {
+        logo: root.height - 18px;
+        x: 13px;
+        // 13 px in, (h - height) / 2 down: integer division.
+        y: floor((root.height - self.height) / 2 / 1px) * 1px;
+    }
+    own <length> title-width: min(max(title-text.wanted-width, subtitle-text.wanted-width), 300px, max(100px, root.width * 0.3));
+    own <length> heading-x: centered ? (root.width - title-width) / 2 : pages-left + 1px + 28px;
+    own <length> text-height: title-text.wanted-height + (subtitle != "" ? subtitle-text.wanted-height : 0);
+    title-text := Text {
+        x: root.heading-x;
+        y: (root.height - root.text-height) / 2;
+        width: root.title-width;
+        text: root.title;
+        font-size: 17px;
+        font-weight: 700;
+        color: Theme.text;
+        overflow: cut-short;
+    }
+    subtitle-text := Text {
+        x: root.heading-x;
+        y: title-text.y + title-text.wanted-height + 1px;
+        width: root.title-width;
+        text: root.subtitle;
+        visible: root.subtitle != "";
+        font-size: 11px;
+        color: Theme.text-dim;
+        overflow: cut-short;
+    }
+    buttons := WindowButtons {
+        corner: root.corner;
+        x: root.width - self.wanted-width - (Theme.window-buttons == "windows" ? 0 : 8px);
+        y: Theme.window-buttons == "windows" ? 0 : 4px;
+    }
+    own <length> min-x: (root.title == "" ? brand.x + brand.width : root.heading-x + root.title-width) + 24px;
+    own <length> max-x: buttons.x - 24px;
+    own <length> search-width: min(440px, max-x - min-x);
+    own <length> list-centre: pages-left + 1px + (root.width - pages-left - 1px) / 2;
+    if root.searchable && !root.centered && root.search-width >= 120px && (root.show-search || root.search-text != ""): SearchField {
+        x: max(root.min-x, min(round((root.list-centre - root.search-width / 2) / 1px) * 1px, root.max-x - root.search-width));
+        y: (root.height - self.height) / 2;
+        width: root.search-width;
+        placeholder: root.search-placeholder;
+        text <-> root.search-text;
+        edited(t) => { root.search-edited(t); }
+        focus-request: root.focus-search;
+        focus-on-create: root.focus-search > 0;
+        escaped => { root.search-escaped(); }
+    }
+}
+
+// Thin strips along the window's edges and corners that start a resize
+// (ResizeGrips): 5 px, the top stopping short of the window buttons.
+export component ResizeGrips is Box {
+    given <bool> enabled: true;
+    own <length> g: 5px;
+    if enabled: Touch {
+        x: 0; y: root.g; width: root.g; height: root.height - 2 * root.g;
+        cursor: ew-resize;
+        mouse(e) => { if (e.kind == MouseKind.down) { WindowActions.start-resize("w"); } }
+    }
+    if enabled: Touch {
+        x: root.width - root.g; y: root.g; width: root.g; height: root.height - 2 * root.g;
+        cursor: ew-resize;
+        mouse(e) => { if (e.kind == MouseKind.down) { WindowActions.start-resize("e"); } }
+    }
+    if enabled: Touch {
+        x: 2 * root.g; y: 0; width: root.width - 4 * root.g - 120px; height: root.g;
+        cursor: ns-resize;
+        mouse(e) => { if (e.kind == MouseKind.down) { WindowActions.start-resize("n"); } }
+    }
+    if enabled: Touch {
+        x: root.g; y: root.height - root.g; width: root.width - 2 * root.g; height: root.g;
+        cursor: ns-resize;
+        mouse(e) => { if (e.kind == MouseKind.down) { WindowActions.start-resize("s"); } }
+    }
+    if enabled: Touch {
+        x: 0; y: 0; width: 2 * root.g; height: 2 * root.g;
+        cursor: nwse-resize;
+        mouse(e) => { if (e.kind == MouseKind.down) { WindowActions.start-resize("nw"); } }
+    }
+    if enabled: Touch {
+        x: root.width - 2 * root.g; y: 0; width: 2 * root.g; height: 2 * root.g;
+        cursor: nesw-resize;
+        mouse(e) => { if (e.kind == MouseKind.down) { WindowActions.start-resize("ne"); } }
+    }
+    if enabled: Touch {
+        x: 0; y: root.height - 2 * root.g; width: 2 * root.g; height: 2 * root.g;
+        cursor: nesw-resize;
+        mouse(e) => { if (e.kind == MouseKind.down) { WindowActions.start-resize("sw"); } }
+    }
+    if enabled: Touch {
+        x: root.width - 2 * root.g; y: root.height - 2 * root.g; width: 2 * root.g; height: 2 * root.g;
+        cursor: nwse-resize;
+        mouse(e) => { if (e.kind == MouseKind.down) { WindowActions.start-resize("se"); } }
+    }
+}
+
+// The window's outline (Settings › Appearance › Window outline): rings from
+// the edge inwards, each a pixel wide.
+export component WindowOutline is Box {
+    given <length> radius: 0px;
+    // Nothing while maximized (the screen's edge
+    // is the window's).
+    own <string> style: WindowActions.maximized ? "off" : Theme.window-outline;
+    if style == "line" || style == "bold" || style == "accent": Box {
+        roundness: root.radius;
+        border-width: style == "bold" ? 2px : 1px;
+        border-color: style == "accent" ? Theme.accent : style == "bold" ? Theme.text-faint : Theme.outline-line;
+    }
+    if style == "highlight": Box {
+        roundness: root.radius;
+        border-width: 1px;
+        border-color: Theme.dark ? #000000b3 : #00000047;
+    }
+    if style == "highlight": Box {
+        x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+        roundness: max(0, root.radius - 1px);
+        border-width: 1px;
+        border-color: Theme.dark ? #ffffff21 : #ffffff8c;
+    }
+    if style == "glow": Box {
+        roundness: root.radius;
+        border-width: 1px;
+        border-color: Theme.accent;
+    }
+    if style == "glow": Box {
+        x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+        roundness: max(0, root.radius - 1px);
+        border-width: 1px;
+        border-color: Theme.accent.with-opacity(0.45);
+    }
+    if style == "glow": Box {
+        x: 2px; y: 2px; width: parent.width - 4px; height: parent.height - 4px;
+        roundness: max(0, root.radius - 2px);
+        border-width: 1px;
+        border-color: Theme.accent.with-opacity(0.22);
+    }
+}

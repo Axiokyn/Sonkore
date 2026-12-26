@@ -1,12 +1,12 @@
 //! The menus, the questions in the window (asking a name, confirming) and
-//! the signal path popup: laid out here, drawn by ui/menus.slint and
-//! ui/dialogs.slint. A child module of
+//! the signal path popup: laid out here, drawn by ui/menus.ui and
+//! ui/dialogs.ui. A child module of
 //! the controller: the actions reach its state.
 
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use gui::{AnyRows, Handle, RowList, SharedText};
 
 use super::Controller;
 use crate::i18n::{tr, trf};
@@ -173,7 +173,7 @@ impl Controller {
         entries: &[Entry],
         prefix: &str,
         pending: &mut HashMap<String, Action>,
-    ) -> ModelRc<MenuEntry> {
+    ) -> AnyRows<MenuEntry> {
         let rows: Vec<MenuEntry> = entries
             .iter()
             .enumerate()
@@ -201,7 +201,7 @@ impl Controller {
                 }
             })
             .collect();
-        ModelRc::new(VecModel::from(rows))
+        AnyRows::new(RowList::from(rows))
     }
 
     /// Shows `menu` at `place`.
@@ -259,10 +259,10 @@ impl Controller {
         let m = w.global::<Menus>();
         m.set_open(false);
         m.set_sub_open(false);
-        m.set_items(ModelRc::default());
-        m.set_sub_items(ModelRc::default());
+        m.set_items(AnyRows::default());
+        m.set_sub_items(AnyRows::default());
         self.ui.borrow_mut().pending.menu.clear();
-        // The menu's FocusScope had the keyboard: back to the window's
+        // The menu's Keys had the keyboard: back to the window's
         // shortcuts, or Space, Ctrl+M… stop working until a row is clicked.
         restore_keys(&w);
     }
@@ -293,7 +293,7 @@ impl Controller {
         d.set_value(initial.into());
         d.set_accept_text(accept.into());
         d.set_note(note.into());
-        d.set_text(SharedString::default());
+        d.set_text(SharedText::default());
         let mut ui = self.ui.borrow_mut();
         ui.pending.name = Some(Rc::new(done));
         ui.pending.confirm = None;
@@ -308,8 +308,8 @@ impl Controller {
         d.set_title(title.into());
         d.set_text(text.into());
         d.set_accept_text(accept.into());
-        d.set_note(SharedString::default());
-        d.set_value(SharedString::default());
+        d.set_note(SharedText::default());
+        d.set_value(SharedText::default());
         let mut ui = self.ui.borrow_mut();
         ui.pending.confirm = Some(Rc::new(done));
         ui.pending.name = None;
@@ -319,7 +319,7 @@ impl Controller {
 
     fn close_dialog(&self) {
         let w = self.window();
-        w.global::<Dialogs>().set_kind(SharedString::default());
+        w.global::<Dialogs>().set_kind(SharedText::default());
         let mut ui = self.ui.borrow_mut();
         ui.pending.name = None;
         ui.pending.confirm = None;
@@ -414,7 +414,7 @@ impl Controller {
     }
 }
 
-/// The keyboard back to the main window's shortcuts (main.slint `keys`).
+/// The keyboard back to the main window's shortcuts (main.ui `keys`).
 fn restore_keys(w: &crate::MainWindow) {
     let app = w.global::<App>();
     app.set_focus_request(app.get_focus_request() + 1);

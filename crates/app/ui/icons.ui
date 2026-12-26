@@ -1,0 +1,68 @@
+// Generated from crates/app/icons (line) and crates/app/icons/solid: the icon set,
+// tinted with `colorize`. Do not edit by hand.
+
+import { Theme } from "theme.ui";
+
+export global Icons {
+    shown <image> album: Theme.solid-icons ? @picture("../icons/solid/album.svg") : @picture("../icons/album.svg");
+    shown <image> back: Theme.solid-icons ? @picture("../icons/solid/back.svg") : @picture("../icons/back.svg");
+    shown <image> breeze-close: Theme.solid-icons ? @picture("../icons/solid/breeze-close.svg") : @picture("../icons/breeze-close.svg");
+    shown <image> breeze-max: Theme.solid-icons ? @picture("../icons/solid/breeze-max.svg") : @picture("../icons/breeze-max.svg");
+    shown <image> breeze-min: Theme.solid-icons ? @picture("../icons/solid/breeze-min.svg") : @picture("../icons/breeze-min.svg");
+    shown <image> breeze-restore: Theme.solid-icons ? @picture("../icons/solid/breeze-restore.svg") : @picture("../icons/breeze-restore.svg");
+    shown <image> check: Theme.solid-icons ? @picture("../icons/solid/check.svg") : @picture("../icons/check.svg");
+    shown <image> chevron-down: Theme.solid-icons ? @picture("../icons/solid/chevron-down.svg") : @picture("../icons/chevron-down.svg");
+    shown <image> chip: Theme.solid-icons ? @picture("../icons/solid/chip.svg") : @picture("../icons/chip.svg");
+    shown <image> close: Theme.solid-icons ? @picture("../icons/solid/close.svg") : @picture("../icons/close.svg");
+    shown <image> contrast: Theme.solid-icons ? @picture("../icons/solid/contrast.svg") : @picture("../icons/contrast.svg");
+    shown <image> download: Theme.solid-icons ? @picture("../icons/solid/download.svg") : @picture("../icons/download.svg");
+    shown <image> edit: Theme.solid-icons ? @picture("../icons/solid/edit.svg") : @picture("../icons/edit.svg");
+    shown <image> eq: Theme.solid-icons ? @picture("../icons/solid/eq.svg") : @picture("../icons/eq.svg");
+    shown <image> expand: Theme.solid-icons ? @picture("../icons/solid/expand.svg") : @picture("../icons/expand.svg");
+    shown <image> file-plus: Theme.solid-icons ? @picture("../icons/solid/file-plus.svg") : @picture("../icons/file-plus.svg");
+    shown <image> folder: Theme.solid-icons ? @picture("../icons/solid/folder.svg") : @picture("../icons/folder.svg");
+    shown <image> folder-plus: Theme.solid-icons ? @picture("../icons/solid/folder-plus.svg") : @picture("../icons/folder-plus.svg");
+    shown <image> globe: Theme.solid-icons ? @picture("../icons/solid/globe.svg") : @picture("../icons/globe.svg");
+    shown <image> headphones: Theme.solid-icons ? @picture("../icons/solid/headphones.svg") : @picture("../icons/headphones.svg");
+    shown <image> heart: Theme.solid-icons ? @picture("../icons/solid/heart.svg") : @picture("../icons/heart.svg");
+    shown <image> heart-empty: Theme.solid-icons ? @picture("../icons/solid/heart-empty.svg") : @picture("../icons/heart-empty.svg");
+    shown <image> heart-filled: Theme.solid-icons ? @picture("../icons/solid/heart-filled.svg") : @picture("../icons/heart-filled.svg");
+    shown <image> info: Theme.solid-icons ? @picture("../icons/solid/info.svg") : @picture("../icons/info.svg");
+    shown <image> locate: Theme.solid-icons ? @picture("../icons/solid/locate.svg") : @picture("../icons/locate.svg");
+    shown <image> lock: Theme.solid-icons ? @picture("../icons/solid/lock.svg") : @picture("../icons/lock.svg");
+    shown <image> minus: Theme.solid-icons ? @picture("../icons/solid/minus.svg") : @picture("../icons/minus.svg");
+    shown <image> mini-player: Theme.solid-icons ? @picture("../icons/solid/mini-player.svg") : @picture("../icons/mini-player.svg");
+    shown <image> more: Theme.solid-icons ? @picture("../icons/solid/more.svg") : @picture("../icons/more.svg");
+    shown <image> music: Theme.solid-icons ? @picture("../icons/solid/music.svg") : @picture("../icons/music.svg");
+    shown <image> next: Theme.solid-icons ? @picture("../icons/solid/next.svg") : @picture("../icons/next.svg");
+    shown <image> palette: Theme.solid-icons ? @picture("../icons/solid/palette.svg") : @picture("../icons/palette.svg");
+    shown <image> pause: Theme.solid-icons ? @picture("../icons/solid/pause.svg") : @picture("../icons/pause.svg");
+    shown <image> play: Theme.solid-icons ? @picture("../icons/solid/play.svg") : @picture("../icons/play.svg");
+    shown <image> playlist: Theme.solid-icons ? @picture("../icons/solid/playlist.svg") : @picture("../icons/playlist.svg");
+    shown <image> plus: Theme.solid-icons ? @picture("../icons/solid/plus.svg") : @picture("../icons/plus.svg");
+    shown <image> prev: Theme.solid-icons ? @picture("../icons/solid/prev.svg") : @picture("../icons/prev.svg");
+    shown <image> queue: Theme.solid-icons ? @picture("../icons/solid/queue.svg") : @picture("../icons/queue.svg");
+    shown <image> refresh: Theme.solid-icons ? @picture("../icons/solid/refresh.svg") : @picture("../icons/refresh.svg");
+    shown <image> repeat: Theme.solid-icons ? @picture("../icons/solid/repeat.svg") : @picture("../icons/repeat.svg");
+    shown <image> repeat-one: Theme.solid-icons ? @picture("../icons/solid/repeat-one.svg") : @picture("../icons/repeat-one.svg");
+    shown <image> save: Theme.solid-icons ? @picture("../icons/solid/save.svg") : @picture("../icons/save.svg");
+    shown <image> search: Theme.solid-icons ? @picture("../icons/solid/search.svg") : @picture("../icons/search.svg");
+    shown <image> settings: Theme.solid-icons ? @picture("../icons/solid/settings.svg") : @picture("../icons/settings.svg");
+    shown <image> shuffle: Theme.solid-icons ? @picture("../icons/solid/shuffle.svg") : @picture("../icons/shuffle.svg");
+    shown <image> sliders: Theme.solid-icons ? @picture("../icons/solid/sliders.svg") : @picture("../icons/sliders.svg");
+    shown <image> sort: Theme.solid-icons ? @picture("../icons/solid/sort.svg") : @picture("../icons/sort.svg");
+    shown <image> speaker: Theme.solid-icons ? @picture("../icons/solid/speaker.svg") : @picture("../icons/speaker.svg");
+    shown <image> stop: Theme.solid-icons ? @picture("../icons/solid/stop.svg") : @picture("../icons/stop.svg");
+    shown <image> tag: Theme.solid-icons ? @picture("../icons/solid/tag.svg") : @picture("../icons/tag.svg");
+    shown <image> trash: Theme.solid-icons ? @picture("../icons/solid/trash.svg") : @picture("../icons/trash.svg");
+    shown <image> upload: Theme.solid-icons ? @picture("../icons/solid/upload.svg") : @picture("../icons/upload.svg");
+    shown <image> user: Theme.solid-icons ? @picture("../icons/solid/user.svg") : @picture("../icons/user.svg");
+    shown <image> volume: Theme.solid-icons ? @picture("../icons/solid/volume.svg") : @picture("../icons/volume.svg");
+    shown <image> volume-low: Theme.solid-icons ? @picture("../icons/solid/volume-low.svg") : @picture("../icons/volume-low.svg");
+    shown <image> volume-mute: Theme.solid-icons ? @picture("../icons/solid/volume-mute.svg") : @picture("../icons/volume-mute.svg");
+    shown <image> wave: Theme.solid-icons ? @picture("../icons/solid/wave.svg") : @picture("../icons/wave.svg");
+    shown <image> win-max: Theme.solid-icons ? @picture("../icons/solid/win-max.svg") : @picture("../icons/win-max.svg");
+    shown <image> win-min: Theme.solid-icons ? @picture("../icons/solid/win-min.svg") : @picture("../icons/win-min.svg");
+    shown <image> win-restore: Theme.solid-icons ? @picture("../icons/solid/win-restore.svg") : @picture("../icons/win-restore.svg");
+    shown <image> logo: @picture("../../../packaging/icons/sonkore.svg");
+}

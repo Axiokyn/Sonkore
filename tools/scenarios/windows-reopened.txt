@@ -1,6 +1,6 @@
 # A window closed and opened again is still Sonkore's: "windows" checks the
-# app_id of each one. Slint makes a new window each time it is shown, and the
-# second one came without it (vendor/i-slint-backend-winit, suspend): docks
+# app_id of each one. A window shown again is a new one for
+# the desktop, and the second one once came without it: docks
 # showed the equalizer apart, with Wayland's generic icon.
 windows 1
 key ctrl+e

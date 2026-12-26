@@ -3686,3 +3686,7 @@ msgctxt "EditSoundtouch"
 msgid "{0} cents"
 msgstr "{0} cents"
 
+msgctxt "SettingsPage"
+msgid "Not available"
+msgstr "No disponible"
+

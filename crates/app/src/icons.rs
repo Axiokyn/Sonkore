@@ -1,6 +1,6 @@
 //! Icons picked in Rust (the sidebar's entries).
 
-use slint::{ComponentHandle, Image};
+use gui::{Handle, Image};
 
 use crate::{Icons, MainWindow};
 

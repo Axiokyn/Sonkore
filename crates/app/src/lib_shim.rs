@@ -147,6 +147,10 @@ pub struct Changed {
     /// Favourites only: hearts and counts, the rows stay.
     pub favorites: bool,
     pub scanning: bool,
+    /// Files or folders were found in another place (`Library::moved_to`).
+    pub moved: bool,
+    /// The library changed its own settings (the skipped folders).
+    pub preferences: bool,
 }
 
 impl Library {
@@ -221,7 +225,8 @@ impl Library {
                 Event::LoudnessUpdated(paths) => changed.loudness.extend(paths),
                 Event::FavoritesChanged | Event::TrackChanged(_) => changed.favorites = true,
                 Event::ScanningChanged | Event::ScanProgress | Event::LoudnessProgress => changed.scanning = true,
-                Event::PreferencesChanged => {}
+                Event::PreferencesChanged => changed.preferences = true,
+                Event::TracksMoved => changed.moved = true,
                 _ => changed.rows = true,
             }
         }
@@ -267,11 +272,6 @@ impl Library {
 
     pub fn remove_tracks(&mut self, paths: &[String]) -> Changed {
         let events = self.inner.remove_tracks(paths);
-        self.apply(events)
-    }
-
-    pub fn add_folder(&mut self, folder: &str) -> Changed {
-        let events = self.inner.add_folder(folder);
         self.apply(events)
     }
 

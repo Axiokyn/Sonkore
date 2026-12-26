@@ -4,6 +4,7 @@
 # folder is missing (a disk that is not mounted, a renamed folder), it says so
 # of the folder, with its path. Both tracks are in folders of the run's own
 # (deleting from the tones' folder would break the other scenarios).
+prepare python3 {repo}/tools/tones.py
 prepare mkdir -p "{rt}/own/OST" "{rt}/disk/OST"
 prepare cp {repo}/target/ui-live/tones/02-loud.flac "{rt}/own/OST/Apex Legends Main Theme.flac"
 prepare cp {repo}/target/ui-live/tones/04-tone-96k.flac "{rt}/disk/OST/Zeta.flac"

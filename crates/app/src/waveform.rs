@@ -156,7 +156,7 @@ fn load() {
         if cancel.load(Ordering::Relaxed) {
             return;
         }
-        let _ = slint::invoke_from_event_loop(move || finished(generation, path, peaks));
+        let _ = gui::on_main_thread(move || finished(generation, path, peaks));
     });
 }
 

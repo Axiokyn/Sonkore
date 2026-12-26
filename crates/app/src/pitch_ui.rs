@@ -7,7 +7,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
+use gui::{AnyRows, Handle, RowList, SharedText};
 use sonkore_core::settings::Settings;
 
 use crate::i18n::{tr, trf};
@@ -183,43 +183,6 @@ fn range_of(key: &str) -> (f64, f64) {
     if key == "pitch" { SEMITONES } else { RATIO }
 }
 
-/// Lighter / darker by a factor (HSV value scaled; past white the
-/// saturation gives way).
-fn color_lighter(c: slint::Color, factor: f64) -> slint::Color {
-    let (r, g, b) = (c.red() as f64 / 255.0, c.green() as f64 / 255.0, c.blue() as f64 / 255.0);
-    let max = r.max(g).max(b);
-    let min = r.min(g).min(b);
-    let delta = max - min;
-    let mut s = if max > 0.0 { delta / max } else { 0.0 };
-    let h = if delta == 0.0 {
-        0.0
-    } else if max == r {
-        60.0 * (((g - b) / delta).rem_euclid(6.0))
-    } else if max == g {
-        60.0 * ((b - r) / delta + 2.0)
-    } else {
-        60.0 * ((r - g) / delta + 4.0)
-    };
-    let mut v = max * factor;
-    if v > 1.0 {
-        s = (s - (v - 1.0)).max(0.0);
-        v = 1.0;
-    }
-    let c2 = v * s;
-    let x = c2 * (1.0 - ((h / 60.0).rem_euclid(2.0) - 1.0).abs());
-    let m = v - c2;
-    let (r1, g1, b1) = match (h / 60.0) as i32 {
-        0 => (c2, x, 0.0),
-        1 => (x, c2, 0.0),
-        2 => (0.0, c2, x),
-        3 => (0.0, x, c2),
-        4 => (x, 0.0, c2),
-        _ => (c2, 0.0, x),
-    };
-    let to = |f: f64| ((f + m) * 255.0).round().clamp(0.0, 255.0) as u8;
-    slint::Color::from_argb_u8(c.alpha(), to(r1), to(g1), to(b1))
-}
-
 pub struct PitchUi {
     pub window: PitchWindow,
     settings: Rc<RefCell<Settings>>,
@@ -230,7 +193,7 @@ pub struct PitchUi {
 }
 
 impl PitchUi {
-    pub fn new(settings: Rc<RefCell<Settings>>) -> Result<Rc<Self>, slint::PlatformError> {
+    pub fn new(settings: Rc<RefCell<Settings>>) -> Result<Rc<Self>, gui::ScreenError> {
         let window = PitchWindow::new()?;
         crate::equalizer_ui::install_metrics(&window);
         let state = PitchSettings::load(&settings.borrow());
@@ -243,8 +206,8 @@ impl PitchUi {
             on_change: RefCell::new(None),
         });
         let g = ui.window.global::<PitchGlobal>();
-        let steps: Vec<SharedString> = STEPS.iter().map(|s| format_decimal(*s, 6).into()).collect();
-        g.set_steps(ModelRc::new(VecModel::from(steps)));
+        let steps: Vec<SharedText> = STEPS.iter().map(|s| format_decimal(*s, 6).into()).collect();
+        g.set_steps(AnyRows::new(RowList::from(steps)));
         ui.connect();
         crate::equalizer_ui::connect_frame(&ui.window);
         // Not maximizable: minimize and close only.
@@ -268,10 +231,10 @@ impl PitchUi {
 
     /// Opens the window 580 wide, never taller than its
     /// content (nor than `available` less 60 px).
-    pub fn open(&self, available: f32) -> Result<(), slint::PlatformError> {
+    pub fn open(&self, available: f32) -> Result<(), gui::ScreenError> {
         let full = self.window.get_full_height();
         let h = full.min((available - 60.0).max(360.0));
-        self.window.window().set_size(slint::LogicalSize::new(580.0, h));
+        self.window.window().set_size(gui::LogicalSize::new(580.0, h));
         self.window.show()
     }
 
@@ -406,15 +369,6 @@ impl PitchUi {
         g.set_sequence_ms(s.sequence_ms);
         g.set_seek_window_ms(s.seek_window_ms);
         g.set_overlap_ms(s.overlap_ms);
-        // The spin box's colours, from the theme's.
-        let theme = self.window.global::<crate::Theme>();
-        let window = theme.get_bg();
-        let outline = color_lighter(window, 1.0 / 1.4);
-        let button = color_lighter(theme.get_surface_hi(), 1.24);
-        g.set_spin_outline(outline);
-        g.set_spin_strip_top(color_lighter(button, 1.24));
-        g.set_spin_strip_bottom(color_lighter(button, 1.02));
-        g.set_spin_pressed(color_lighter(theme.get_surface_hi(), 1.0 / 1.1));
     }
 }
 

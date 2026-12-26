@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
-use sonkore_core::paths;
+use gui::{AnyRows, Handle, Model, RowList, SharedText, Timer, Times};
+use sonkore_core::paths::{self, within};
 use sonkore_core::settings::Settings;
 use sonkore_engine::{Player, Repeat};
 
@@ -49,7 +49,7 @@ pub fn position_to_volume(position: f64) -> f64 {
 }
 
 pub struct Controller {
-    window: slint::Weak<MainWindow>,
+    window: gui::Weak<MainWindow>,
     pub ctx: Rc<Ctx>,
     settings: Rc<RefCell<Settings>>,
     library: Rc<RefCell<Library>>,
@@ -77,7 +77,7 @@ pub struct Controller {
     /// Itself, for what answers later (the file dialogs).
     me: RefCell<std::rc::Weak<Controller>>,
     /// The track list's columns as shown (kept, see layout_columns).
-    columns_model: Rc<VecModel<crate::Column>>,
+    columns_model: Rc<RowList<crate::Column>>,
     /// The sidebar folder last clicked, and when (a second click folds it).
     last_folder_click: RefCell<Option<(String, std::time::Instant)>>,
     last_path: RefCell<String>,
@@ -146,7 +146,7 @@ impl Controller {
         let settings = Rc::new(RefCell::new(settings));
         let player = Rc::new(RefCell::new(player));
         crate::audio::set_player(&player);
-        let weak = window.as_weak();
+        let weak = window.weak();
         // Every toast goes away 3.2 s after the last one, wherever it came
         // from: the equalizer's («Saved …») used to stay up for good.
         let message_timer = Timer::default();
@@ -159,9 +159,9 @@ impl Controller {
                 let Some(w) = weak.upgrade() else { return };
                 w.global::<App>().set_message(text.into());
                 let weak = weak.clone();
-                message_timer.start(TimerMode::SingleShot, Duration::from_millis(3200), move || {
+                message_timer.start(Times::Once, Duration::from_millis(3200), move || {
                     if let Some(w) = weak.upgrade() {
-                        w.global::<App>().set_message(SharedString::default());
+                        w.global::<App>().set_message(SharedText::default());
                     }
                 });
             }),
@@ -182,7 +182,7 @@ impl Controller {
         });
         mpris.set_enabled(settings.borrow().flag("system/mpris", true));
         let c = Rc::new(Controller {
-            window: window.as_weak(),
+            window: window.weak(),
             ctx,
             settings,
             library,
@@ -204,7 +204,7 @@ impl Controller {
             test_signal: RefCell::new(None),
             idle_since: std::cell::Cell::new(None),
             unsaved_since: std::cell::Cell::new(None),
-            columns_model: Rc::new(VecModel::default()),
+            columns_model: Rc::new(RowList::default()),
             last_folder_click: RefCell::new(None),
             last_path: RefCell::new(String::new()),
             poll_timer: Timer::default(),
@@ -251,7 +251,7 @@ impl Controller {
         c.refresh_player();
         c.screenshot_hooks();
         let weak = Rc::downgrade(&c);
-        c.poll_timer.start(TimerMode::Repeated, Duration::from_millis(50), move || {
+        c.poll_timer.start(Times::Forever, Duration::from_millis(50), move || {
             if let Some(c) = weak.upgrade() {
                 c.poll();
             }
@@ -267,7 +267,7 @@ impl Controller {
 
     fn connect(self: &Rc<Self>, window: &MainWindow) {
         let app = window.global::<App>();
-        app.set_rows(ModelRc::from(self.list.clone() as Rc<dyn Model<Data = crate::TrackRow>>));
+        app.set_rows(AnyRows::from(self.list.clone() as Rc<dyn Model<Data = crate::TrackRow>>));
         app.set_sidebar_width(self.settings.borrow().int("ui/sidebarWidth", 248).clamp(200, 520) as f32);
         app.set_library_height(self.settings.borrow().int("ui/libraryHeight", -1) as f32);
         app.set_playlists_height(self.settings.borrow().int("ui/playlistsHeight", 150).max(0) as f32);
@@ -279,7 +279,7 @@ impl Controller {
                 });
             }};
         }
-        on!(on_navigate, |c, page: SharedString, arg: SharedString| {
+        on!(on_navigate, |c, page: SharedText, arg: SharedText| {
             // A folder clicked twice: folded / unfolded (Sidebar's double click;
             // told here, the rows are made again between the clicks).
             if page == "folders" && !arg.is_empty() {
@@ -297,15 +297,15 @@ impl Controller {
             // The folder the music plays from: its playing track in view.
             if page == "folders" && !arg.is_empty() {
                 let playing = c.player.borrow().current_path().unwrap_or("").to_owned();
-                if playing.starts_with(&format!("{}/", arg.trim_end_matches('/'))) {
+                if within(&arg, &playing).is_some() {
                     c.reveal_playing();
                 }
             }
         });
-        on!(on_search, |c, text: SharedString| {
+        on!(on_search, |c, text: SharedText| {
             c.search_edited(&text);
         });
-        on!(on_toggle_folder, |c, path: SharedString| {
+        on!(on_toggle_folder, |c, path: SharedText| {
             let p = path.to_string();
             {
                 let mut e = c.expanded.borrow_mut();
@@ -346,7 +346,7 @@ impl Controller {
                 c.refresh_sidebar();
             }
         });
-        on!(on_sort_by, |c, key: SharedString| {
+        on!(on_sort_by, |c, key: SharedText| {
             c.sort_by_column(&key);
         });
         on!(on_toggle_play, |c| {
@@ -366,9 +366,8 @@ impl Controller {
             c.after(ch);
         });
         on!(on_seek, |c, pos: f32| {
-            let mut p = c.player.borrow_mut();
-            let d = p.engine().duration();
-            p.seek(pos as f64 * d);
+            let d = c.ctx.duration();
+            c.player.borrow_mut().seek(pos as f64 * d);
         });
         {
             let weak = Rc::downgrade(self);
@@ -405,9 +404,8 @@ impl Controller {
                 return;
             }
             c.last_seek.set(Some(now));
-            let mut p = c.player.borrow_mut();
-            let d = p.engine().duration();
-            p.seek(pos as f64 * d);
+            let d = c.ctx.duration();
+            c.player.borrow_mut().seek(pos as f64 * d);
         });
         on!(on_step_volume, |c, dir: i32| {
             c.step_volume(dir as f64);
@@ -462,7 +460,7 @@ impl Controller {
         if start == "last" || start == "folders" {
             let mut dir = s.text("ui/lastFolder", "");
             let lib = self.library.borrow();
-            let has = |d: &str| !d.is_empty() && lib.tracks.iter().any(|t| t.path.starts_with(&format!("{d}/")));
+            let has = |d: &str| !d.is_empty() && lib.tracks.iter().any(|t| within(d, &t.path).is_some());
             if !has(&dir) {
                 dir = self
                     .player
@@ -526,8 +524,7 @@ impl Controller {
                         (0..lib.tracks.len()).filter(|&i| lib.favorites.contains(&lib.tracks[i].path)).collect()
                     }
                     "folders" if !arg.is_empty() => {
-                        let prefix = format!("{arg}/");
-                        (0..lib.tracks.len()).filter(|&i| lib.tracks[i].path.starts_with(&prefix)).collect()
+                        (0..lib.tracks.len()).filter(|&i| within(&arg, &lib.tracks[i].path).is_some()).collect()
                     }
                     "tracks" => self.filtered_rows(&lib).unwrap_or_else(|| (0..lib.tracks.len()).collect()),
                     _ => (0..lib.tracks.len()).collect(),
@@ -715,7 +712,7 @@ impl Controller {
     fn column_target(&self, x: f32) -> i32 {
         let model = &self.columns_model;
         (0..model.row_count())
-            .filter(|&i| model.row_data(i).is_some_and(|c| x > c.x + c.width / 2.0))
+            .filter(|&i| model.row_at(i).is_some_and(|c| x > c.x + c.width / 2.0))
             .map(|i| i as i32 + 1)
             .max()
             .unwrap_or(0)
@@ -809,18 +806,18 @@ impl Controller {
         // dragged keeps its grip (a new model would make the header again).
         let model = self.columns_model.clone();
         let same = model.row_count() == layout.columns.len()
-            && layout.columns.iter().enumerate().all(|(i, c)| model.row_data(i).is_some_and(|old| old.key == c.key));
+            && layout.columns.iter().enumerate().all(|(i, c)| model.row_at(i).is_some_and(|old| old.key == c.key));
         if same {
             for (i, c) in layout.columns.into_iter().enumerate() {
-                if model.row_data(i).as_ref() != Some(&c) {
-                    model.set_row_data(i, c);
+                if model.row_at(i).as_ref() != Some(&c) {
+                    model.put_row(i, c);
                 }
             }
         } else {
             model.set_vec(layout.columns);
         }
         if app.get_columns().row_count() != model.row_count() || !same {
-            app.set_columns(ModelRc::from(model as Rc<dyn Model<Data = crate::Column>>));
+            app.set_columns(AnyRows::from(model as Rc<dyn Model<Data = crate::Column>>));
         }
     }
 
@@ -888,7 +885,7 @@ impl Controller {
             })
             .collect();
         sync_model(&self.sidebar_models.nav, nav);
-        app.set_nav(ModelRc::from(self.sidebar_models.nav.clone()));
+        app.set_nav(AnyRows::from(self.sidebar_models.nav.clone()));
 
         // The folder tree: each watched folder and the folders under it that
         // hold music, with their track counts (computed once per library change).
@@ -911,12 +908,13 @@ impl Controller {
             let kids: &[String] = if depth < max_depth { children(&dir) } else { &[] };
             let is_open = depth == 0 && !expanded.contains(&format!("!{dir}")) || expanded.contains(&dir);
             let selected = page == "folders" && arg == dir;
-            let holds = !playing.is_empty() && playing.starts_with(&format!("{dir}/"));
+            let holds = within(&dir, &playing).is_some();
             let here = holds && playing.rsplit_once('/').map(|(d, _)| d) == Some(dir.as_str());
             let show_bars = !selected && (here || (holds && !kids.is_empty() && !is_open));
             rows.push(FolderRow {
                 path: dir.as_str().into(),
-                name: dir.rsplit('/').next().unwrap_or(&dir).into(),
+                // (A drive's root is its own name: "/", "D:/".)
+                name: dir.rsplit('/').next().filter(|n| !n.is_empty()).unwrap_or(&dir).into(),
                 depth,
                 has_children: !kids.is_empty(),
                 expanded: is_open,
@@ -933,7 +931,7 @@ impl Controller {
             }
         }
         sync_model(&self.sidebar_models.folders, rows);
-        app.set_folders(ModelRc::from(self.sidebar_models.folders.clone()));
+        app.set_folders(AnyRows::from(self.sidebar_models.folders.clone()));
         let playlists: Vec<PlaylistRow> = self
             .playlist_rows()
             .into_iter()
@@ -944,7 +942,7 @@ impl Controller {
             })
             .collect();
         sync_model(&self.sidebar_models.playlists, playlists);
-        app.set_playlists(ModelRc::from(self.sidebar_models.playlists.clone()));
+        app.set_playlists(AnyRows::from(self.sidebar_models.playlists.clone()));
     }
 
     // --- The player --------------------------------------------------------------------
@@ -1145,11 +1143,83 @@ impl Controller {
     /// changes nothing else the poll would notice: it stayed in the tree.
     pub(crate) fn change_library(&self, f: impl FnOnce(&mut sonkore_library::Library) -> Vec<sonkore_library::Event>) {
         let changed = self.library.borrow_mut().with(f);
+        self.library_moved(&changed);
         if changed.rows {
             self.library_changed();
         } else if changed.favorites {
             self.list.refresh_all();
             self.refresh_sidebar();
+        }
+    }
+
+    /// Folders added to the library (the "+" of the sidebar, a drop); one
+    /// that is in it already is shown.
+    pub(crate) fn add_folders(&self, folders: &[String]) {
+        let mut shown = None;
+        let mut added = Vec::new();
+        for folder in folders {
+            let known = {
+                let lib = self.library.borrow();
+                lib.folders.iter().any(|f| f == folder || within(f, folder).is_some())
+            };
+            // (Known: what was removed or skipped in it comes back.)
+            self.change_library(|l| l.add_folder(folder));
+            if known {
+                shown = Some(folder.clone());
+            } else {
+                added.push(folder.rsplit('/').find(|n| !n.is_empty()).unwrap_or(folder).to_owned());
+            }
+        }
+        if !added.is_empty() {
+            self.show_message(&trf("Drops", "Adding to the library: {0}", &[&added.join(", ")]));
+        } else if let Some(folder) = shown {
+            // Already there: its tracks.
+            self.open("folders", &folder);
+        }
+    }
+
+    /// What is kept by path follows the files and folders a scan found in
+    /// another place: the playlists, the queue, the folder shown. And the
+    /// skipped folders the library changed are the settings' too.
+    fn library_moved(&self, changed: &crate::lib_shim::Changed) {
+        if changed.preferences {
+            let excluded = self.library.borrow().inner().excluded_folders().to_vec();
+            let mut settings = self.settings.borrow_mut();
+            if settings.list("library/excludedFolders") != excluded {
+                settings.set_list("library/excludedFolders", &excluded);
+            }
+        }
+        if !changed.moved {
+            return;
+        }
+        let to = |path: &str| self.library.borrow().inner().moved_to(path);
+        self.ui.borrow_mut().playlists.relocate(to);
+        let changes = self.player.borrow_mut().relocate(to);
+        if changes != Default::default() {
+            self.after(changes);
+        }
+        for key in ["ui/lastFolder", "ui/compactSource"] {
+            let folder = self.settings.borrow().text(key, "");
+            if let Some(new) = to(&folder) {
+                self.settings.borrow_mut().set_text(key, new);
+            }
+        }
+        let expanded: Vec<(String, String)> = {
+            let e = self.expanded.borrow();
+            let moved = |f: &String| Some((f.clone(), format!("!{}", to(f.strip_prefix('!')?)?)));
+            e.iter().filter_map(|f| moved(f).or_else(|| Some((f.clone(), to(f)?)))).collect()
+        };
+        for (old, new) in expanded {
+            let mut e = self.expanded.borrow_mut();
+            e.remove(&old);
+            e.insert(new);
+        }
+        let (page, argument) = self.page.borrow().clone();
+        if page == "folders"
+            && let Some(new) = to(&argument)
+        {
+            self.window().global::<App>().set_page_argument(new.as_str().into());
+            *self.page.borrow_mut() = (page, new);
         }
     }
 
@@ -1224,6 +1294,7 @@ impl Controller {
         // What the scan, the watcher and the loudness analysis changed.
         let lib = self.library.borrow_mut().process();
         self.process_online_art();
+        self.library_moved(&lib);
         if lib.rows {
             self.library_changed();
         } else {
@@ -1249,7 +1320,7 @@ impl Controller {
         }
         self.watch_visual();
         // While the visualizer's frames run, the position goes with them
-        // (one frame for all: each frame costs Slint a pass over the window).
+        // (one frame for all: each frame costs a pass over the window).
         if !self.visual.borrow().timer.running() {
             self.refresh_position();
         }
@@ -1281,7 +1352,7 @@ impl Controller {
             drop(v);
             self.visual.borrow_mut().last = None;
             let weak = self.me.borrow().clone();
-            self.visual.borrow().timer.start(TimerMode::Repeated, Duration::from_millis(33), move || {
+            self.visual.borrow().timer.start(Times::Forever, Duration::from_millis(33), move || {
                 if let Some(c) = weak.upgrade() {
                     c.tick_visual();
                 }
@@ -1330,7 +1401,7 @@ impl Controller {
         let dpr = w.window().scale_factor();
         if let Some(mut canvas) = crate::paint::Canvas::new(lw, lh, dpr) {
             if lw > 0.0 && lh > 0.0 {
-                let color = crate::paint::Rgba::from_slint(theme.get_accent());
+                let color = crate::paint::Rgba::from_color(theme.get_accent());
                 v.meter.paint(&mut canvas, lw, lh, &style, color, peaks_on, 0.62);
                 if mini {
                     visual.set_mini(canvas.image());
@@ -1366,6 +1437,7 @@ impl Controller {
             ("bar-title", w.global::<App>().get_title().to_string()),
             ("path", p.current_path().unwrap_or_default().to_owned()),
             ("position", format!("{:.1}", p.position())),
+            ("bar-total", w.global::<App>().get_total().to_string()),
             ("queue", p.queue().len().to_string()),
             ("index", p.queue().current().map(|i| i.to_string()).unwrap_or_default()),
             ("device", e.device_key().to_owned()),
@@ -1379,10 +1451,11 @@ impl Controller {
             ("tracks", self.library.borrow().tracks.len().to_string()),
             // The watched folders the sidebar's tree shows (names, '|').
             ("tree-roots", {
-                use slint::Model;
+                use gui::Model;
                 let rows = &self.sidebar_models.folders;
                 rows.iter().filter(|r| r.depth == 0).map(|r| r.name.to_string()).collect::<Vec<_>>().join("|")
             }),
+            ("folders-away", self.library.borrow().inner().away().len().to_string()),
             // The rows the list shows, and the Tracks page's filters (genre|artist|album).
             ("rows", self.list.state.borrow().indices.len().to_string()),
             ("filters", self.filters_probe()),
@@ -1400,8 +1473,7 @@ impl Controller {
             // the screen's.
             ("ui-scale", {
                 let screen =
-                    slint::winit_030::WinitWindowAccessor::with_winit_window(w.window(), |ww| ww.scale_factor())
-                        .unwrap_or(1.0);
+                    gui::native::DesktopWindow::with_desktop_window(w.window(), |ww| ww.scale_factor()).unwrap_or(1.0);
                 format!("{:.3}", w.window().scale_factor() as f64 / screen)
             }),
             ("stop-button", w.global::<App>().get_stop_button().to_string()),
@@ -1437,7 +1509,7 @@ impl Controller {
             ("mini-on", w.global::<crate::Mini>().get_on().to_string()),
             ("mini-list", w.global::<crate::Mini>().get_list_shown().to_string()),
             ("mini-search", w.global::<crate::Mini>().get_search_text().to_string()),
-            ("mini-x", w.global::<crate::Mini>().get_columns().row_data(0).map_or(String::new(), |c| c.x.to_string())),
+            ("mini-x", w.global::<crate::Mini>().get_columns().row_at(0).map_or(String::new(), |c| c.x.to_string())),
         ]);
     }
 
@@ -1486,13 +1558,13 @@ impl Controller {
                     let _ = w.show();
                     // Windows only flashes the taskbar button without it
                     // (the second instance allowed us to the front).
-                    slint::winit_030::WinitWindowAccessor::with_winit_window(w.window(), |ww| ww.focus_window());
+                    gui::native::DesktopWindow::with_desktop_window(w.window(), |ww| ww.focus_window());
                     return;
                 }
                 C::Quit => {
                     drop(p);
                     self.shutdown();
-                    let _ = slint::quit_event_loop();
+                    let _ = gui::quit_loop();
                     return;
                 }
             }
@@ -1502,6 +1574,7 @@ impl Controller {
 
     /// The player's state for the desktop (MPRIS), sent when it changed.
     fn publish(&self) {
+        let duration = self.ctx.duration();
         let p = self.player.borrow();
         let path = p.current_path().unwrap_or("").to_owned();
         let track = (!path.is_empty()).then(|| {
@@ -1525,7 +1598,7 @@ impl Controller {
                 });
             }
             let mut info = cached.clone().unwrap_or_default();
-            info.duration = p.engine().duration();
+            info.duration = duration;
             info
         });
         let repeat = match p.queue().repeat() {
@@ -1539,7 +1612,7 @@ impl Controller {
             shuffle: p.queue().shuffle(),
             volume: crate::volume::get(p.engine()).min(1.0),
             position: p.position(),
-            duration: p.engine().duration(),
+            duration,
             has_queue: !p.queue().is_empty(),
             track,
         });
@@ -1558,15 +1631,15 @@ impl Controller {
         let p = self.player.borrow();
         let w = self.window();
         let app = w.global::<App>();
-        let (pos, dur) = (p.position(), p.engine().duration());
+        let (pos, dur) = (p.position(), self.ctx.duration());
         // Only what changed: every new value is a frame of the whole window
-        // for Slint. The bar moves in thousandths (under a screen pixel on
+        // for the engine. The bar moves in thousandths (under a screen pixel on
         // any seek bar), the clock once a second.
         let position = if dur > 0.0 { ((pos / dur) * 1000.0).round() as f32 / 1000.0 } else { 0.0 };
         if app.get_position() != position {
             app.set_position(position);
         }
-        let elapsed: slint::SharedString = tracklist::format_time(pos).into();
+        let elapsed: gui::SharedText = tracklist::format_time(pos).into();
         if app.get_elapsed() != elapsed {
             app.set_elapsed(elapsed);
         }
@@ -1634,13 +1707,13 @@ impl Controller {
         app.set_muted(volume <= 0.0);
         app.set_volume_fixed(crate::volume::fixed());
         app.set_volume_kind(if crate::volume::fixed() {
-            SharedString::new()
+            SharedText::new()
         } else if crate::volume::hardware() || crate::volume::system_in_hardware() {
             "DAC".into()
         } else if crate::volume::system() {
             tr("NowPlayingBar", "System").into()
         } else {
-            SharedString::new()
+            SharedText::new()
         });
         let gain = if volume > 0.0 {
             format!("{:.1} dB", 20.0 * volume.log10()).replace('-', "\u{2212}")
@@ -1995,18 +2068,18 @@ fn session_writer() -> &'static std::sync::mpsc::Sender<SessionWrite> {
 /// The sidebar's lists, one model each for the window's life.
 #[derive(Default)]
 struct SidebarModels {
-    nav: Rc<VecModel<NavItem>>,
-    folders: Rc<VecModel<FolderRow>>,
-    playlists: Rc<VecModel<PlaylistRow>>,
+    nav: Rc<RowList<NavItem>>,
+    folders: Rc<RowList<FolderRow>>,
+    playlists: Rc<RowList<PlaylistRow>>,
 }
 
 /// Puts `rows` into `model`: with as many rows as before only the ones that
 /// differ are told (their items stay), else the model is replaced.
-fn sync_model<T: Clone + PartialEq + 'static>(model: &VecModel<T>, rows: Vec<T>) {
+fn sync_model<T: Clone + PartialEq + 'static>(model: &RowList<T>, rows: Vec<T>) {
     if model.row_count() == rows.len() {
         for (i, row) in rows.into_iter().enumerate() {
-            if model.row_data(i).as_ref() != Some(&row) {
-                model.set_row_data(i, row);
+            if model.row_at(i).as_ref() != Some(&row) {
+                model.put_row(i, row);
             }
         }
     } else {
@@ -2023,6 +2096,16 @@ struct FolderIndex {
     children: std::collections::HashMap<String, Vec<String>>,
 }
 
+/// The folder above, a drive's root with its slash ("/", "D:/"); None for
+/// the root itself.
+fn parent_folder(dir: &str) -> Option<&str> {
+    let (up, name) = dir.rsplit_once('/')?;
+    if name.is_empty() {
+        return None;
+    }
+    Some(if up.is_empty() || up.ends_with(':') { &dir[..up.len() + 1] } else { up })
+}
+
 impl FolderIndex {
     fn new(lib: &crate::lib_shim::Library) -> FolderIndex {
         let roots_set: std::collections::HashSet<&str> = lib.folders.iter().map(String::as_str).collect();
@@ -2034,16 +2117,16 @@ impl FolderIndex {
                 if roots_set.contains(dir) {
                     break;
                 }
-                match dir.rsplit_once('/') {
-                    Some((parent, _)) if !parent.is_empty() => dir = parent,
-                    _ => break,
+                match parent_folder(dir) {
+                    Some(parent) => dir = parent,
+                    None => break,
                 }
             }
         }
         let natural = |a: &String, b: &String| natural_cmp(&a.to_lowercase(), &b.to_lowercase());
         let mut children: std::collections::HashMap<String, Vec<String>> = std::collections::HashMap::new();
         for dir in counts.keys() {
-            if let Some((parent, _)) = dir.rsplit_once('/')
+            if let Some(parent) = parent_folder(dir)
                 && counts.contains_key(parent)
             {
                 children.entry(parent.to_owned()).or_default().push(dir.clone());

@@ -25,6 +25,7 @@ pub mod library;
 pub mod loudness;
 pub mod meta;
 pub mod metadata;
+mod moves;
 pub mod online_art;
 pub mod playlists;
 mod scan;

@@ -1,5 +1,5 @@
 //! The interface font (Settings › General › Font, appearance/font): the
-//! families bundled in fonts/ (also imported in main.slint, so Slint draws
+//! families bundled in fonts/ (also imported in main.ui, so the engine draws
 //! with them), or the system's. The text widths Rust and the views compute
 //! (metrics.rs, TextMetrics) are measured with the chosen one.
 

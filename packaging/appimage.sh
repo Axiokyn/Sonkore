@@ -13,7 +13,10 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$(cd "$here/.." && pwd)"
 profile=release
-if [ "${1:-}" = --fast ]; then profile=fast; shift; fi
+if [ "${1:-}" = --fast ]; then
+    profile=fast
+    shift
+fi
 runtime="${1:-$root/target/appimage-runtime-x86_64}"
 [ -f "$runtime" ] || { echo "no AppImage runtime at $runtime (see the comment at the top)" >&2; exit 1; }
 work="${SONKORE_APPIMAGE_WORK:-$root/target/appimage}"

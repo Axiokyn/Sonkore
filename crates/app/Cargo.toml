@@ -11,7 +11,7 @@ workspace = true
 [dependencies]
 sonkore-ui = { path = "../ui" }
 sonkore-engine = { path = "../engine" }
-slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit-wayland", "backend-winit-x11", "renderer-software", "renderer-femtovg", "unstable-winit-030", "accessibility"] }
+sonkore-gui = { path = "../gui" }
 sonkore-core = { path = "../core" }
 sonkore-platform = { path = "../platform" }
 sonkore-eq = { path = "../eq" }

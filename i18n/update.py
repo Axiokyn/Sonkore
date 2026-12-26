@@ -2,12 +2,12 @@
 """Brings i18n/<lang>.po up to date with the code and fills them from
 translations_*.py. Run after changing interface text:
     python3 i18n/update.py
-Every text the app translates (@tr("Context" => "Text") in the .slint files,
+Every text the app translates (@say("Context" => "Text") in the .ui files,
 tr/trf("Context", "Text") in the Rust code) gets an entry under its context
 (msgctxt) in each .po, and its translation from the tables (keyed by the
 English text). Nothing is removed: some texts are translated from data
 (column titles, theme hints…), not from a literal the code shows.
-Placeholders are Slint's: {0}, {1}…; literal braces are doubled.
+Placeholders: {0}, {1}…; literal braces are doubled.
 build.rs bundles the .po files; tools/untranslated-texts.py checks them."""
 import glob
 import importlib.util
@@ -22,7 +22,7 @@ HEADER = 'msgid ""\nmsgstr ""\n"Content-Type: text/plain; charset=UTF-8\\n"\n\n'
 
 
 def unescape(text):
-    """A Slint or Rust string literal's body as the text it stands for."""
+    """A design's or Rust string literal's body as the text it stands for."""
     return re.sub(r'\\(.)', lambda m: {"n": "\n", "t": "\t"}.get(m.group(1), m.group(1)), text)
 
 
@@ -30,8 +30,8 @@ def used():
     """(context, msgid) of every translated text in the code, in a stable order."""
     found = []
     sources = [
-        # Slint's @tr already writes literal braces doubled.
-        (r'@tr\("([^"]+)"\s*=>\s*"((?:[^"\\]|\\.)*)"', "crates/app/ui/*.slint", lambda t: t),
+        # The design's @say already writes literal braces doubled.
+        (r'@say\("([^"]+)"\s*=>\s*"((?:[^"\\]|\\.)*)"', "crates/app/ui/*.ui", lambda t: t),
         # Rust texts write them single.
         (r'\btrf?\(\s*"([^"]+)",\s*"((?:[^"\\]|\\.)*)"', "crates/app/src/*.rs",
          lambda t: re.sub(r"\{(?!\d+\})|(?<!\{\d)\}", lambda m: m.group(0) * 2, t)),

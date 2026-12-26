@@ -1,5 +1,7 @@
 # The same bytes on every checkout: no CRLF on Windows (git's autocrlf).
-# Sonkore and Slint's compiler read the .po files, and the tests compare
+# Sonkore and the design's compiler read the .po files, and the tests compare
 # against text data (tests/data/*.txt, .json); with CRLF they failed only
 # there. Readers of the user's files take CRLF anyway.
 * -text
+# Sonkore's design files (docs/gui.md), not Qt's.
+*.ui linguist-detectable=false

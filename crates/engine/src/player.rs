@@ -278,6 +278,17 @@ impl Player {
         Changes { queue: true, track: true, ..Default::default() }
     }
 
+    /// Files that changed place: the queue follows them. The one playing goes
+    /// on (it is open), and the next one is opened where it is now.
+    pub fn relocate(&mut self, to: impl Fn(&str) -> Option<String>) -> Changes {
+        let mut c = self.poll(); // a join heard meanwhile goes by the old path
+        if self.queue.relocate(to) {
+            self.arm_gapless();
+            c.queue = true;
+        }
+        c
+    }
+
     /// Called on a timer (every 50 ms while playing): joins heard, tracks
     /// ended.
     pub fn poll(&mut self) -> Changes {

@@ -6,6 +6,8 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
 
+use sonkore_core::paths::within;
+
 use crate::collate::case_insensitive_cmp;
 use crate::library::{Library, UNKNOWN};
 use crate::meta::{FieldValue, TrackMeta, lower};
@@ -444,10 +446,9 @@ impl FolderTree {
         let mut roots: Vec<&String> = lib.folders().iter().collect();
         roots.sort_by_key(|r| std::cmp::Reverse(r.encode_utf16().count()));
         for t in lib.tracks() {
-            let Some(r) = roots.iter().find(|r| t.path.starts_with(&format!("{r}/"))) else {
+            let Some((r, relative)) = roots.iter().find_map(|r| Some((r, within(r, &t.path)?))) else {
                 continue;
             };
-            let relative = &t.path[r.len() + 1..];
             let Some(mut node) = root.children.iter_mut().find(|c| &c.path == *r) else {
                 continue;
             };
@@ -457,7 +458,7 @@ impl FolderTree {
                 let i = match node.children.iter().position(|c| c.name == *part) {
                     Some(i) => i,
                     None => {
-                        let path = format!("{}/{}", node.path, part);
+                        let path = format!("{}/{}", node.path.trim_end_matches('/'), part);
                         node.children.push(FolderNode { name: part.to_string(), path, count: 0, children: Vec::new() });
                         node.children.len() - 1
                     }
@@ -495,7 +496,7 @@ impl FolderTree {
                 if c.path == path {
                     return Some(c);
                 }
-                if path.starts_with(&format!("{}/", c.path)) {
+                if within(&c.path, path).is_some() {
                     next = Some(c);
                     break;
                 }
@@ -515,7 +516,7 @@ impl FolderTree {
                     rows.push(i);
                     return Some(rows);
                 }
-                if path.starts_with(&format!("{}/", c.path)) {
+                if within(&c.path, path).is_some() {
                     rows.push(i);
                     next = Some(c);
                     break;

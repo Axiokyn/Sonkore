@@ -16,7 +16,7 @@ the parts below come from other projects and keep their own licenses.
 
 ## Rust crates built into the app
 
-The app is built from 400 crates (Linux and Windows together; the list,
+The app is built from 304 crates (Linux and Windows together; the list,
 grouped by license, comes from `tools/licenses.py`). Each crate's copyright
 notices and license text are in [licenses/crates.txt](licenses/crates.txt),
 which the packages carry; the MPL-2.0 is in
@@ -27,7 +27,7 @@ certificates of `webpki-roots`), and these:
 
 | Crates | License | Notes |
 |---|---|---|
-| [Slint](https://slint.dev) (`slint`, `i-slint-*`) — the interface | GPL-3.0-only, Slint Royalty-free 2.0 or Slint Software 3.0 | Used under the GPL-3.0. `vendor/` holds three of them (and `parley`, `softbuffer`) with small changes, marked "Sonkore:" |
+| `parley` (text layout), `softbuffer` (the window's pixels) | Apache-2.0 OR MIT / MIT OR Apache-2.0 | In `vendor/` with small changes, marked "Sonkore:" |
 | [Symphonia](https://github.com/pdeljanov/Symphonia) (`symphonia-*`) — decoding of FLAC, MP3, AAC, ALAC, Vorbis, WAV, AIFF, CAF, MKV | MPL-2.0 | Unmodified, but for `symphonia-format-caf`, `symphonia-format-isomp4` and `symphonia-metadata` in `vendor/` (allocations sized by the file read as the data comes; changes marked "Sonkore:", the source is in this repository) |
 | [ebur128](https://github.com/sdroege/ebur128) — EBU R128 loudness and true peak (a port of libebur128) | MIT | |
 | [rubato](https://github.com/HEnquist/rubato), [rustfft](https://github.com/ejmahler/RustFFT) / realfft — resampling and the convolution engine's FFT | MIT / MIT OR Apache-2.0 | |

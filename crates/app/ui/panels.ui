@@ -1,0 +1,405 @@
+// What the Equalizer and the Pitch & tempo windows share: the frame of a
+// secondary window, the cards and the small controls (PillButton,
+// NumField, CheckBox, ComboBox).
+
+import { Theme, TextMetrics } from "theme.ui";
+import { Icons } from "icons.ui";
+import { WindowButtons, WindowActions } from "chrome.ui";
+
+export { TextMetrics }
+
+// AppWindowBar: 38 px; the icon (accent, 16 px) and the title from 16 px in;
+// dragging it moves the window, a double click maximizes it (when it can).
+export component AppWindowBar is Box {
+    given <image> icon;
+    given <string> title;
+    given <bool> maximizable: true;
+    given <length> corner: 0px;
+    height: 38px;
+    Touch {
+        mouse(e) => {
+            if (e.kind == MouseKind.down && e.button == MouseButton.left) {
+                WindowActions.start-move();
+            }
+        }
+        clicked-twice => {
+            if (root.maximizable) { WindowActions.toggle-maximize(); }
+        }
+    }
+    Image {
+        x: 16px;
+        y: round((root.height - 16px) / 2 / 1px) * 1px;
+        width: 16px;
+        height: 16px;
+        source: root.icon;
+        recolor: Theme.accent;
+    }
+    Text {
+        x: 41px;
+        y: 10px;
+        width: max(0px, buttons.x - 12px - self.x);
+        text: root.title;
+        font-size: 14px;
+        font-weight: 600;
+        color: Theme.text;
+        overflow: cut-short;
+    }
+    buttons := WindowButtons {
+        corner: root.corner;
+        x: root.width - self.wanted-width - (Theme.window-buttons == "windows" ? 0 : 8px);
+        y: Theme.window-buttons == "windows" ? 0 : 4px;
+    }
+}
+
+// A rounded surface with a hairline.
+export component Card is Box {
+    given <color> border: Theme.border;
+    roundness: Theme.radius;
+    background: Theme.surface;
+    border-width: 1px;
+    border-color: root.border;
+}
+
+// 50 × 34, the 38 × 22 track 6 px in.
+export component LSwitch is Box {
+    shared <bool> checked;
+    given <bool> enabled: true;
+    callback toggled(bool);
+    width: 50px;
+    height: 34px;
+    opacity: enabled ? 1 : 0.5;
+    Box {
+        x: 6px;
+        y: round((parent.height - 22px) / 2 / 1px) * 1px;
+        width: 38px;
+        height: 22px;
+        roundness: Theme.radius <= 2px ? 3px : 11px;
+        background: root.checked ? Theme.accent : Theme.border;
+        animate background { duration: 140ms; }
+        Box {
+            x: root.checked ? parent.width - self.width - 3px : 3px;
+            y: 3px;
+            width: 16px;
+            height: 16px;
+            roundness: Theme.radius <= 2px ? 2px : 8px;
+            background: white;
+            animate x { duration: 140ms; curve: slowing; }
+        }
+    }
+    Touch {
+        enabled: root.enabled;
+        cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+// The title in large type, a line under it, the state named
+// beside the switch.
+export component StatusCard is Card {
+    given <string> title;
+    given <string> subtitle;
+    given <bool> on;
+    given <string> tooltip;
+    callback toggled(bool);
+    border: Theme.text.with-opacity(Theme.dark ? 0.06 : 0.09);
+    height: 59px;
+    Text {
+        x: 16px;
+        y: 12px;
+        width: state.x - 12px - self.x;
+        text: root.title;
+        font-size: 15px;
+        font-weight: 600;
+        color: Theme.text;
+        overflow: cut-short;
+    }
+    Text {
+        x: 16px;
+        y: 33px;
+        width: state.x - 12px - self.x;
+        text: root.subtitle;
+        font-size: 11px;
+        color: Theme.text-dim;
+        overflow: cut-short;
+    }
+    state := Text {
+        x: switch.x - 12px - self.width;
+        y: floor((root.height - self.height) / 2 / 1px) * 1px;
+        width: ceil(TextMetrics.width(self.text, 13px, 600) / 1px) * 1px;
+        text: root.on ? @say("StatusCard" => "On") : @say("StatusCard" => "Off");
+        font-size: 13px;
+        font-weight: 600;
+        color: root.on ? Theme.accent : Theme.text-dim;
+    }
+    switch := LSwitch {
+        x: root.width - 14px - self.width;
+        y: floor((root.height - self.height) / 2 / 1px) * 1px;
+        checked: root.on;
+        toggled(v) => { root.toggled(v); }
+    }
+}
+
+// A rounded button,
+// the 16 px icon 6 px before the 13 px semi-bold text; the accent's when
+// primary. Half-transparent while disabled.
+export component Pill is Box {
+    given <image> icon;
+    given <bool> has-icon: false;
+    given <string> text;
+    given <bool> primary: false;
+    given <bool> enabled: true;
+    callback clicked();
+    shown <bool> hovered: area.under-mouse;
+    own <length> text-width: TextMetrics.width(root.text, 13px, 600);
+    own <length> row-width: (has-icon ? 22px : 0px) + text-width;
+    height: Theme.compact ? 28px : 34px;
+    shown <length> natural: ceil((row-width + (Theme.compact ? 20px : 28px)) / 1px) * 1px;
+    width: self.natural;
+    roundness: Theme.radius <= 2px ? Theme.radius-small : self.height / 2;
+    opacity: enabled ? 1 : 0.45;
+    own <bool> hot: area.under-mouse && root.enabled;
+    background: primary ? (area.pressed ? Theme.accent.deeper(15%) : hot ? Theme.accent.lighter(8%) : Theme.accent)
+              : area.pressed ? Theme.border : hot ? Theme.hover : Theme.surface-hi;
+    border-width: primary ? 0 : 1px;
+    border-color: Theme.border;
+    own <length> left: round((root.width - min(root.row-width, root.width - (Theme.compact ? 20px : 28px))) / 2 / 1px) * 1px;
+    if has-icon: Image {
+        x: root.left;
+        y: round((root.height - 16px) / 2 / 1px) * 1px;
+        width: 16px;
+        height: 16px;
+        source: root.icon;
+        recolor: root.primary ? Theme.on-accent : Theme.text;
+    }
+    label := Text {
+        x: root.left + (root.has-icon ? 22px : 0px);
+        y: round((root.height - self.wanted-height) / 2 / 1px) * 1px;
+        width: root.row-width + (Theme.compact ? 20px : 28px) > root.width ? root.width - self.x - (Theme.compact ? 10px : 14px) : self.wanted-width + 1px;
+        overflow: cut-short;
+        text: root.text;
+        font-size: 13px;
+        font-weight: 600;
+        color: root.primary ? Theme.on-accent : Theme.text;
+    }
+    area := Touch {
+        enabled: root.enabled;
+        cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A right-aligned number with a faint unit,
+// re-formatted when it loses focus; Enter or leaving it commits the text.
+export component NumField is Box {
+    given <string> value-text;      // the value, formatted
+    given <string> suffix;
+    given <bool> enabled: true;
+    callback edited(string);              // the text typed, on Enter / focus out
+    width: 84px;
+    height: Theme.compact ? 26px : 32px;
+    roundness: Theme.radius-small;
+    background: Theme.surface-hi;
+    border-width: 1px;
+    border-color: input.has-keys ? Theme.accent : Theme.border;
+    if root.suffix != "": Text {
+        x: root.width - 8px - self.width;
+        y: round((root.height - self.wanted-height) / 2 / 1px) * 1px;
+        width: self.wanted-width;
+        text: root.suffix;
+        font-size: 11px;
+        color: Theme.text-faint;
+    }
+    input := Input {
+        x: 6px;
+        width: root.width - 6px - (root.suffix == "" ? 10px : 32px);
+        height: root.height;
+        enabled: root.enabled;
+        align-across: right;
+        align-down: center;
+        one-line: true;
+        font-size: 13px;
+        color: Theme.text;
+        selected-background: Theme.accent;
+        selected-color: Theme.on-accent;
+        init => { self.text = root.value-text; }
+        accepted => {
+            root.edited(self.text);
+            self.text = root.value-text;
+        }
+        changed has-keys => {
+            if (!self.has-keys) {
+                root.edited(self.text);
+                self.text = root.value-text;
+            }
+        }
+        key-typed(e) => {
+            if (e.text == Key.Escape) {
+                self.text = root.value-text;
+                self.unfocus();
+                return accept;
+            }
+            reject
+        }
+    }
+    changed value-text => {
+        if (!input.has-keys) { input.text = root.value-text; }
+    }
+}
+
+// An 18 px rounded square (the accent with a
+// check when on, an outline when off), the text 10 px after it.
+export component CheckBox is Box {
+    shared <bool> checked;
+    given <string> text;
+    given <bool> enabled: true;
+    callback toggled(bool);
+    width: ceil((6px + 18px + (text == "" ? 0px : 10px + TextMetrics.width(root.text, 13px, 400)) + 6px) / 1px) * 1px;
+    height: 30px;
+    opacity: enabled ? 1 : 0.45;
+    own <bool> hot: area.under-mouse && root.enabled;
+    Box {
+        x: 6px;
+        y: 6px + (root.height - 12px - 18px) / 2;
+        width: 18px;
+        height: 18px;
+        roundness: 5px;
+        background: root.checked ? Theme.accent : root.hot ? Theme.hover : transparent;
+        border-width: root.checked ? 0 : 2px;
+        border-color: root.hot ? Theme.text-dim : Theme.text-faint;
+        if root.checked: Image {
+            x: 2px;
+            y: 2px;
+            width: 14px;
+            height: 14px;
+            source: @picture("../icons/check.svg");
+            recolor: Theme.on-accent;
+        }
+    }
+    label := Text {
+        x: 34px;
+        y: 6px + round((root.height - 12px - self.wanted-height) / 2 / 1px) * 1px;
+        width: max(0px, root.width - 40px);
+        text: root.text;
+        font-size: 13px;
+        color: root.checked ? Theme.text : Theme.text-dim;
+        overflow: cut-short;
+    }
+    area := Touch {
+        enabled: root.enabled;
+        cursor: pointer;
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+// A rounded field with the chevron at the
+// right, its list in a rounded card under it (the current one in the
+// accent and bold).
+export component ComboBox is Box {
+    given <[string]> model;
+    given <int> current-index;
+    given <bool> enabled: true;
+    callback activated(int);
+    height: Theme.compact ? 28px : Theme.spacious ? 38px : 34px;
+    width: 120px;
+    roundness: Theme.radius <= 2px ? Theme.radius-small : min(self.height / 2, Theme.radius);
+    background: area.pressed ? Theme.border : area.under-mouse && root.enabled ? Theme.hover : Theme.surface-hi;
+    border-width: 1px;
+    border-color: Theme.border;
+    opacity: enabled ? 1 : 0.5;
+    own <length> row-h: Theme.compact ? 26px : Theme.spacious ? 36px : 32px;
+    Text {
+        x: 12px;
+        y: round((root.height - self.wanted-height) / 2 / 1px) * 1px;
+        width: root.width - 12px - 30px;
+        text: root.model[root.current-index];
+        font-size: 13px;
+        color: Theme.text;
+        overflow: cut-short;
+    }
+    Image {
+        x: root.width - 24px;
+        y: floor((root.height - 14px) / 2 / 1px) * 1px;
+        width: 14px;
+        height: 14px;
+        source: Icons.chevron-down;
+        recolor: Theme.text-dim;
+    }
+    area := Touch {
+        enabled: root.enabled;
+        cursor: pointer;
+        clicked => { popup.show(); }
+    }
+    popup := Popup {
+        x: 0;
+        y: root.height + 4px;
+        width: max(root.width, 160px);
+        height: min(root.row-h * root.model.length + 12px, 360px);
+        Box {
+            roundness: Theme.radius;
+            background: Theme.surface;
+            border-width: 1px;
+            border-color: Theme.border;
+            Mover {
+                x: 6px;
+                y: 6px;
+                width: parent.width - 12px;
+                height: parent.height - 12px;
+                content-height: root.row-h * root.model.length;
+                for item[i] in root.model: Box {
+                    y: i * root.row-h;
+                    height: root.row-h;
+                    roundness: Theme.radius-small;
+                    background: pick.under-mouse ? Theme.hover : transparent;
+                    Text {
+                        x: 6px;
+                        width: parent.width - 12px;
+                        height: parent.height;
+                        align-down: center;
+                        text: item;
+                        font-size: 13px;
+                        font-weight: i == root.current-index ? 600 : 400;
+                        color: i == root.current-index ? Theme.accent : Theme.text;
+                        overflow: cut-short;
+                    }
+                    pick := Touch {
+                        cursor: pointer;
+                        clicked => {
+                            root.activated(i);
+                            popup.close();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Small, bold, upper case, faint.
+export component Caps is Text {
+    given <string> label;
+    text: label.in-capitals();
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 1.2px;
+    color: Theme.text-faint;
+}
+
+// The window's ground: the skin's background with
+// the window's corner; the outline and the edges that resize it go on top.
+export component WindowGround is Box {
+    given <length> corner;
+    roundness: corner;
+    // The colour, clear of the lit close button's corner
+    // (WindowActions.under-close); every window clips its ground, and the
+    // clip gives it the window's corners.
+    Box {
+        background: Theme.bg;
+        radius-top-right: WindowActions.close-lit ? WindowActions.under-close(root.corner) : 0;
+    }
+}
