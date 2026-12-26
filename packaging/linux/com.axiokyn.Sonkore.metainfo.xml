@@ -61,6 +61,14 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="1.0.2" date="2026-12-25">
+      <description>
+        <p>Pitch and tempo shows the real tuning in Hz, counting pitch and rate together. Fixes: the notice after
+        saving, importing or exporting an equalizer profile goes away on its own; a window closed and opened again
+        keeps Sonkore's icon in docks and taskbars; the Windows-style window buttons have a new, finer look and no
+        longer grow with the interface scale.</p>
+      </description>
+    </release>
     <release version="1.0.1" date="2026-12-13">
       <description>
         <p>Fixes: the DAC can be chosen from the mini player's volume menu; the highlighted close button covers the
