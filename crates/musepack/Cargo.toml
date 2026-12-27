@@ -1,0 +1,12 @@
+[package]
+name = "sonkore-musepack"
+description = "Musepack decoder, SV7 and SV8"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+sonkore-mp3 = { path = "../mp3" }
+
+[lints]
+workspace = true

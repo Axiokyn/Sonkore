@@ -1,8 +1,11 @@
-# Pitch & tempo › Advanced SoundTouch: entering a numeric field and leaving it
-# without typing changes nothing. The field shows "64 taps"; when leaving, it was
-# read with to-float, which gave 0, and the minimum was left (8 taps, overlap
-# 1 ms, sequence and window on auto).
+# Pitch & tempo › the numeric fields: entering one and leaving it without
+# typing changes nothing; the − / + buttons and the arrow keys move it by the
+# step, also while it is being written. What older versions kept (SoundTouch's
+# settings, the ratios in its group) is read once and leaves the file.
 setting appearance/language=es
+setting pitch/method=soundtouch
+setting soundtouch/tempo=1.25
+setting soundtouch/overlapMs=9
 prepare python3 {repo}/tools/tones.py --library {rt}/p
 args {repo}/target/ui-live/tones/01-left.flac
 state playing=true 5
@@ -12,37 +15,28 @@ focus last
 wait 0.8
 click 525 71
 saved pitch/enabled=true
-# The last card, below on a small screen.
-wheel 400 400 900
-wait 0.6
-# Typed: 32 taps.
-click 400 445
-key ctrl+a
-key 3
-key 2
-key enter
-saved soundtouch/aaFilterLength=32
-saved soundtouch/overlapMs=8
-# Entering and leaving both fields without typing.
-click 400 445
+saved pitch/tempo=1.25
+saved soundtouch/tempo!~.
+saved soundtouch/overlapMs!~.
+saved pitch/method!~.
+# Entering and leaving two fields without typing.
+click 313 161
 wait 0.3
-click 150 30
-click 400 612
+click 313 223
 wait 0.3
-click 150 30
-wait 2
-saved soundtouch/aaFilterLength=32
-saved soundtouch/overlapMs=8
-# The + of a field, and an arrow key while it is being written: the change stays
-# when the field is left (it went back to the number it had).
-click 535 612
-saved soundtouch/overlapMs=9
-click 400 612
-key up
-saved soundtouch/overlapMs=10
 click 150 30
 wait 1
-saved soundtouch/overlapMs=10
-click 285 612
-saved soundtouch/overlapMs=9
+saved pitch/pitch=0
+saved pitch/tempo=1.25
+# The + of the first (a step of 0.000001), and an arrow key while it is being
+# written: the change stays when the field is left.
+click 542 161
+saved pitch/pitch=9.9999999999999995e-07
+click 313 161
+key up
+saved pitch/pitch=1.9999999999999999e-06
+click 150 30
+wait 0.5
+click 110 161
+saved pitch/pitch=9.9999999999999995e-07
 capture fields

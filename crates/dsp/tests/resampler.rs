@@ -54,24 +54,6 @@ fn output_lines_up_with_input() {
 }
 
 #[test]
-fn lowpass_lines_up_with_input() {
-    // DSD→PCM's second stages, and a few non-integer ratios.
-    for (i, o, pass, stop) in [
-        (352800u32, 88200u32, 30000.0 / 44100.0, 1.0),
-        (352800, 176400, 50000.0 / 88200.0, 70000.0 / 88200.0),
-        (705600, 176400, 70000.0 / 88200.0, 1.0),
-        (44100, 48000, 0.9, 1.0),
-        (48000, 44100, 0.8, 0.95),
-        (96000, 96000, 0.5, 0.6),
-    ] {
-        let mut r = Resampler::new_lowpass(i, o, 2, pass, stop).unwrap();
-        let e = alignment_error(&mut r, i, o, 997.0);
-        println!("low-pass {i} -> {o} ({pass:.3}..{stop:.3}): worst error {e:.2e}");
-        assert!(e < 1e-8, "{i} -> {o}: {e}");
-    }
-}
-
-#[test]
 fn exact_output_length_and_delay() {
     for (i, o) in PAIRS {
         for n in [0usize, 1, 7, 1000, 12345, 100_000] {

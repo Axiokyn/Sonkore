@@ -3,23 +3,13 @@
 //! s32 (16-bit << 16, 24-bit << 8), so a lossless file reaches the device
 //! untouched; float and lossy sources as f64, never clipped. Seeks land on
 //! the exact sample. MP3 / AAC encoder delay and padding are trimmed (gapless).
-//! Symphonia decodes most formats; the ones it does not (Opus, APE, WavPack,
-//! TTA, TAK, Musepack, WMA, Wave64, AC-3, DTS) go to FFmpeg when it is
-//! installed (`sonkore_ffmpeg`, loaded at run time), with the same rules.
+//! Every format is decoded by Sonkore itself (`sonkore_media`,
+//! `sonkore_dsd`).
 
 use std::fs::File;
 use std::path::Path;
 
-use symphonia::core::audio::{AudioBufferRef, Signal};
-use symphonia::core::codecs::{self, CODEC_TYPE_NULL, CodecType, DecoderOptions};
-use symphonia::core::errors::Error as SymphoniaError;
-use symphonia::core::formats::{FormatOptions, FormatReader, SeekMode, SeekTo};
-use symphonia::core::io::MediaSourceStream;
-use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
-use symphonia::core::units::TimeBase;
-
-use crate::quantize::{S32_FULL_SCALE, S32_INV_FULL_SCALE};
+use crate::quantize::S32_INV_FULL_SCALE;
 
 #[derive(Debug)]
 pub struct DecodeError(pub String);
@@ -31,12 +21,6 @@ impl std::fmt::Display for DecodeError {
 }
 
 impl std::error::Error for DecodeError {}
-
-impl From<SymphoniaError> for DecodeError {
-    fn from(e: SymphoniaError) -> Self {
-        DecodeError(e.to_string())
-    }
-}
 
 impl From<std::io::Error> for DecodeError {
     fn from(e: std::io::Error) -> Self {
@@ -60,7 +44,7 @@ pub struct StreamInfo {
     pub total_frames: Option<u64>,
     /// The codec's short name ("FLAC", "MP3", "AAC"…).
     pub codec: String,
-    /// What decodes it ("Symphonia", "FFmpeg (libavcodec 62.28)", "DSD reader"…).
+    /// What decodes it ("Sonkore", "DSD reader"…).
     pub decoder: String,
 }
 
@@ -345,21 +329,11 @@ impl std::io::Seek for Prefetch {
     }
 }
 
-impl symphonia::core::io::MediaSource for Prefetch {
-    fn is_seekable(&self) -> bool {
-        true
-    }
-    fn byte_len(&self) -> Option<u64> {
-        Some(self.len)
-    }
-}
-
 /// Opens a file with the decoder for its format; "<sheet>.cue#<n>" opens
 /// that track of the CD image the sheet describes.
 ///
-/// A damaged file can make a decoder panic (symphonia does: indexes out of
-/// bounds, assertions, arithmetic overflow in debug builds): opening it, and
-/// every read and seek of the decoder returned, turn a panic into an error,
+/// Should a damaged file make a decoder panic, opening it and every read and
+/// seek of the decoder returned turn it into an error,
 /// as for a file that cannot be read. The track is skipped instead of the
 /// worker thread (and, with panics that unwind, only it) dying.
 pub fn open(path: &Path) -> Result<Box<dyn Decoder>> {
@@ -421,60 +395,37 @@ fn open_unguarded(path: &Path) -> Result<Box<dyn Decoder>> {
         let range = track.range(rate, image.info().total_frames);
         return Ok(Box::new(RangeDecoder::new(image, range)?));
     }
-    if path.extension().and_then(|e| e.to_str()).is_some_and(|_| sonkore_dsd::is_dsd_extension(path)) {
+    if sonkore_dsd::is_dsd(path) {
         return Ok(Box::new(DsdPcm::open(path)?));
     }
     open_file(path)
 }
 
-/// A PCM file (not a sheet, not DSD): symphonia's formats with symphonia,
-/// the others with FFmpeg. A file symphonia opens but cannot decode (Opus
-/// in an .ogg or a .webm) is given to FFmpeg too.
+/// A PCM file (not a sheet, not DSD).
 fn open_file(path: &Path) -> Result<Box<dyn Decoder>> {
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-    if sonkore_ffmpeg::handles_extension(ext) {
-        return FfmpegDecoder::open(path).map(|d| Box::new(d) as Box<dyn Decoder>).map_err(|e| ffmpeg_error(path, e));
-    }
-    match SymphoniaDecoder::open(path) {
+    use sonkore_media::Error;
+    match MediaDecoder::open(path) {
         Ok(d) => Ok(Box::new(d)),
-        Err(e) if path.is_file() => match FfmpegDecoder::open(path) {
-            Ok(d) => Ok(Box::new(d)),
-            // Symphonia's reason, unless it has no decoder for the codec
-            // and FFmpeg, which would have, is missing.
-            Err(f @ sonkore_ffmpeg::Error::Missing(_)) if e.0.starts_with("unsupported") => Err(ffmpeg_error(path, f)),
-            Err(_) => Err(e),
-        },
-        Err(e) => Err(e),
+        Err(Error::Io(e)) => Err(e.into()),
+        Err(Error::Unsupported(_)) => {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            Err(DecodeError(UNKNOWN_KIND.replace("{0}", &name)))
+        }
+        Err(why) => Err(DecodeError(why.to_string())),
     }
 }
 
-/// What the interface says when a file needs FFmpeg and it is not
-/// installed ("{0}" is the file's name).
-pub const FFMPEG_MISSING: &str = "Playing {0} needs FFmpeg, which is not installed";
+/// What the interface says of a sound file of a kind that is not decoded
+/// here, a rare one ("{0}" is the file's name).
+pub const UNKNOWN_KIND: &str = "Sonkore does not know how to play this kind of file: {0}";
 
-/// The file's name in an FFMPEG_MISSING message, for its translation.
-pub fn ffmpeg_missing_file(message: &str) -> Option<&str> {
-    let (before, after) = FFMPEG_MISSING.split_once("{0}")?;
+/// The file's name in an UNKNOWN_KIND message, for its translation.
+pub fn unknown_kind_file(message: &str) -> Option<&str> {
+    let (before, after) = UNKNOWN_KIND.split_once("{0}")?;
     message.strip_prefix(before)?.strip_suffix(after)
 }
 
-fn ffmpeg_error(path: &Path, e: sonkore_ffmpeg::Error) -> DecodeError {
-    match e {
-        sonkore_ffmpeg::Error::Missing(_) => {
-            let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            DecodeError(FFMPEG_MISSING.replace("{0}", &name))
-        }
-        sonkore_ffmpeg::Error::Failed(why) => DecodeError(format!("FFmpeg: {why}")),
-    }
-}
-
-/// The FFmpeg libraries in use ("libavformat 62.12 · libavcodec 62.28 ·
-/// libavutil 60.26"), loading them if needed; None when not installed.
-pub fn ffmpeg_versions() -> Option<String> {
-    sonkore_ffmpeg::versions()
-}
-
-/// DSD (DSF, DSDIFF, DST) converted to PCM: 352.8 or
+/// DSD (DSF, DSDIFF, DST, or in WavPack) converted to PCM: 352.8 or
 /// 176.4 kHz floating point, for outputs that do not take DSD.
 pub struct DsdPcm {
     inner: sonkore_dsd::DsdToPcm,
@@ -673,635 +624,71 @@ impl Decoder for RangeDecoder {
     }
 }
 
-/// The extensions symphonia plays.
-pub fn supported_extension(ext: &str) -> bool {
-    matches!(
-        ext.to_ascii_lowercase().as_str(),
-        "flac"
-            | "wav"
-            | "wave"
-            | "mp3"
-            | "mp2"
-            | "mp1"
-            | "m4a"
-            | "m4b"
-            | "mp4"
-            | "aac"
-            | "caf"
-            | "ogg"
-            | "oga"
-            | "aif"
-            | "aiff"
-            | "aifc"
-            | "mka"
-            | "webm"
-    )
-}
+// --- Sonkore's own decoders ----------------------------------------------------------
 
-// --- FFmpeg ----------------------------------------------------------------------
-
-/// The formats symphonia does not decode, through FFmpeg (`sonkore_ffmpeg`):
-/// lossless integer codecs as left-justified s32 at their depth (bit-perfect),
-/// lossy ones as f64; read through the same file source as symphonia's
-/// (Play from memory applies).
-pub struct FfmpegDecoder {
-    inner: sonkore_ffmpeg::Stream,
+/// `sonkore_media`, read through the same file source as the others (Play
+/// from memory applies).
+pub struct MediaDecoder {
+    inner: sonkore_media::Stream,
     info: StreamInfo,
 }
 
-impl FfmpegDecoder {
-    pub fn open(path: &Path) -> std::result::Result<Self, sonkore_ffmpeg::Error> {
-        // (Not installed: said before anything is read.)
-        let versions =
-            sonkore_ffmpeg::versions().ok_or_else(|| sonkore_ffmpeg::Error::Missing("not installed".into()))?;
-        let source: Box<dyn sonkore_ffmpeg::Source> =
-            match open_source(path).map_err(|e| sonkore_ffmpeg::Error::Failed(e.to_string()))? {
+impl MediaDecoder {
+    pub fn open(path: &Path) -> std::result::Result<Self, sonkore_media::Error> {
+        let source = |path: &Path| -> std::io::Result<sonkore_media::Input> {
+            Ok(match open_source(path)? {
                 FileSource::Disk(f) => Box::new(f),
                 FileSource::Memory(m) => Box::new(m),
-            };
-        let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let inner = sonkore_ffmpeg::Stream::open(source, &name)?;
+            })
+        };
+        // (Only WavPack has a file that corrects another.)
+        let correction = || source(&sonkore_media::correction_path(path)?).ok();
+        let inner = sonkore_media::Stream::open(source(path)?, correction)?;
         let i = inner.info();
-        let codec_version = versions.split(" · ").find(|v| v.starts_with("libavcodec")).unwrap_or("").to_owned();
+        // (Some lossy ones are integers, but not the original's.)
+        let lossless = i.lossless && !i.float;
         let info = StreamInfo {
             rate: i.rate,
             channels: i.channels,
-            bits: i.bits,
-            float: i.float,
-            lossless: i.lossless,
-            total_frames: i.total_frames,
-            codec: i.codec.clone(),
-            decoder: format!("FFmpeg ({codec_version})"),
+            bits: if lossless { i.bits } else { 0 },
+            float: !lossless,
+            lossless,
+            total_frames: i.frames,
+            codec: i.codec.into(),
+            decoder: "Sonkore".into(),
         };
-        Ok(FfmpegDecoder { inner, info })
+        Ok(MediaDecoder { inner, info })
     }
 }
 
-fn ffmpeg_failed(e: sonkore_ffmpeg::Error) -> DecodeError {
+/// No sound is this loud (a thousand million times full scale): a damaged
+/// floating point file, whose samples may not even be numbers. One of them
+/// would stay in the filters until the next seek.
+const LOUDEST: f64 = 1e9;
+
+impl Decoder for MediaDecoder {
+    fn info(&self) -> &StreamInfo {
+        &self.info
+    }
+    fn read_i32(&mut self, out: &mut [i32]) -> Result<usize> {
+        self.inner.read_i32(out).map_err(media_failed)
+    }
+    fn read_f64(&mut self, out: &mut [f64]) -> Result<usize> {
+        let frames = self.inner.read_f64(out).map_err(media_failed)?;
+        if self.info.float {
+            for sample in &mut out[..frames * self.info.channels] {
+                *sample = if sample.abs() <= LOUDEST { *sample } else { 0.0 };
+            }
+        }
+        Ok(frames)
+    }
+    fn seek(&mut self, frame: u64) -> Result<u64> {
+        self.inner.seek(frame).map_err(media_failed)
+    }
+}
+
+fn media_failed(e: sonkore_media::Error) -> DecodeError {
     DecodeError(e.to_string())
-}
-
-impl Decoder for FfmpegDecoder {
-    fn info(&self) -> &StreamInfo {
-        &self.info
-    }
-    fn read_i32(&mut self, out: &mut [i32]) -> Result<usize> {
-        self.inner.read_i32(out).map_err(ffmpeg_failed)
-    }
-    fn read_f64(&mut self, out: &mut [f64]) -> Result<usize> {
-        self.inner.read_f64(out).map_err(ffmpeg_failed)
-    }
-    fn seek(&mut self, frame: u64) -> Result<u64> {
-        self.inner.seek(frame).map_err(ffmpeg_failed)
-    }
-}
-
-// --- symphonia -------------------------------------------------------------------
-
-enum Samples {
-    Int(Vec<i32>),
-    Float(Vec<f64>),
-}
-
-pub struct SymphoniaDecoder {
-    format: Box<dyn FormatReader>,
-    decoder: Box<dyn codecs::Decoder>,
-    track_id: u32,
-    time_base: Option<TimeBase>,
-    info: StreamInfo,
-    pending: Samples,   // interleaved, decoded and not read yet
-    pending_pos: usize, // samples of `pending` already read
-    skip: u64,          // frames still to drop after a seek
-    position: u64,      // frames handed out (or skipped to)
-    finished: bool,
-    lead: u64,           // MP4: the encoder's priming, hidden
-    length: Option<u64>, // MP4: the frames the edit list plays
-    sample_bits: u32,    // the decoded samples' integer width
-}
-
-fn codec_name(codec: CodecType) -> &'static str {
-    let short = symphonia::default::get_codecs().get_codec(codec).map(|d| d.short_name).unwrap_or("");
-    match short {
-        "flac" => "FLAC",
-        "alac" => "ALAC",
-        "mp3" => "MP3",
-        "mp2" => "MP2",
-        "mp1" => "MP1",
-        "aac" => "AAC",
-        "vorbis" => "Vorbis",
-        s if s.starts_with("pcm") => "PCM",
-        s if s.starts_with("adpcm") => "ADPCM",
-        _ => "",
-    }
-}
-
-fn is_float_pcm(codec: CodecType) -> bool {
-    matches!(
-        codec,
-        codecs::CODEC_TYPE_PCM_F32LE
-            | codecs::CODEC_TYPE_PCM_F32BE
-            | codecs::CODEC_TYPE_PCM_F64LE
-            | codecs::CODEC_TYPE_PCM_F64BE
-    )
-}
-
-impl SymphoniaDecoder {
-    pub fn open(path: &Path) -> Result<Self> {
-        let source: Box<dyn symphonia::core::io::MediaSource> = match open_source(path)? {
-            FileSource::Disk(f) => Box::new(f),
-            FileSource::Memory(m) => Box::new(m),
-        };
-        let stream = MediaSourceStream::new(source, Default::default());
-        let mut hint = Hint::new();
-        if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-            hint.with_extension(ext);
-        }
-        let options = FormatOptions { enable_gapless: true, ..Default::default() };
-        let probed = symphonia::default::get_probe().format(&hint, stream, &options, &MetadataOptions::default())?;
-        let format = probed.format;
-        let track = format
-            .tracks()
-            .iter()
-            .find(|t| t.codec_params.codec != CODEC_TYPE_NULL && t.codec_params.sample_rate.is_some())
-            .ok_or_else(|| DecodeError("no audio track".into()))?;
-        let params = track.codec_params.clone();
-        let decoder = symphonia::default::get_codecs().make(&params, &DecoderOptions::default())?;
-        let name = codec_name(params.codec);
-        let lossy = matches!(name, "MP3" | "MP2" | "MP1" | "AAC" | "Vorbis" | "ADPCM") || name.is_empty();
-        let float = lossy || is_float_pcm(params.codec);
-        let mut bits = if float { 0 } else { params.bits_per_sample.or(params.bits_per_coded_sample).unwrap_or(0) };
-        if bits == 0 && name == "ALAC" {
-            bits = params.extra_data.as_deref().and_then(alac_bits).unwrap_or(0);
-        }
-        let channels = params.channels.map(|c| c.count()).unwrap_or(2).max(1);
-        let info = StreamInfo {
-            rate: params.sample_rate.unwrap_or(44100),
-            channels,
-            bits,
-            float,
-            lossless: !float && bits > 0,
-            total_frames: params.n_frames,
-            codec: if name.is_empty() { "audio".into() } else { name.into() },
-            decoder: "Symphonia".into(),
-        };
-        let mut this = SymphoniaDecoder {
-            track_id: track.id,
-            time_base: params.time_base,
-            format,
-            decoder,
-            pending: if float { Samples::Float(Vec::new()) } else { Samples::Int(Vec::new()) },
-            pending_pos: 0,
-            skip: 0,
-            position: 0,
-            finished: false,
-            lead: 0,
-            length: None,
-            sample_bits: 0,
-            info,
-        };
-        // MP4 (AAC, ALAC): the edit list says what to skip and how long it is.
-        let mp4 = matches!(
-            path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref(),
-            Some("m4a" | "m4b" | "mp4" | "m4p" | "mov")
-        );
-        if mp4 {
-            if let Some(edit) = mp4_edit(path, this.info.rate) {
-                this.lead = edit.skip;
-                this.skip = edit.skip;
-                this.length = Some(edit.length);
-                this.info.total_frames = Some(edit.length);
-            }
-        }
-        // AIFF: the frame count its COMM chunk states (symphonia's is off).
-        let aiff = matches!(
-            path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref(),
-            Some("aif" | "aiff" | "aifc")
-        );
-        if aiff {
-            if let Some(frames) = aiff_frames(path) {
-                this.length = Some(frames);
-                this.info.total_frames = Some(frames);
-            }
-        }
-        // Lossless without a stated depth (ALAC): the first samples tell it.
-        if !this.info.float && this.info.bits == 0 && this.refill()? {
-            this.info.bits = this.sample_bits;
-            this.info.lossless = this.sample_bits > 0;
-        }
-        Ok(this)
-    }
-
-    /// A timestamp of the track in frames.
-    fn ts_to_frame(&self, ts: u64) -> u64 {
-        match self.time_base {
-            Some(tb) if tb.denom != 0 => {
-                (ts as u128 * tb.numer as u128 * self.info.rate as u128 / tb.denom as u128) as u64
-            }
-            _ => ts,
-        }
-    }
-
-    fn frame_to_ts(&self, frame: u64) -> u64 {
-        match self.time_base {
-            Some(tb) if tb.numer != 0 && self.info.rate != 0 => {
-                (frame as u128 * tb.denom as u128 / (tb.numer as u128 * self.info.rate as u128)) as u64
-            }
-            _ => frame,
-        }
-    }
-
-    /// Decodes packets until some samples are pending; false at the end.
-    fn refill(&mut self) -> Result<bool> {
-        let ch = self.info.channels;
-        loop {
-            if self.finished {
-                return Ok(false);
-            }
-            let packet = match self.format.next_packet() {
-                Ok(p) => p,
-                Err(SymphoniaError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => {
-                    self.finished = true;
-                    return Ok(false);
-                }
-                Err(SymphoniaError::ResetRequired) => {
-                    self.decoder.reset();
-                    continue;
-                }
-                Err(e) => return Err(e.into()),
-            };
-            if packet.track_id() != self.track_id {
-                continue;
-            }
-            let decoded = match self.decoder.decode(&packet) {
-                Ok(d) => d,
-                Err(SymphoniaError::DecodeError(_)) => continue, // a damaged packet: skip it
-                Err(e) => return Err(e.into()),
-            };
-            // (symphonia has already dropped the encoder's delay and padding.)
-            let first = 0;
-            let last = decoded.frames();
-            if last == first {
-                continue;
-            }
-            // A seek lands before the wanted frame: drop the difference.
-            let mut start = first;
-            if self.skip > 0 {
-                let drop = (self.skip as usize).min(last - start);
-                start += drop;
-                self.skip -= drop as u64;
-                if start == last {
-                    continue;
-                }
-            }
-            self.pending_pos = 0;
-            self.sample_bits = match &decoded {
-                AudioBufferRef::U8(_) | AudioBufferRef::S8(_) => 8,
-                AudioBufferRef::U16(_) | AudioBufferRef::S16(_) => 16,
-                AudioBufferRef::U24(_) | AudioBufferRef::S24(_) => 24,
-                AudioBufferRef::U32(_) | AudioBufferRef::S32(_) => 32,
-                _ => 0,
-            };
-            match &mut self.pending {
-                Samples::Int(v) => {
-                    v.clear();
-                    v.reserve((last - start) * ch);
-                    interleave_i32(&decoded, start, last, ch, v);
-                }
-                Samples::Float(v) => {
-                    v.clear();
-                    v.reserve((last - start) * ch);
-                    interleave_f64(&decoded, start, last, ch, v);
-                }
-            }
-            return Ok(true);
-        }
-    }
-
-    fn pending_len(&self) -> usize {
-        match &self.pending {
-            Samples::Int(v) => v.len(),
-            Samples::Float(v) => v.len(),
-        }
-    }
-}
-
-impl Decoder for SymphoniaDecoder {
-    fn info(&self) -> &StreamInfo {
-        &self.info
-    }
-
-    fn read_i32(&mut self, out: &mut [i32]) -> Result<usize> {
-        let ch = self.info.channels;
-        let mut want = out.len() / ch * ch;
-        if let Some(length) = self.length {
-            want = want.min(length.saturating_sub(self.position) as usize * ch);
-        }
-        let mut done = 0;
-        while done < want {
-            if self.pending_pos >= self.pending_len() && !self.refill()? {
-                break;
-            }
-            let n = (self.pending_len() - self.pending_pos).min(want - done);
-            match &self.pending {
-                Samples::Int(v) => out[done..done + n].copy_from_slice(&v[self.pending_pos..self.pending_pos + n]),
-                Samples::Float(v) => {
-                    for (o, &x) in out[done..done + n].iter_mut().zip(&v[self.pending_pos..self.pending_pos + n]) {
-                        *o = (x * S32_FULL_SCALE).round_ties_even().clamp(-S32_FULL_SCALE, S32_FULL_SCALE - 1.0) as i32;
-                    }
-                }
-            }
-            self.pending_pos += n;
-            done += n;
-        }
-        self.position += (done / ch) as u64;
-        Ok(done / ch)
-    }
-
-    fn read_f64(&mut self, out: &mut [f64]) -> Result<usize> {
-        let ch = self.info.channels;
-        let mut want = out.len() / ch * ch;
-        if let Some(length) = self.length {
-            want = want.min(length.saturating_sub(self.position) as usize * ch);
-        }
-        let mut done = 0;
-        while done < want {
-            if self.pending_pos >= self.pending_len() && !self.refill()? {
-                break;
-            }
-            let n = (self.pending_len() - self.pending_pos).min(want - done);
-            match &self.pending {
-                Samples::Int(v) => {
-                    for (o, &x) in out[done..done + n].iter_mut().zip(&v[self.pending_pos..self.pending_pos + n]) {
-                        *o = x as f64 * S32_INV_FULL_SCALE;
-                    }
-                }
-                Samples::Float(v) => out[done..done + n].copy_from_slice(&v[self.pending_pos..self.pending_pos + n]),
-            }
-            self.pending_pos += n;
-            done += n;
-        }
-        self.position += (done / ch) as u64;
-        Ok(done / ch)
-    }
-
-    fn seek(&mut self, frame: u64) -> Result<u64> {
-        let frame = match self.info.total_frames {
-            Some(total) => frame.min(total),
-            None => frame,
-        };
-        let media = frame + self.lead;
-        let ts = self.frame_to_ts(media);
-        let seeked = self.format.seek(SeekMode::Accurate, SeekTo::TimeStamp { ts, track_id: self.track_id });
-        self.decoder.reset();
-        self.finished = false;
-        self.pending_pos = self.pending_len();
-        match seeked {
-            Ok(to) => {
-                let landed = self.ts_to_frame(to.actual_ts);
-                self.skip = media.saturating_sub(landed);
-                self.position = frame;
-                Ok(frame)
-            }
-            Err(_) if frame == 0 => Err(DecodeError("cannot seek".into())),
-            Err(_) => {
-                // Not seekable there: back to the start.
-                self.seek(0)
-            }
-        }
-    }
-}
-
-// --- Sample conversion -------------------------------------------------------------
-
-/// Integer samples, left-justified to 32 bits.
-fn interleave_i32(buf: &AudioBufferRef<'_>, start: usize, end: usize, ch: usize, out: &mut Vec<i32>) {
-    macro_rules! copy {
-        ($b:expr, $conv:expr) => {{
-            let b = $b;
-            for f in start..end {
-                for c in 0..ch.min(b.spec().channels.count()) {
-                    out.push($conv(b.chan(c)[f]));
-                }
-            }
-        }};
-    }
-    match buf {
-        AudioBufferRef::U8(b) => copy!(b, |v: u8| (v as i32 - 128) << 24),
-        AudioBufferRef::S8(b) => copy!(b, |v: i8| (v as i32) << 24),
-        AudioBufferRef::U16(b) => copy!(b, |v: u16| (v as i32 - 32768) << 16),
-        AudioBufferRef::S16(b) => copy!(b, |v: i16| (v as i32) << 16),
-        AudioBufferRef::U24(b) => copy!(b, |v: symphonia::core::sample::u24| (v.inner() as i32 - 0x800000) << 8),
-        AudioBufferRef::S24(b) => copy!(b, |v: symphonia::core::sample::i24| v.inner() << 8),
-        AudioBufferRef::U32(b) => copy!(b, |v: u32| (v ^ 0x8000_0000) as i32),
-        AudioBufferRef::S32(b) => copy!(b, |v: i32| v),
-        AudioBufferRef::F32(b) => copy!(b, |v: f32| (v as f64 * S32_FULL_SCALE)
-            .round_ties_even()
-            .clamp(-S32_FULL_SCALE, S32_FULL_SCALE - 1.0) as i32),
-        AudioBufferRef::F64(b) => copy!(b, |v: f64| (v * S32_FULL_SCALE)
-            .round_ties_even()
-            .clamp(-S32_FULL_SCALE, S32_FULL_SCALE - 1.0) as i32),
-    }
-}
-
-/// Any samples as f64 (integers exactly, floats unclipped).
-fn interleave_f64(buf: &AudioBufferRef<'_>, start: usize, end: usize, ch: usize, out: &mut Vec<f64>) {
-    macro_rules! copy {
-        ($b:expr, $conv:expr) => {{
-            let b = $b;
-            for f in start..end {
-                for c in 0..ch.min(b.spec().channels.count()) {
-                    out.push($conv(b.chan(c)[f]));
-                }
-            }
-        }};
-    }
-    let s = S32_INV_FULL_SCALE;
-    match buf {
-        AudioBufferRef::U8(b) => copy!(b, |v: u8| ((v as i32 - 128) << 24) as f64 * s),
-        AudioBufferRef::S8(b) => copy!(b, |v: i8| ((v as i32) << 24) as f64 * s),
-        AudioBufferRef::U16(b) => copy!(b, |v: u16| ((v as i32 - 32768) << 16) as f64 * s),
-        AudioBufferRef::S16(b) => copy!(b, |v: i16| ((v as i32) << 16) as f64 * s),
-        AudioBufferRef::U24(b) => {
-            copy!(b, |v: symphonia::core::sample::u24| ((v.inner() as i32 - 0x800000) << 8) as f64 * s)
-        }
-        AudioBufferRef::S24(b) => copy!(b, |v: symphonia::core::sample::i24| (v.inner() << 8) as f64 * s),
-        AudioBufferRef::U32(b) => copy!(b, |v: u32| ((v ^ 0x8000_0000) as i32) as f64 * s),
-        AudioBufferRef::S32(b) => copy!(b, |v: i32| v as f64 * s),
-        // A NaN or an infinity would latch into the filters' state (silence
-        // or noise until the next seek): it is silence.
-        AudioBufferRef::F32(b) => copy!(b, |v: f32| if v.is_finite() { v as f64 } else { 0.0 }),
-        AudioBufferRef::F64(b) => copy!(b, |v: f64| if v.is_finite() { v } else { 0.0 }),
-    }
-}
-
-/// The bit depth in an ALAC magic cookie (ALACSpecificConfig, maybe inside
-/// its 'alac' atom): frameLength u32, compatibleVersion u8, bitDepth u8.
-fn alac_bits(cookie: &[u8]) -> Option<u32> {
-    let config = if cookie.len() >= 12 && &cookie[4..8] == b"alac" { &cookie[12..] } else { cookie };
-    let bits = *config.get(5)? as u32;
-    matches!(bits, 16 | 20 | 24 | 32).then_some(bits)
-}
-
-/// numSampleFrames of an AIFF / AIFC file's COMM chunk.
-fn aiff_frames(path: &Path) -> Option<u64> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut file = File::open(path).ok()?;
-    let mut head = [0u8; 12];
-    file.read_exact(&mut head).ok()?;
-    if &head[..4] != b"FORM" || !(&head[8..12] == b"AIFF" || &head[8..12] == b"AIFC") {
-        return None;
-    }
-    loop {
-        let mut chunk = [0u8; 8];
-        file.read_exact(&mut chunk).ok()?;
-        let size = u32::from_be_bytes(chunk[4..8].try_into().ok()?) as u64;
-        if &chunk[..4] == b"COMM" {
-            let mut comm = [0u8; 6];
-            file.read_exact(&mut comm).ok()?;
-            return Some(u32::from_be_bytes(comm[2..6].try_into().ok()?) as u64);
-        }
-        file.seek(SeekFrom::Current((size + (size & 1)) as i64)).ok()?;
-    }
-}
-
-// --- MP4 edit lists (gapless AAC / ALAC) -----------------------------------------------
-
-/// An MP4 audio track's edit list, in frames: the encoder's priming to skip
-/// and the length to play (FFmpeg applies it; symphonia does not).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Mp4Edit {
-    pub skip: u64,
-    pub length: u64,
-}
-
-/// Reads the first audio track's edit list, at `rate` frames per second.
-pub fn mp4_edit(path: &Path, rate: u32) -> Option<Mp4Edit> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut file = File::open(path).ok()?;
-    let file_len = file.metadata().ok()?.len();
-    // The top-level boxes, to the "moov" one (read whole: it is small).
-    let mut pos = 0u64;
-    let moov = loop {
-        if pos + 8 > file_len {
-            return None;
-        }
-        file.seek(SeekFrom::Start(pos)).ok()?;
-        let mut head = [0u8; 16];
-        file.read_exact(&mut head[..8]).ok()?;
-        let mut size = u32::from_be_bytes(head[..4].try_into().ok()?) as u64;
-        let mut header = 8;
-        if size == 1 {
-            file.read_exact(&mut head[8..16]).ok()?;
-            size = u64::from_be_bytes(head[8..16].try_into().ok()?);
-            header = 16;
-        } else if size == 0 {
-            size = file_len - pos;
-        }
-        if &head[4..8] == b"moov" {
-            if size > 64 << 20 || size < header {
-                return None;
-            }
-            let mut body = vec![0u8; (size - header) as usize];
-            file.read_exact(&mut body).ok()?;
-            break body;
-        }
-        if size < header {
-            return None;
-        }
-        pos += size;
-    };
-    let movie_scale = child(&moov, b"mvhd").and_then(|b| full_box_time_scale(b, 12, 20))?;
-    let mut rest = &moov[..];
-    while let Some((kind, body, after)) = next_box(rest) {
-        rest = after;
-        if kind != *b"trak" {
-            continue;
-        }
-        let Some(mdia) = child(body, b"mdia") else { continue };
-        let is_sound = child(mdia, b"hdlr").is_some_and(|h| h.len() >= 12 && &h[8..12] == b"soun");
-        if !is_sound {
-            continue;
-        }
-        let mdhd = child(mdia, b"mdhd")?;
-        let media_scale = full_box_time_scale(mdhd, 12, 20)?;
-        // The track's own length, in its (sample-accurate) timescale.
-        let media_duration = if mdhd.first() == Some(&1) {
-            u64::from_be_bytes(mdhd.get(24..32)?.try_into().ok()?)
-        } else {
-            u32::from_be_bytes(mdhd.get(16..20)?.try_into().ok()?) as u64
-        };
-        let elst = child(body, b"edts").and_then(|e| child(e, b"elst"))?;
-        let version = *elst.first()?;
-        let count = u32::from_be_bytes(elst.get(4..8)?.try_into().ok()?);
-        // The first entry that plays media (an empty edit, media_time -1, is a delay).
-        let mut at = 8usize;
-        for _ in 0..count {
-            let (duration, media_time, len) = if version == 1 {
-                let d = u64::from_be_bytes(elst.get(at..at + 8)?.try_into().ok()?);
-                let m = i64::from_be_bytes(elst.get(at + 8..at + 16)?.try_into().ok()?);
-                (d, m, 20)
-            } else {
-                let d = u32::from_be_bytes(elst.get(at..at + 4)?.try_into().ok()?) as u64;
-                let m = i32::from_be_bytes(elst.get(at + 4..at + 8)?.try_into().ok()?) as i64;
-                (d, m, 12)
-            };
-            at += len;
-            if media_time < 0 {
-                continue;
-            }
-            let skip = (media_time as u128 * rate as u128 / media_scale as u128) as u64;
-            let mut length = (duration as u128 * rate as u128 / movie_scale as u128) as u64;
-            // The edit's length is often in milliseconds: when the track's own
-            // length (minus the priming) agrees within that rounding, it is
-            // the exact one.
-            let exact = (media_duration as u128 * rate as u128 / media_scale as u128) as u64;
-            let exact = exact.saturating_sub(skip);
-            let slack = (rate as u64).div_ceil(movie_scale as u64) + 1;
-            if exact.abs_diff(length) <= slack {
-                length = exact;
-            }
-            return Some(Mp4Edit { skip, length });
-        }
-        return None;
-    }
-    None
-}
-
-fn next_box(data: &[u8]) -> Option<([u8; 4], &[u8], &[u8])> {
-    if data.len() < 8 {
-        return None;
-    }
-    let size = u32::from_be_bytes(data[..4].try_into().ok()?) as usize;
-    let kind: [u8; 4] = data[4..8].try_into().ok()?;
-    let (header, size) = if size == 1 {
-        (16, u64::from_be_bytes(data.get(8..16)?.try_into().ok()?) as usize)
-    } else if size == 0 {
-        (8, data.len())
-    } else {
-        (8, size)
-    };
-    if size < header || size > data.len() {
-        return None;
-    }
-    Some((kind, &data[header..size], &data[size..]))
-}
-
-fn child<'a>(data: &'a [u8], kind: &[u8; 4]) -> Option<&'a [u8]> {
-    let mut rest = data;
-    while let Some((k, body, after)) = next_box(rest) {
-        if &k == kind {
-            return Some(body);
-        }
-        rest = after;
-    }
-    None
-}
-
-/// The timescale of an mvhd / mdhd box (version 0 at `v0`, version 1 at `v1`).
-fn full_box_time_scale(b: &[u8], v0: usize, v1: usize) -> Option<u32> {
-    let at = if *b.first()? == 1 { v1 } else { v0 };
-    let scale = u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?);
-    (scale > 0).then_some(scale)
 }
 
 /// A WAV file for the tests: `format` 1 (integer PCM) or 3 (IEEE float),

@@ -5,7 +5,8 @@
     tools/licenses.py --write  writes licenses/crates.txt: each crate's
                                copyright notices and license text, which the
                                packages carry next to LICENSE
-    tools/licenses.py --check  fails if licenses/crates.txt is out of date
+    tools/licenses.py --check  fails if licenses/crates.txt is out of date, or if
+                               THIRD-PARTY.md names what is not there any more
                                (check.sh runs it)
 
 The crates are the ones `cargo tree -e normal` gives for the app: what the
@@ -30,8 +31,7 @@ OUT = ROOT / "licenses" / "crates.txt"
 TARGETS = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 PREFERRED = ["MIT", "Zlib", "BSD-2-Clause", "BSD-3-Clause", "ISC", "0BSD", "Unlicense", "CC0-1.0",
              "Apache-2.0", "BSL-1.0", "Unicode-3.0", "MPL-2.0", "CDLA-Permissive-2.0"]
-# Texts that are files of their own in the packages: referred to, not copied.
-IN_PACKAGE = {"MPL-2.0": "licenses/MPL-2.0.txt"}
+CREDITS = ROOT / "THIRD-PARTY.md"
 
 MIT = """Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -169,9 +169,6 @@ def texts_of(pkg):
     files = [(kinds(t), t) for t in (clean(f.read_text(errors="replace")) for f in license_files(folder))]
     out = []
     for lic in chosen(pkg.get("license")):
-        if lic in IN_PACKAGE:
-            out.append((lic, f"(the text of the {lic} is in {IN_PACKAGE[lic]})"))
-            continue
         mine = [t for k, t in files if lic in k]
         if not mine and lic == "MIT":
             who = ", ".join(re.sub(r"\s*<[^>]*>", "", a) for a in pkg.get("authors", [])) or f"the {pkg['name']} authors"
@@ -194,7 +191,7 @@ def write(crates, pkgs):
     shared = {}
     for _, texts in rows:
         for lic, t in texts:
-            if uses[t] > 1 and t not in shared and lic not in IN_PACKAGE:
+            if uses[t] > 1 and t not in shared:
                 shared[t] = f"[{lic} #{sum(1 for v in shared.values() if v.startswith('[' + lic + ' ')) + 1}]"
     rule = "-" * 78
     lines = ["Rust crates built into Sonkore", "=" * 30, "",
@@ -243,6 +240,25 @@ def table(crates, pkgs):
         print(f"| {lic} | {len(names)} | {', '.join(sorted(names))} |")
 
 
+def stale_credits(crates, pkgs):
+    """What THIRD-PARTY.md says that is not so: files that are not there, a license
+    text nobody needs, and the number and the licenses of the crates."""
+    text, wrong = CREDITS.read_text(), []
+    named = set(re.findall(r"\]\((?!https?:)([^)#]+)\)", text))
+    named |= set(re.findall(r"`((?:crates|tools|vendor|fonts|licenses)/[^`<]*)`", text))
+    wrong += [f"names {p}, which is not there" for p in sorted(named) if not (ROOT / p).exists()]
+    wrong += [f"nothing needs licenses/{f.name}" for f in sorted(OUT.parent.iterdir())
+              if f"licenses/{f.name}" not in named]
+    section = text.split("## Rust crates built into the app", 1)[1].split("\n## ", 1)[0]
+    if f"built from {len(crates)} crates" not in section:
+        wrong.append(f"the app is built from {len(crates)} crates")
+    used = {lic for key in crates for lic in chosen(pkgs[key].get("license"))}
+    said = {lic for lic in PREFERRED if re.search(rf"(?<![\w-]){re.escape(lic)}(?![\w-]|\.\d)", section)}
+    wrong += [f"no crate is used under {lic}" for lic in sorted(said - used)]
+    wrong += [f"crates are used under {lic} too" for lic in sorted(used - said)]
+    return wrong
+
+
 if __name__ == "__main__":
     mode = sys.argv[1] if len(sys.argv) > 1 else ""
     crates, pkgs = tree_crates(), packages()
@@ -256,3 +272,5 @@ if __name__ == "__main__":
         print(f"{OUT.relative_to(ROOT)}: {len(text) // 1024} KB")
     elif not OUT.exists() or OUT.read_text() != text:
         sys.exit("licenses/crates.txt does not match today's crates: run tools/licenses.py --write")
+    if mode == "--check" and (wrong := stale_credits(crates, pkgs)):
+        sys.exit("\n".join(f"THIRD-PARTY.md: {w}" for w in wrong))

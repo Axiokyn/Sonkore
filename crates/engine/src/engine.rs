@@ -146,7 +146,7 @@ struct Shared {
     drained: AtomicBool, // the last sample has left the device
     underruns: AtomicU64,
     chain_pending: AtomicU64, // output frames inside the chain and its backlog
-    stretch_held: AtomicU64,  // f64 bits: source frames SoundTouch holds
+    stretch_held: AtomicU64,  // f64 bits: source frames the pitch stage holds
     limiter_db: AtomicU64,    // f64 bits: the limiter's last reduction
     analysis: Box<[std::sync::atomic::AtomicU32]>, // mono f32 bits of what the device got
     analysis_written: AtomicU64,
@@ -1046,7 +1046,7 @@ impl Engine {
             _ => return None,
         };
         // A fixed output rate keeps the DAC at one rate: DSD becomes PCM too.
-        (self.fixed_rate == 0 && output::is_direct_key(&self.device_key) && sonkore_dsd::is_dsd_extension(path))
+        (self.fixed_rate == 0 && output::is_direct_key(&self.device_key) && sonkore_dsd::is_dsd(path))
             .then_some(packing)
     }
 
@@ -1158,7 +1158,7 @@ impl Engine {
         (!self.pcm_to_dsd_multiples().is_empty()
             && self.fixed_rate == 0
             && output::is_direct_key(&self.device_key)
-            && !sonkore_dsd::is_dsd_extension(path))
+            && !sonkore_dsd::is_dsd(path))
         .then_some(packing)
     }
 
@@ -1521,7 +1521,7 @@ impl Engine {
                 .map(|d| if hdcd { decode::HdcdDecoder::wrap(d) } else { d }),
             // DSD carries on only into DSD in the same packing (the rate is checked at the join).
             (Some(packing), Some(p)) => {
-                if sonkore_dsd::is_dsd_extension(p) && self.dsd_wanted(p).is_some() {
+                if sonkore_dsd::is_dsd(p) && self.dsd_wanted(p).is_some() {
                     decode::DsdRaw::open(p, packing).ok().map(|d| Box::new(d) as Box<dyn Decoder>)
                 } else {
                     None
@@ -1572,7 +1572,7 @@ impl Engine {
     }
 
     fn dsd_rate_of(path: &Path) -> u32 {
-        if sonkore_dsd::is_dsd_extension(path) { sonkore_dsd::probe(path).map_or(0, |f| f.dsd_rate) } else { 0 }
+        if sonkore_dsd::is_dsd(path) { sonkore_dsd::probe(path).map_or(0, |f| f.dsd_rate) } else { 0 }
     }
 
     /// The backend and the name the device shows in Settings.
@@ -1764,7 +1764,7 @@ impl Engine {
         } else {
             let queued = shared.frames_pushed.load(Ordering::Acquire).saturating_sub(played)
                 + shared.chain_pending.load(Ordering::Relaxed);
-            // SoundTouch: each output frame is `speed` source frames.
+            // Pitch and tempo: each output frame is `speed` source frames.
             let speed = self.dsp.stretch.speed_factor();
             let held = f64::from_bits(shared.stretch_held.load(Ordering::Relaxed));
             (shared.decoded.load(Ordering::Relaxed) as f64 - held - queued as f64 * ratio * speed).max(0.0)

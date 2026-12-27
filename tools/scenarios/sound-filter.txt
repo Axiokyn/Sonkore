@@ -1,5 +1,5 @@
 # Settings › Audio › Conversion filter (at a fixed 96 kHz):
-# - with the 21.5 kHz tone (08-treble): the linear one already attenuates 4 dB
+# - with the 21.5 kHz tone (08-treble): the linear one already attenuates 3.5 dB
 #   and the steep linear one not yet;
 # - with clicks (one every 0.5 s, 44.1 kHz): the energy before the peak
 #   (preecho) tells the phases apart: the linear and the steep one have
@@ -21,7 +21,7 @@ focus last
 wait 0.8
 click 578 67
 wait 0.8
-sound rate=96000 level-l=-16±0.3 freq-l=21500±5
+sound rate=96000 level-l=-15.5±0.3 freq-l=21500±5
 click 807 1072
 wait 0.4
 click 807 1211
@@ -31,7 +31,7 @@ click 807 1072
 wait 0.4
 click 807 1115
 saved playback/resampleFilter=0
-sound level-l=-16±0.3
+sound level-l=-15.5±0.3
 # The clicks.
 focus main
 key ctrl+right

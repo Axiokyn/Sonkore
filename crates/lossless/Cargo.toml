@@ -1,0 +1,9 @@
+[package]
+name = "sonkore-lossless"
+description = "FLAC, WavPack, Monkey's Audio, TAK, TTA, ALAC and TrueHD decoders"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true

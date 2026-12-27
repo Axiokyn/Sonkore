@@ -144,9 +144,7 @@ fn frames_of(bt: &std::backtrace::Backtrace) -> String {
     let mut n = 0;
     for frame in text.lines().map(str::trim).filter(|l| l.contains(": ")) {
         let name = frame.split_once(": ").map_or(frame, |x| x.1);
-        if (name.contains("symphonia") || name.contains("sonkore") || name.contains("ffmpeg"))
-            && !name.contains("fuzz_lite")
-        {
+        if name.contains("sonkore") && !name.contains("fuzz_lite") {
             wanted.push_str("\n  in ");
             wanted.push_str(name);
             n += 1;

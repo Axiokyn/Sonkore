@@ -32,7 +32,7 @@ thread_local! {
 /// frames, each bucket the loudest of its chunks. RMS rather than peaks: on
 /// loud masters the peaks all touch full scale.
 fn measure(path: &str, cancel: &AtomicBool) -> Vec<f32> {
-    if sonkore_dsd::is_dsd_extension(Path::new(path)) {
+    if sonkore_dsd::is_dsd(Path::new(path)) {
         return Vec::new(); // DSD is sent as it is: no waveform
     }
     // From the disk: read ahead into RAM (Play from memory) it is one more copy

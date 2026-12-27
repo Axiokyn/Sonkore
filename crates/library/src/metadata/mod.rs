@@ -100,14 +100,14 @@ pub(crate) fn apply_tag(t: &mut TrackMeta, key: &str, value: &str) {
     }
 }
 
-/// Formats the library lists, lower case without the dot: those of earlier
-/// versions (their own readers plus FFmpeg's), so all list the same files.
-pub const AUDIO_EXTENSIONS: [&str; 29] = [
+/// Formats the library lists, lower case without the dot.
+pub const AUDIO_EXTENSIONS: [&str; 35] = [
     "flac", "wav", "wave", "mp3", "m4a", "m4b", "mp4", "aac", "caf", "ogg", "oga", "opus", "aif", "aiff", "aifc",
-    "w64", "ape", "wv", "tta", "tak", "mpc", "dsf", "dff", "wma", "mka", "webm", "ac3", "dts", "mp2",
+    "w64", "ape", "wv", "tta", "tak", "mpc", "dsf", "dff", "wma", "mka", "webm", "ac3", "dts", "mp2", "mp1", "m4r",
+    "eac3", "ec3", "dtshd", "asf",
 ];
 
-/// The formats earlier versions read through FFmpeg.
+/// All but the first four, which have a reader of their own.
 fn uses_probe(ext: &str) -> bool {
     AUDIO_EXTENSIONS[4..].contains(&ext)
 }
@@ -166,13 +166,49 @@ pub(crate) fn read_any(path: &str, t: &mut TrackMeta, cover: Option<&mut Cover>)
 
 fn read_any_unguarded(path: &str, t: &mut TrackMeta, cover: Option<&mut Cover>) -> bool {
     let ext = extension_of(path);
-    if uses_probe(&ext) {
+    let whole = cover.is_none();
+    let read = read_tags(path, &ext, t, cover);
+    // (FLAC's header is all there is to know, and DSD has a reader of its own.)
+    let known = matches!(ext.as_str(), "flac" | "dsf" | "dff");
+    if whole && !known { as_played(path, t) || read } else { read }
+}
+
+/// The format and the length as the player has them: some files only say in
+/// the sound itself what they are, or count what an encoder adds around it.
+/// False when it does not play.
+fn as_played(path: &str, t: &mut TrackMeta) -> bool {
+    let Ok(stream) = sonkore_media::Stream::open_path(Path::new(path)) else { return false };
+    let info = stream.info();
+    t.sample_rate = info.rate as i32;
+    t.channels = info.channels as i32;
+    // PCM goes by the name of its file, and is said not to have a depth when
+    // it is floating point.
+    if info.codec != "PCM" {
+        t.codec = Arc::from(info.codec);
+        t.bits = if info.lossless { info.bits as i32 } else { 0 };
+    } else if !info.float {
+        t.bits = info.bits as i32;
+    }
+    if let Some(frames) = info.frames {
+        t.duration = frames as f64 / f64::from(info.rate);
+    }
+    if t.bits > 0 {
+        t.bitrate_kbps = 0;
+    } else if t.bitrate_kbps == 0 && info.codec != "PCM" && t.duration > 0.0 {
+        let size = fs::metadata(path).map_or(0, |m| m.len());
+        t.bitrate_kbps = (size as f64 * 8.0 / t.duration / 1000.0).round() as i32;
+    }
+    true
+}
+
+fn read_tags(path: &str, ext: &str, t: &mut TrackMeta, cover: Option<&mut Cover>) -> bool {
+    if uses_probe(ext) {
         return read_probed(path, t, cover);
     }
     let Some(mut f) = native::Reader::open(Path::new(path)) else {
         return false;
     };
-    match ext.as_str() {
+    match ext {
         "flac" => native::read_flac(&mut f, t, cover),
         "mp3" => native::read_mp3(&mut f, t, cover),
         "wav" | "wave" => native::read_wav(&mut f, t, cover),

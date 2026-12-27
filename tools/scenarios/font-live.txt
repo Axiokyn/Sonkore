@@ -12,6 +12,7 @@ saved appearance/font=manrope
 state font=Manrope
 wait 0.4
 capture live
+focus main
 click 1300 13
 restart
 wait 0.6

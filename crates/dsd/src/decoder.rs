@@ -1,4 +1,5 @@
-//! DSF and DSDIFF reading, DST-compressed DSDIFF included.
+//! DSF and DSDIFF reading, DST-compressed DSDIFF included, and the DSD that a
+//! WavPack file may hold.
 //!
 //! The bitstream goes to the engine untouched, packed for the DAC: native
 //! `DSD_U32_BE/LE` words (frame rate = DSD rate / 32) or DoP (DSD rate / 16,
@@ -38,11 +39,30 @@ pub fn is_dsd_extension(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// Whether a file is DSD: by its extension, or, as WavPack may hold it too, by
+/// its first block.
+pub fn is_dsd(path: &Path) -> bool {
+    let wavpack = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("wv"));
+    is_dsd_extension(path) || wavpack && probe(path).is_some()
+}
+
 /// Header only. `None` when the file is not DSD (or DST with more channels
 /// than the decoder takes).
 pub fn probe(path: &Path) -> Option<DsdFormat> {
     let mut f = File::open(path).ok()?;
-    parse(&mut f).map(|l| l.format)
+    match parse(&mut f) {
+        Some(layout) => Some(layout.format),
+        None => wavpack(Box::new(f)).map(|(_, format)| format),
+    }
+}
+
+/// The DSD in a WavPack file, if it is one that has it.
+fn wavpack(source: Box<dyn Source>) -> Option<(sonkore_lossless::Stream, DsdFormat)> {
+    let stream = sonkore_lossless::Stream::open(Box::new(source), || None).ok()?;
+    let info = stream.info();
+    let rate = info.rate.checked_mul(8)?;
+    let format = DsdFormat { dsd_rate: rate, channels: info.channels as u32, bytes_per_channel: info.frames };
+    (info.dsd && info.channels <= 8 && sane_rate(rate)).then_some((stream, format))
 }
 
 /// Frame rate of the packed stream: DSD rate / 16 (DoP) or / 32 (native).
@@ -322,9 +342,12 @@ impl DstState {
     }
 }
 
-/// Reads DSF and DSDIFF (DST included) and hands out packed DSD words.
+/// Reads DSF, DSDIFF (DST included) and WavPack, and hands out packed DSD
+/// words.
 pub struct DsdDecoder {
     file: Box<dyn Source>,
+    /// Reads the file, if it is a WavPack one, and the byte it is at.
+    wavpack: Option<(Box<sonkore_lossless::Stream>, u64)>,
     info: StreamInfo,
     packing: DsdPacking,
     format: DsdFormat,
@@ -340,19 +363,32 @@ pub struct DsdDecoder {
     dst: Option<Box<DstState>>,
 }
 
+fn not_dsd() -> DsdError {
+    DsdError("Not a DSD file".into())
+}
+
 fn reverse_bits(b: u8) -> u8 {
     b.reverse_bits()
 }
 
 impl DsdDecoder {
     pub fn open(path: &Path, packing: DsdPacking) -> Result<Self> {
-        let f = File::open(path).map_err(|_| DsdError("Not a DSF / DSDIFF file".into()))?;
+        let f = File::open(path).map_err(|_| not_dsd())?;
         Self::from_source(Box::new(f), packing)
     }
 
     /// From any seekable source (a file in memory, for instance).
     pub fn from_source(mut file: Box<dyn Source>, packing: DsdPacking) -> Result<Self> {
-        let layout = parse(&mut *file).ok_or_else(|| DsdError("Not a DSF / DSDIFF file".into()))?;
+        let (mut packed, layout) = (None, parse(&mut *file));
+        let layout = match layout {
+            Some(layout) => layout,
+            None => {
+                let empty = Box::new(std::io::empty());
+                let (stream, format) = wavpack(std::mem::replace(&mut file, empty)).ok_or_else(not_dsd)?;
+                packed = Some((Box::new(stream), 0));
+                Layout { format, ..Layout::default() }
+            }
+        };
         let mut dst = None;
         if layout.dst {
             let mut state = Box::new(DstState::new(
@@ -368,6 +404,11 @@ impl DsdDecoder {
         }
         let bytes_per_frame: u64 = if packing == DsdPacking::Dop { 2 } else { 4 };
         let label = rate_label(layout.format.dsd_rate);
+        let kind = match packed {
+            Some(_) => " WavPack",
+            None if layout.dst => " DST",
+            None => "",
+        };
         let info = StreamInfo {
             rate: frame_rate(layout.format.dsd_rate, packing),
             channels: layout.format.channels as usize,
@@ -375,17 +416,14 @@ impl DsdDecoder {
             float: false,
             lossless: true,
             total_frames: layout.format.bytes_per_channel.div_ceil(bytes_per_frame),
-            codec: format!(
-                "{label}{}{}",
-                if layout.dst { " DST" } else { "" },
-                if packing == DsdPacking::Dop { " DoP" } else { " native" }
-            ),
+            codec: format!("{label}{}{}", kind, if packing == DsdPacking::Dop { " DoP" } else { " native" }),
             dsd: if packing == DsdPacking::Dop { DsdMode::Dop } else { DsdMode::Native },
             dsd_rate: layout.format.dsd_rate,
             decoder: if layout.dst { "DST decoder" } else { "DSD reader" },
         };
         Ok(DsdDecoder {
             file,
+            wavpack: packed,
             info,
             packing,
             format: layout.format,
@@ -413,6 +451,10 @@ impl DsdDecoder {
 
     pub fn is_dst(&self) -> bool {
         self.dst.is_some()
+    }
+
+    pub fn is_wavpack(&self) -> bool {
+        self.wavpack.is_some()
     }
 
     /// DoP marker of the next frame: carried across a gapless join so the DAC
@@ -478,9 +520,24 @@ impl DsdDecoder {
             }
             return Ok(());
         }
-        // DSDIFF: one byte per channel in turn.
+        // DSDIFF and WavPack: one byte per channel in turn.
         self.scratch.resize(valid * ch, 0);
-        if valid > 0 {
+        if let Some((stream, at)) = &mut self.wavpack {
+            let failed = |e: sonkore_lossless::Error| DsdError(e.to_string());
+            if *at != first {
+                *at = stream.seek(first).map_err(failed)?;
+            }
+            let mut done = 0;
+            while done < valid {
+                match stream.read_dsd(&mut self.scratch[done * ch..]).map_err(failed)? {
+                    0 => break,
+                    n => done += n,
+                }
+            }
+            *at += done as u64;
+            // (A file that ends before it says.)
+            self.scratch[done * ch..].fill(SILENCE_BYTE);
+        } else if valid > 0 {
             self.file.seek(SeekFrom::Start(self.data_start + first * ch as u64))?;
             self.file.read_exact(&mut self.scratch)?;
         }

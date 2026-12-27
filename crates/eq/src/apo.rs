@@ -10,6 +10,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
+use crate::biquad::{clamp, pow10};
 use crate::controller::Band;
 use crate::numfmt::{number_f, number_g, parse_double};
 use crate::super_eq::MAX_BANDS;
@@ -77,14 +78,14 @@ pub fn parse(text: &str) -> Option<(f64, Vec<Band>)> {
         };
         if (b.kind == "LSC" || b.kind == "HSC") && group(6).is_empty() && group(7).is_empty() {
             let slope = if !group(3).is_empty() {
-                crate::biquad::clamp(parse_double(group(3)) / 12.0, 0.05, 1.0)
+                clamp(parse_double(group(3)) / 12.0, 0.05, 1.0)
             } else if given == "LS" || given == "HS" {
                 0.9
             } else {
                 0.0
             };
             if slope > 0.0 {
-                let a = crate::biquad::pow10(b.gain.abs() / 40.0);
+                let a = pow10(b.gain.abs() / 40.0);
                 b.q = 1.0 / ((a + 1.0 / a) * (1.0 / slope - 1.0) + 2.0).sqrt();
             }
         }

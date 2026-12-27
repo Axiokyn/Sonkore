@@ -10,11 +10,11 @@
 //!   delays the change by one block) and filters. `process()` never
 //!   allocates, locks or waits.
 
-use std::f64::consts::PI;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard, TryLockError};
 
-use crate::biquad::{self, Coeffs, Complex, FilterType, State};
+use crate::biquad::{Coeffs, FilterType, State, audible, clamp, pow10};
+use crate::exact::{self, SECTIONS, Shape};
 
 pub const MAX_BANDS: usize = 32;
 pub const MAX_CHANNELS: usize = 8;
@@ -23,9 +23,6 @@ pub const MAX_CHANNELS: usize = 8;
 pub const GRAPHIC_CENTERS: [f64; 10] = [31.25, 62.5, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0];
 /// About one octave of bandwidth.
 pub const GRAPHIC_Q: f64 = 1.41421356237;
-/// The rate the graphic solve is done at (the matched designs barely
-/// depend on it).
-const GRAPHIC_RATE: f64 = 48000.0;
 
 /// One band as the engine runs it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,7 +47,7 @@ pub const MAX_ENGINE_DB: f64 = 60.0;
 
 /// A preamp as the engine takes it: finite, within ±[`MAX_ENGINE_DB`].
 fn sanitised_db(db: f64) -> f64 {
-    if db.is_finite() { biquad::clamp(db, -MAX_ENGINE_DB, MAX_ENGINE_DB) } else { 0.0 }
+    if db.is_finite() { clamp(db, -MAX_ENGINE_DB, MAX_ENGINE_DB) } else { 0.0 }
 }
 
 impl Band {
@@ -74,6 +71,10 @@ impl Band {
     pub fn has_effect(&self) -> bool {
         self.enabled && (!self.kind.has_gain() || self.gain_db != 0.0)
     }
+
+    pub fn shape(&self) -> Shape {
+        Shape::new(self.kind, self.freq_hz, self.q, self.gain_db)
+    }
 }
 
 /// Bands and preamp: the whole curve.
@@ -90,20 +91,11 @@ pub fn graphic_10_band() -> Vec<Band> {
 
 /// Response (dB) of the ten graphic bands at `gains`, at their centres.
 pub fn graphic_response(gains: &[f64; 10]) -> [f64; 10] {
-    let mut sections = [Coeffs::default(); 10];
-    let mut n = 0;
-    for (j, &g) in gains.iter().enumerate() {
-        if g != 0.0 {
-            sections[n] = biquad::design(FilterType::Peaking, GRAPHIC_RATE, GRAPHIC_CENTERS[j], GRAPHIC_Q, g);
-            n += 1;
-        }
-    }
     let mut r = [0.0; 10];
-    for (i, out) in r.iter_mut().enumerate() {
-        let z1 = Complex::polar1(-2.0 * PI * GRAPHIC_CENTERS[i] / GRAPHIC_RATE);
-        let z2 = z1.mul(z1);
-        for c in &sections[..n] {
-            *out += 20.0 * c.response_at(z1, z2).abs().log10();
+    for (&center, &gain) in GRAPHIC_CENTERS.iter().zip(gains).filter(|(_, g)| **g != 0.0) {
+        let shape = Shape::new(FilterType::Peaking, center, GRAPHIC_Q, gain);
+        for (r, &hz) in r.iter_mut().zip(&GRAPHIC_CENTERS) {
+            *r += shape.db(hz);
         }
     }
     r
@@ -164,7 +156,7 @@ pub fn graphic_gains(sliders: &[f64; 10]) -> [f64; 10] {
             for j in 0..10 {
                 d += inverse[i][j] * (sliders[j] - got[j]);
             }
-            next[i] = biquad::clamp(gains[i] + d, -36.0, 36.0);
+            next[i] = clamp(gains[i] + d, -36.0, 36.0);
         }
         gains = next;
     }
@@ -225,7 +217,7 @@ impl SuperEq {
 
     pub fn set_enabled(&self, enabled: bool) {
         self.shared.enabled.store(enabled, Ordering::Relaxed);
-        self.shared.generation.fetch_add(1, Ordering::Release);
+        self.changed();
     }
 
     pub fn is_enabled(&self) -> bool {
@@ -315,63 +307,146 @@ impl SuperEq {
     }
 
     /// Highest gain of the whole curve (preamp included) across 20 Hz -
-    /// 20 kHz (400 log points, designed at 96 kHz), in dB; 0 when neutral.
-    /// What the EQ can add to a full-scale signal.
+    /// 20 kHz (400 log points), in dB; 0 when neutral. What the EQ can add to
+    /// a full-scale signal.
     pub fn peak_gain_db(&self) -> f64 {
         if self.is_neutral() {
             return 0.0;
         }
-        const RATE: f64 = 96000.0;
-        let (preamp, sections) = {
+        let (preamp, shapes) = {
             let p = lock(&self.shared.pending);
-            let sections: Vec<Coeffs> = p
-                .bands
-                .iter()
-                .filter(|b| b.has_effect())
-                .map(|b| biquad::design(b.kind, RATE, b.freq_hz, b.q, b.gain_db))
-                .collect();
-            (p.preamp_db, sections)
+            let shapes: Vec<Shape> = p.bands.iter().filter(|b| b.has_effect()).map(Band::shape).collect();
+            (p.preamp_db, shapes)
         };
-        let mut peak = -1e9;
-        let lo = LOG10_20;
-        let hi = LOG10_20000;
-        for i in 0..400 {
-            let w = 2.0 * PI * biquad::pow10(lo + (hi - lo) * f64::from(i) / 399.0) / RATE;
-            let z1 = Complex::polar1(-w);
-            let z2 = z1.mul(z1);
-            let mut db = preamp;
-            for c in &sections {
-                db += 20.0 * c.response_at(z1, z2).abs().log10();
-            }
-            peak = biquad::max(peak, db);
-        }
-        peak
+        const POINTS: usize = 400;
+        let gain = |i| shapes.iter().map(|s| s.db(audible(i, POINTS))).sum::<f64>();
+        preamp + (0..POINTS).map(gain).fold(f64::NEG_INFINITY, f64::max)
     }
 }
 
-/// log10(20) and log10(20000), correctly rounded (GCC folds `std::log10`
-/// of a constant with MPFR).
-pub(crate) const LOG10_20: f64 = 1.3010299956639813;
-pub(crate) const LOG10_20000: f64 = 4.301029995663981;
+/// A curve as it is filtered: its bands' sections, one band after another,
+/// and what they remember of the sound.
+struct Cascade {
+    /// Every band of the curve, in its place; those without effect have no
+    /// sections.
+    bands: [(Band, u8); MAX_BANDS],
+    preamp_db: f64,
+    preamp: f64,
+    count: usize,
+    coeffs: [Coeffs; MAX_BANDS * SECTIONS],
+    state: [[State; MAX_BANDS * SECTIONS]; MAX_CHANNELS / 2],
+}
 
-/// The DSP worker's half of the equaliser: coefficients, filter state and
-/// the on/off crossfade. Real-time safe: `process()` never allocates or
-/// blocks.
+impl Cascade {
+    fn new() -> Self {
+        Cascade {
+            bands: [(Band::default(), 0); MAX_BANDS],
+            preamp_db: 0.0,
+            preamp: 1.0,
+            count: 0,
+            coeffs: [Coeffs::default(); MAX_BANDS * SECTIONS],
+            state: [[State::default(); MAX_BANDS * SECTIONS]; MAX_CHANNELS / 2],
+        }
+    }
+
+    /// Lets the sound through as it comes.
+    fn is_flat(&self) -> bool {
+        self.count == 0 && self.preamp == 1.0
+    }
+
+    fn is(&self, curve: &Target) -> bool {
+        self.preamp_db == curve.preamp_db && self.bands.iter().zip(&curve.bands).all(|((a, _), b)| a == b)
+    }
+
+    /// Takes another curve. Bands that `before` has too keep their sections,
+    /// and all that were in the same place go on from what those remember.
+    fn set(&mut self, curve: &Target, rate: f64, before: Option<&Cascade>) {
+        self.preamp_db = curve.preamp_db;
+        self.preamp = pow10(curve.preamp_db / 20.0);
+        self.count = 0;
+        let mut from = 0;
+        for (i, &band) in curve.bands.iter().enumerate() {
+            let (old, had) = before.map_or((band, 0), |b| (b.bands[i].0, usize::from(b.bands[i].1)));
+            let mut n = 0;
+            if band.has_effect() {
+                let to = self.count;
+                match before {
+                    Some(b) if old == band && had > 0 => {
+                        n = had;
+                        self.coeffs[to..to + n].copy_from_slice(&b.coeffs[from..from + n]);
+                    }
+                    _ => {
+                        let sections = exact::design(&band.shape(), rate);
+                        n = sections.len();
+                        self.coeffs[to..to + n].copy_from_slice(&sections);
+                    }
+                }
+                let kept = if old.kind == band.kind { n.min(had) } else { 0 };
+                for (channels, state) in self.state.iter_mut().enumerate() {
+                    if let Some(b) = before {
+                        state[to..to + kept].copy_from_slice(&b.state[channels][from..from + kept]);
+                    }
+                    state[to + kept..to + n].fill(State::default());
+                }
+                self.count += n;
+            }
+            self.bands[i] = (band, n as u8);
+            from += had;
+        }
+    }
+
+    fn forget(&mut self) {
+        self.state.iter_mut().for_each(|s| s.fill(State::default()));
+    }
+
+    fn settle(&mut self) {
+        self.state.iter_mut().flat_map(|s| &mut s[..self.count]).for_each(State::settle);
+    }
+
+    /// The next frame of two of the channels.
+    #[inline(always)]
+    fn next(&mut self, channels: usize, x: [f64; 2]) -> [f64; 2] {
+        let mut x = [x[0] * self.preamp, x[1] * self.preamp];
+        for (s, c) in self.state[channels][..self.count].iter_mut().zip(&self.coeffs) {
+            x = s.process(c, x);
+        }
+        x
+    }
+}
+
+/// The curve to get to.
+struct Target {
+    bands: [Band; MAX_BANDS],
+    preamp_db: f64,
+}
+
+impl Target {
+    fn new(curve: &Curve) -> Target {
+        let mut target = Target { preamp_db: curve.preamp_db, ..EqProcessor::FLAT };
+        for (to, from) in target.bands.iter_mut().zip(&curve.bands) {
+            *to = *from;
+        }
+        target
+    }
+}
+
+/// The DSP worker's half of the equaliser. Whatever changes (a band, the
+/// preamp, on or off), the sound goes from the old curve to the new one over
+/// 20 ms, both filtering meanwhile. Real-time safe: `process()` never
+/// allocates or blocks.
 pub struct EqProcessor {
     eq: SuperEq,
     sample_rate: f64,
     channels: usize,
-    active_bands: usize,
-    preamp_linear: f64,
-    /// Share of the filtered signal (crossfades on/off).
-    mix: f64,
-    /// The curve went flat while the output was filtered: the old sections
-    /// stay until the fade to dry is over (fading with a flat curve would
-    /// crossfade the dry signal with itself, a step).
-    flat_pending: bool,
-    coeffs: [Coeffs; MAX_BANDS],
-    state: [[State; MAX_BANDS]; MAX_CHANNELS],
+    /// The curve that sounds and, during a change, the one that comes.
+    now: Cascade,
+    next: Cascade,
+    /// Frames of the change so far.
+    fading: Option<usize>,
 }
+
+/// Seconds from a curve to the next.
+const FADE: f64 = 0.020;
 
 impl EqProcessor {
     pub fn new(eq: &SuperEq) -> Self {
@@ -379,12 +454,9 @@ impl EqProcessor {
             eq: eq.clone(),
             sample_rate: 44100.0,
             channels: 2,
-            active_bands: 0,
-            preamp_linear: 1.0,
-            mix: 0.0,
-            flat_pending: false,
-            coeffs: [Coeffs::default(); MAX_BANDS],
-            state: [[State::default(); MAX_BANDS]; MAX_CHANNELS],
+            now: Cascade::new(),
+            next: Cascade::new(),
+            fading: None,
         }
     }
 
@@ -393,47 +465,47 @@ impl EqProcessor {
         &self.eq
     }
 
-    /// A new stream: its rate and channel count (clamped to 1..8). The
-    /// coefficients are redesigned on the next block; the state is cleared.
+    /// A new stream: its rate and channel count (clamped to 1..8). The curve
+    /// there is now sounds from its first sample.
     pub fn prepare(&mut self, sample_rate: f64, channels: usize) {
         self.sample_rate = sample_rate;
         self.channels = channels.clamp(1, MAX_CHANNELS);
-        self.eq.shared.dirty.store(true, Ordering::Release);
-        self.reset();
+        self.fading = None;
+        let shared = &self.eq.shared;
+        shared.dirty.store(false, Ordering::Relaxed);
+        let target = if self.eq.is_enabled() { Target::new(&lock(&shared.pending)) } else { Self::FLAT };
+        self.now.set(&target, sample_rate, None);
+        shared.wet.store(!self.now.is_flat(), Ordering::Relaxed);
     }
 
     /// A block went around the biquads (linear phase filters it instead): no
-    /// crossfade left half-way, no stale filter memory, and the EQ no longer
+    /// change left half-way, no stale filter memory, and the EQ no longer
     /// counts as "still fading out". Only `process` cleared that flag, so after
     /// switching to linear phase the EQ never became neutral again: turned off,
     /// its curve stayed on and bit-perfect never came back.
     pub fn bypass(&mut self) {
-        if self.mix != 0.0 {
-            self.mix = 0.0;
-            self.faded_out();
+        if self.fading.is_some() || !self.now.is_flat() {
+            self.flatten();
         }
         self.eq.shared.wet.store(false, Ordering::Relaxed);
     }
 
-    /// The output is dry again: a flat curve waiting for the fade takes
-    /// over, and the filters forget what they held (switched on later, they
-    /// start from silence, not from the music of before).
-    fn faded_out(&mut self) {
-        if self.flat_pending {
-            self.flat_pending = false;
-            self.active_bands = 0;
-            self.preamp_linear = 1.0;
-        }
-        self.reset();
+    fn flatten(&mut self) {
+        self.fading = None;
+        self.now.set(&Self::FLAT, self.sample_rate, None);
+        self.eq.shared.dirty.store(true, Ordering::Release);
     }
+
+    const FLAT: Target = Target {
+        bands: [Band { kind: FilterType::Peaking, freq_hz: 1000.0, gain_db: 0.0, q: GRAPHIC_Q, enabled: false };
+            MAX_BANDS],
+        preamp_db: 0.0,
+    };
 
     /// Clears the filters' memory (a seek, or blocks that bypassed the EQ).
     pub fn reset(&mut self) {
-        for ch in self.state.iter_mut() {
-            for s in ch.iter_mut() {
-                s.reset();
-            }
-        }
+        self.now.forget();
+        self.next.forget();
     }
 
     pub fn sample_rate(&self) -> f64 {
@@ -444,127 +516,102 @@ impl EqProcessor {
         self.channels
     }
 
-    /// Takes the pending curve if it changed and the lock is free right
-    /// now. Sections that shift position keep their old state; the filters
-    /// settle within a few samples, which is inaudible compared to a full
-    /// reset.
-    fn apply_pending(&mut self) {
+    /// Starts the change to the curve there is now, if it is another one and
+    /// the lock is free right now.
+    fn follow(&mut self) {
         let shared = &self.eq.shared;
         if !shared.dirty.load(Ordering::Acquire) {
             return;
         }
-        let guard = match shared.pending.try_lock() {
-            Ok(g) => g,
-            Err(TryLockError::Poisoned(e)) => e.into_inner(),
-            Err(TryLockError::WouldBlock) => return, // next block
-        };
-        let mut bands = [Band::default(); MAX_BANDS];
-        let mut n = 0;
-        for b in guard.bands.iter().filter(|b| b.has_effect()).take(MAX_BANDS) {
-            bands[n] = *b;
-            n += 1;
+        let mut target = Self::FLAT;
+        if self.eq.is_enabled() {
+            let curve = match shared.pending.try_lock() {
+                Ok(g) => g,
+                Err(TryLockError::Poisoned(e)) => e.into_inner(),
+                Err(TryLockError::WouldBlock) => return, // next block
+            };
+            shared.dirty.store(false, Ordering::Relaxed);
+            target = Target::new(&curve);
+        } else {
+            shared.dirty.store(false, Ordering::Relaxed);
         }
-        let preamp_db = guard.preamp_db;
-        shared.dirty.store(false, Ordering::Relaxed);
-        drop(guard);
-        let preamp_linear = biquad::pow10(preamp_db / 20.0);
-        if n == 0 && preamp_linear == 1.0 && self.mix > 0.0 {
-            // Back to flat: fade out through the sections there are.
-            self.flat_pending = true;
-            return;
+        if !self.now.is(&target) {
+            self.next.set(&target, self.sample_rate, Some(&self.now));
+            // Two curves that do nothing: nothing to go through.
+            if self.now.is_flat() && self.next.is_flat() {
+                std::mem::swap(&mut self.now, &mut self.next);
+            } else {
+                self.fading = Some(0);
+            }
         }
-        self.flat_pending = false;
-        for (c, b) in self.coeffs.iter_mut().zip(&bands[..n]) {
-            *c = biquad::design(b.kind, self.sample_rate, b.freq_hz, b.q, b.gain_db);
-        }
-        self.active_bands = n;
-        self.preamp_linear = preamp_linear;
     }
 
     /// Filters interleaved frames in place (`interleaved.len()` is a whole
-    /// number of frames of the prepared channel count). Switched on or off
-    /// (or back to flat), the output crossfades between the dry and the
-    /// filtered signal over ~10 ms instead of a step (a +6 dB band toggled
-    /// on a loud passage is an instant 2:1 jump).
+    /// number of frames of the prepared channel count).
     pub fn process(&mut self, interleaved: &mut [f64]) {
-        self.apply_pending();
-        let target =
-            if self.eq.is_enabled() && !self.flat_pending && (self.active_bands > 0 || self.preamp_linear != 1.0) {
-                1.0
-            } else {
-                0.0
+        let mut rest = interleaved;
+        while !rest.is_empty() {
+            if self.fading.is_none() {
+                self.follow();
+            }
+            let Some(done) = self.fading else {
+                break;
             };
-        if target == 0.0 && self.mix == 0.0 {
-            self.eq.shared.wet.store(false, Ordering::Relaxed);
-            return;
+            let length = (self.sample_rate * FADE).max(1.0) as usize;
+            let frames = (length - done).min(rest.len() / self.channels);
+            let (part, after) = std::mem::take(&mut rest).split_at_mut(frames * self.channels);
+            self.change(part, done, length);
+            rest = after;
+            self.fading = Some(done + frames);
+            if done + frames == length {
+                std::mem::swap(&mut self.now, &mut self.next);
+                self.fading = None;
+            } else if frames == 0 {
+                break; // not a whole frame
+            }
         }
-        let channels = self.channels;
-        let frames = interleaved.len() / channels;
-        let interleaved = &mut interleaved[..frames * channels];
-        let bands = self.active_bands;
-        let pre = self.preamp_linear;
-        let coeffs = &self.coeffs[..bands];
+        if self.fading.is_none() && !self.now.is_flat() {
+            self.filter(rest);
+        }
+        self.now.settle();
+        self.eq.shared.wet.store(self.fading.is_some() || !self.now.is_flat(), Ordering::Relaxed);
+    }
 
-        if self.mix == target {
-            // Two channels at a time: their recursions are independent, so
-            // the CPU overlaps them (each channel's arithmetic is unchanged).
-            let mut ch = 0;
-            while ch < channels {
-                if ch + 1 < channels {
-                    let (left, right) = self.state.split_at_mut(ch + 1);
-                    let (sl, sr) = (&mut left[ch][..bands], &mut right[0][..bands]);
-                    for frame in interleaved.chunks_exact_mut(channels) {
-                        let mut l = frame[ch] * pre;
-                        let mut r = frame[ch + 1] * pre;
-                        for ((a, b), c) in sl.iter_mut().zip(sr.iter_mut()).zip(coeffs) {
-                            l = a.process(c, l);
-                            r = b.process(c, r);
-                        }
-                        frame[ch] = l;
-                        frame[ch + 1] = r;
-                    }
-                    ch += 2;
-                } else {
-                    let state = &mut self.state[ch][..bands];
-                    for x in interleaved[ch..].iter_mut().step_by(channels) {
-                        let mut v = *x * pre;
-                        for (s, c) in state.iter_mut().zip(coeffs) {
-                            v = s.process(c, v);
-                        }
-                        *x = v;
-                    }
-                    ch += 1;
+    /// One curve, all along.
+    fn filter(&mut self, samples: &mut [f64]) {
+        for ch in (0..self.channels).step_by(2) {
+            if ch + 1 < self.channels {
+                for frame in samples.chunks_exact_mut(self.channels) {
+                    [frame[ch], frame[ch + 1]] = self.now.next(ch / 2, [frame[ch], frame[ch + 1]]);
                 }
-            }
-        } else {
-            // Frame by frame: each sample is mixed with its own dry value,
-            // so no copy of the block is needed.
-            let step = 1.0 / biquad::max(1.0, self.sample_rate * 0.01);
-            for frame in interleaved.chunks_exact_mut(channels) {
-                self.mix = if target > self.mix {
-                    biquad::min(target, self.mix + step)
-                } else {
-                    biquad::max(target, self.mix - step)
-                };
-                for (x, state) in frame.iter_mut().zip(self.state.iter_mut()) {
-                    let dry = *x;
-                    let mut v = dry * pre;
-                    for (s, c) in state[..bands].iter_mut().zip(coeffs) {
-                        v = s.process(c, v);
-                    }
-                    *x = dry + (v - dry) * self.mix;
+            } else {
+                for frame in samples.chunks_exact_mut(self.channels) {
+                    frame[ch] = self.now.next(ch / 2, [frame[ch], 0.0])[0];
                 }
-            }
-            if self.mix == 0.0 {
-                self.faded_out();
             }
         }
-        self.eq.shared.wet.store(self.mix > 0.0, Ordering::Relaxed);
+    }
+
+    /// From one curve to the other, `done` frames into the `length` it takes.
+    fn change(&mut self, samples: &mut [f64], done: usize, length: usize) {
+        for (i, frame) in samples.chunks_exact_mut(self.channels).enumerate() {
+            let t = (done + i + 1) as f64 / length as f64;
+            let share = t * t * (3.0 - 2.0 * t);
+            for (pair, x) in frame.chunks_mut(2).enumerate() {
+                let both = [x[0], x.get(1).copied().unwrap_or(0.0)];
+                let (old, new) = (self.now.next(pair, both), self.next.next(pair, both));
+                for (i, x) in x.iter_mut().enumerate() {
+                    *x = old[i] + (new[i] - old[i]) * share;
+                }
+            }
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::f64::consts::PI;
+
     use super::*;
 
     #[test]
@@ -595,9 +642,9 @@ mod tests {
     #[test]
     fn crossfade_reaches_the_filtered_signal() {
         let eq = SuperEq::new();
-        eq.set_preamp_db(-6.0);
         let mut p = eq.processor();
         p.prepare(48000.0, 1);
+        eq.set_preamp_db(-6.0);
         let mut buf = vec![1.0; 1024];
         p.process(&mut buf);
         let g = 10f64.powf(-6.0 / 20.0);
@@ -610,6 +657,22 @@ mod tests {
         assert_eq!(buf[1000], 1.0);
         let mut buf = vec![1.0; 16];
         p.process(&mut buf);
+        assert!(eq.is_neutral());
+    }
+
+    #[test]
+    fn a_new_stream_has_the_curve_from_its_first_sample() {
+        let eq = SuperEq::new();
+        eq.set_preamp_db(-6.0);
+        let mut p = eq.processor();
+        p.prepare(48000.0, 2);
+        let mut buf = vec![1.0; 256];
+        p.process(&mut buf);
+        assert_eq!(buf, vec![10f64.powf(-6.0 / 20.0); 256]);
+        // Turned off before it is asked for more: the way out still sounds.
+        eq.set_enabled(false);
+        assert!(!eq.is_neutral());
+        p.process(&mut [1.0; 2048]);
         assert!(eq.is_neutral());
     }
 
@@ -648,7 +711,7 @@ mod tests {
         let g = 10f64.powf(-6.0 / 20.0);
         assert!((buf[2047] - g).abs() < 1e-15);
         // Reset to flat: the output fades from the filtered level to the
-        // dry one over ~10 ms, it does not jump.
+        // dry one over 20 ms, it does not jump.
         eq.set_curve(Curve { bands: graphic_10_band(), preamp_db: 0.0 });
         let mut buf = vec![1.0; 1024];
         p.process(&mut buf);
@@ -708,13 +771,6 @@ mod tests {
         p.process(&mut buf);
         assert_eq!(buf, vec![1.0; 256]);
         assert!(eq.is_neutral());
-    }
-
-    #[test]
-    fn constants_are_gccs() {
-        // GCC's folded std::log10(20.0) / (20000.0), printed with %a.
-        assert_eq!(LOG10_20.to_bits(), 0x3FF4D104D427DE80);
-        assert_eq!(LOG10_20000.to_bits(), 0x401134413509F7A0);
     }
 
     #[test]

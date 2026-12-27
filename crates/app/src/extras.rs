@@ -293,7 +293,7 @@ impl Extras {
 
     /// The bar's equalizer, pitch and settings buttons lit as in
     /// The bar's mode buttons: the EQ when on or its window open, pitch when
-    /// SoundTouch changes the sound, settings while its window is open.
+    /// The pitch or the tempo is changed, settings while its window is open.
     fn refresh_modes(&self) {
         let Some(w) = self.main() else { return };
         let app = w.global::<App>();
@@ -474,7 +474,7 @@ impl SettingsHooks for Hooks {
             output_reserved: crate::audio::output_reserved()
                 || (e.device_format().is_some() && sonkore_engine::output::is_direct_key(e.device_key())),
             effective_headroom_db: Some(e.dsp().snapshot().headroom_db),
-            components: Some(format!("Symphonia · ALSA · PipeWire · SoundTouch (Rust) · rubato · {INTERFACE}")),
+            components: Some(format!("ALSA · PipeWire · {INTERFACE}")),
             hardware_volume_supported: Some(true),
             test_signal_playing: self.extras.upgrade().is_some_and(|x| x.controller.test_signal_playing()),
             current_gain_db: self.extras.upgrade().and_then(|x| x.controller.current_gain_db()),

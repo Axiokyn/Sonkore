@@ -10,14 +10,12 @@ workspace = true
 
 [dependencies]
 sonkore-core = { path = "../core" }
-symphonia = { version = "0.5.5", default-features = false, features = ["all-codecs", "all-formats", "opt-simd"] }
 sonkore-hdcd = { path = "../hdcd" }
 sonkore-dsd = { path = "../dsd" }
 sonkore-dsp = { path = "../dsp" }
 sonkore-eq = { path = "../eq" }
-sonkore-soundtouch = { path = "../soundtouch" }
-# Opus, APE, WavPack, TTA, TAK, Musepack, WMA, AC-3, DTS: FFmpeg, loaded at run time.
-sonkore-ffmpeg = { path = "../ffmpeg" }
+sonkore-stretch = { path = "../stretch" }
+sonkore-media = { path = "../media" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 alsa = "0.12"

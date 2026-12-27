@@ -509,37 +509,6 @@ fn read_udta(d: &[u8], start: usize, end: usize, meta: &mut Dict, pictures: &mut
     }
 }
 
-/// The first sound track of an MP4 file: what its edit list plays, in
-/// the track's own units: (frames skipped, frames played, timescale).
-pub(crate) fn edit_range(path: &std::path::Path) -> Option<(u64, u64, u64)> {
-    let mut src = Src::open(path)?;
-    let d = moov(&mut src, 0)?;
-    let body_start = if be(&d, 0, 4) == 1 { 16 } else { 8 };
-    let mut movie_timescale = 0i64;
-    for (s, e, kind) in atoms(&d, body_start, d.len()) {
-        match &kind {
-            b"mvhd" => {
-                movie_timescale = if d.get(s) == Some(&1) { be(&d, s + 20, 4) as i64 } else { be(&d, s + 12, 4) as i64 }
-            }
-            b"trak" => {
-                let t = read_trak(&d, s, e);
-                if !t.sound || t.codec.is_none() {
-                    continue;
-                }
-                let media = if t.mdhd_duration > 0 { t.mdhd_duration } else { t.stts_duration };
-                let edit = t.edits.iter().find(|e| e.1 >= 0);
-                let (skip, played) = match edit {
-                    Some(&(dur, time)) if movie_timescale > 0 => (time, rescale(dur, t.timescale, movie_timescale)),
-                    _ => (0, media),
-                };
-                return Some((skip.max(0) as u64, played.max(0) as u64, t.timescale.max(1) as u64));
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
 fn moov(src: &mut Src, start: u64) -> Option<Vec<u8>> {
     let mut pos = start;
     while pos + 8 <= src.size {

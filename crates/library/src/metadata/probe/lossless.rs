@@ -84,8 +84,11 @@ pub(super) fn read_wv(src: &mut Src, start: u64) -> Option<Demuxed> {
     let mut channels = 1 + u64::from(flags & 4 == 0);
     let mut rate = WV_RATES[((flags >> 23) & 0xf) as usize];
     let single = flags & 0x1800 == 0x1800;
-    if !single || rate == -1 {
-        // The metadata sub-blocks: channel info (0x0d), the rate (0x27).
+    let dsd = flags >> 31 != 0;
+    let mut times = 0;
+    if !single || rate == -1 || dsd {
+        // The metadata sub-blocks: channel info (0x0d), the rate (0x27), and
+        // how many times that rate DSD has (0x0e, before its bits).
         let body = src.read_at(start + 32, block_size.saturating_sub(24).min(1 << 20));
         let mut p = 0usize;
         while p + 2 <= body.len() {
@@ -98,6 +101,9 @@ pub(super) fn read_wv(src: &mut Src, start: u64) -> Option<Demuxed> {
                 }
                 size |= ((body[p] as usize) << 9) | ((body[p + 1] as usize) << 17);
                 p += 2;
+            }
+            if id & 0x3f == 0x0e && p < body.len() {
+                times = u32::from(body[p]);
             }
             if p + size > body.len() {
                 break;
@@ -120,10 +126,13 @@ pub(super) fn read_wv(src: &mut Src, start: u64) -> Option<Demuxed> {
             p += size;
         }
     }
+    if dsd {
+        rate = rate.checked_mul(1i64.checked_shl(times)?).filter(|&rate| rate < 1 << 28)?;
+    }
     if rate <= 0 || channels == 0 {
         return None;
     }
-    let mut d = Demuxed::new(Codec::WavPack, "wv");
+    let mut d = Demuxed::new(if dsd { Codec::Dsd } else { Codec::WavPack }, "wv");
     d.sample_rate = rate as u32;
     d.channels = channels as u32;
     d.bits_coded = bpp as i32;

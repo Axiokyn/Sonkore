@@ -1,0 +1,12 @@
+[package]
+name = "sonkore-dts"
+description = "DTS decoder: core, extensions and Master Audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+sonkore-fft = { path = "../fft" }
+
+[lints]
+workspace = true

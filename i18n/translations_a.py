@@ -19,7 +19,6 @@ T = {
 "1 track": ("1 pista", "1 faixa", "1 piste", "1 Titel", "1 brano"),
 "10-band graphic": ("Gráfico de 10 bandas", "Gráfico de 10 bandas", "Graphique 10 bandes", "Grafisch, 10 Bänder", "Grafico a 10 bande"),
 "64-bit biquads": ("biquads de 64 bits", "biquads de 64 bits", "biquads 64 bits", "64-Bit-Biquads", "biquad a 64 bit"),
-"AA Filter Length": ("Longitud del filtro AA", "Comprimento do filtro AA", "Longueur du filtre AA", "AA-Filterlänge", "Lunghezza filtro AA"),
 "About": ("Acerca de", "Sobre", "À propos", "Über", "Informazioni"),
 "Accent colour": ("Color de acento", "Cor de destaque", "Couleur d'accent", "Akzentfarbe", "Colore di accento"),
 "Add a music folder to see your albums": ("Agrega una carpeta de música para ver tus álbumes", "Adicione uma pasta de música para ver seus álbuns", "Ajoutez un dossier de musique pour voir vos albums", "Füge einen Musikordner hinzu, um deine Alben zu sehen", "Aggiungi una cartella musicale per vedere i tuoi album"),
@@ -40,7 +39,6 @@ T = {
 "Added {0} to “{1}”": ("Se agregaron {0} a «{1}»", "{0} adicionadas a “{1}”", "{0} ajoutées à « {1} »", "{0} zu „{1}“ hinzugefügt", "{0} aggiunti a «{1}»"),
 "Added to queue": ("Agregado a la cola", "Adicionado à fila", "Ajouté à la file d'attente", "Zur Warteschlange hinzugefügt", "Aggiunto alla coda"),
 "Added to “{0}”": ("Agregado a «{0}»", "Adicionado a “{0}”", "Ajouté à « {0} »", "Zu „{0}“ hinzugefügt", "Aggiunto a «{0}»"),
-"Advanced SoundTouch": ("SoundTouch avanzado", "SoundTouch avançado", "SoundTouch avancé", "SoundTouch – erweitert", "SoundTouch avanzato"),
 "After a minute paused or stopped, so other apps can play again. Pressing play takes it back.": (
     "Tras un minuto en pausa o detenido, para que otras aplicaciones puedan sonar. Al pulsar reproducir se toma de nuevo.",
     "Após um minuto pausado ou parado, para que outros apps possam tocar. Ao apertar play ele é retomado.",

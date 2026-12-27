@@ -1,0 +1,12 @@
+[package]
+name = "sonkore-stretch"
+description = "Pitch, tempo and rate: a phase-gradient vocoder and a variable-ratio resampler, in f64"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sonkore-fft = { path = "../fft" }

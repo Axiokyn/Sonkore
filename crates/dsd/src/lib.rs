@@ -1,4 +1,4 @@
-//! DSD: DSF/DFF, DST, DSD to PCM, PCM to DSD, DoP — the file reader, the DST
+//! DSD: DSF/DFF, WavPack's, DST, DSD to PCM, PCM to DSD, DoP — the file reader, the DST
 //! decoder, DSD to PCM, the sigma-delta modulator and the pure-logic half of
 //! native DSD output.
 //!
@@ -31,7 +31,7 @@ pub mod output;
 pub mod sigma_delta;
 pub mod to_pcm;
 
-pub use decoder::{DsdDecoder, DsdFormat, frame_rate, is_dsd_extension, probe, rate_label, silence};
+pub use decoder::{DsdDecoder, DsdFormat, frame_rate, is_dsd, is_dsd_extension, probe, rate_label, silence};
 pub use dst::DstDecoder;
 pub use sigma_delta::SigmaDelta;
 pub use to_pcm::DsdToPcm;

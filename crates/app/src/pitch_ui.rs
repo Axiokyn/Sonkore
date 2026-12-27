@@ -1,8 +1,8 @@
 //! The Pitch & tempo window.
 //!
-//! [`PitchSettings`] is what is kept for SoundTouch, read from
-//! and written to the same settings keys (`pitch/…`, `soundtouch/…`). The
-//! engine is told through [`PitchUi::on_change`] after every change.
+//! [`PitchSettings`] is what is kept, read from and written to the settings
+//! (`pitch/…`). The engine is told through [`PitchUi::on_change`] after every
+//! change.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -13,30 +13,35 @@ use sonkore_core::settings::Settings;
 use crate::i18n::{tr, trf};
 use crate::{PitchUi as PitchGlobal, PitchWindow};
 
-const CTX: &str = "EditSoundtouch";
+const CTX: &str = "PitchTempo";
 /// Decimals of the precise fields.
 const PRECISION: usize = 7;
 /// The − / + steps offered.
 const STEPS: [f64; 7] = [0.000001, 0.00001, 0.0001, 0.001, 0.01, 0.1, 1.0];
 const SEMITONES: (f64, f64) = (-48.0, 48.0);
 const RATIO: (f64, f64) = (0.05, 20.0);
+/// What older versions wrote and nothing reads any more once it is saved anew.
+const OLD_KEYS: [&str; 11] = [
+    "pitch/method",
+    "soundtouch/pitch",
+    "soundtouch/tempo",
+    "soundtouch/rate",
+    "soundtouch/enabled",
+    "soundtouch/aaFilter",
+    "soundtouch/aaFilterLength",
+    "soundtouch/quickSeek",
+    "soundtouch/sequenceMs",
+    "soundtouch/seekWindowMs",
+    "soundtouch/overlapMs",
+];
 
-/// SoundTouch as the engine runs it (TimeStretch + its SoundTouchSettings).
+/// Pitch and tempo as the engine runs them (its StretchControl).
 #[derive(Clone, Debug, PartialEq)]
 pub struct PitchSettings {
     pub enabled: bool,
     pub semitones: f64,
     pub tempo: f64,
     pub rate: f64,
-    pub aa_filter: bool,
-    /// 8..128, a multiple of 8.
-    pub aa_length: i32,
-    pub quick_seek: bool,
-    /// 0 = automatic.
-    pub sequence_ms: i32,
-    /// 0 = automatic.
-    pub seek_window_ms: i32,
-    pub overlap_ms: i32,
 }
 
 impl Default for PitchSettings {
@@ -46,12 +51,6 @@ impl Default for PitchSettings {
             semitones: 0.0,
             tempo: 1.0,
             rate: 1.0,
-            aa_filter: true,
-            aa_length: 64,
-            quick_seek: false,
-            sequence_ms: 0,
-            seek_window_ms: 0,
-            overlap_ms: 8,
         }
     }
 }
@@ -81,18 +80,10 @@ fn exact_value(s: &Settings, key: &str, fallback: f64) -> f64 {
 }
 
 impl PitchSettings {
-    /// The `soundtouch/` group first, the
-    /// ratios from `pitch/` (older versions kept them under `soundtouch/`).
+    /// Older versions kept them under `soundtouch/`.
     pub fn load(s: &Settings) -> PitchSettings {
-        let d = PitchSettings::default();
         let legacy = |k: &str, fallback: f64| exact_value(s, &format!("soundtouch/{k}"), fallback);
         let mut p = PitchSettings {
-            aa_filter: s.flag("soundtouch/aaFilter", d.aa_filter),
-            aa_length: s.int("soundtouch/aaFilterLength", d.aa_length as i64) as i32,
-            quick_seek: s.flag("soundtouch/quickSeek", d.quick_seek),
-            sequence_ms: s.int("soundtouch/sequenceMs", d.sequence_ms as i64) as i32,
-            seek_window_ms: s.int("soundtouch/seekWindowMs", d.seek_window_ms as i64) as i32,
-            overlap_ms: s.int("soundtouch/overlapMs", d.overlap_ms as i64) as i32,
             semitones: exact_value(s, "pitch/pitch", legacy("pitch", 0.0)),
             tempo: exact_value(s, "pitch/tempo", legacy("tempo", 1.0)),
             rate: exact_value(s, "pitch/rate", legacy("rate", 1.0)),
@@ -104,30 +95,20 @@ impl PitchSettings {
 
     /// Saved as doubles with 17 significant digits.
     pub fn save(&self, s: &mut Settings) {
-        for k in ["pitch", "tempo", "rate", "enabled"] {
-            s.remove(&format!("soundtouch/{k}"));
+        for k in OLD_KEYS {
+            s.remove(k);
         }
         s.set_text("pitch/pitch", exact_text(self.semitones));
         s.set_text("pitch/tempo", exact_text(self.tempo));
         s.set_text("pitch/rate", exact_text(self.rate));
         s.set_flag("pitch/enabled", self.enabled);
-        s.set_flag("soundtouch/aaFilter", self.aa_filter);
-        s.set_int("soundtouch/aaFilterLength", self.aa_length as i64);
-        s.set_flag("soundtouch/quickSeek", self.quick_seek);
-        s.set_int("soundtouch/sequenceMs", self.sequence_ms as i64);
-        s.set_int("soundtouch/seekWindowMs", self.seek_window_ms as i64);
-        s.set_int("soundtouch/overlapMs", self.overlap_ms as i64);
     }
 
-    /// TimeStretch's ranges.
+    /// The engine's ranges.
     fn clamp(&mut self) {
         self.semitones = self.semitones.clamp(SEMITONES.0, SEMITONES.1);
         self.tempo = self.tempo.clamp(RATIO.0, RATIO.1);
         self.rate = self.rate.clamp(RATIO.0, RATIO.1);
-        self.aa_length = ((self.aa_length + 4) / 8 * 8).clamp(8, 128);
-        self.sequence_ms = self.sequence_ms.clamp(0, 500);
-        self.seek_window_ms = self.seek_window_ms.clamp(0, 250);
-        self.overlap_ms = self.overlap_ms.clamp(1, 100);
     }
 
     /// How much higher (> 1) or lower the music sounds: the pitch and the
@@ -136,8 +117,7 @@ impl PitchSettings {
         if self.enabled { (self.semitones / 12.0).exp2() * self.rate } else { 1.0 }
     }
 
-    /// Pitch, tempo and rate neutral, the advanced settings at their
-    /// defaults (on / off kept).
+    /// Pitch, tempo and rate neutral, on or off as it was.
     pub fn reset(&mut self) {
         *self = PitchSettings { enabled: self.enabled, ..PitchSettings::default() };
     }
@@ -217,12 +197,12 @@ impl PitchUi {
     }
 
     /// Called after every change with the new settings (the engine's
-    /// TimeStretch is set from them).
+    /// control is set from them).
     pub fn on_change(&self, f: impl Fn(&PitchSettings) + 'static) {
         *self.on_change.borrow_mut() = Some(Box::new(f));
     }
 
-    /// The line under "SoundTouch": the output's description while a track
+    /// The line under the title: the output's description while a track
     /// is loaded, else "No track loaded".
     pub fn set_output(&self, description: Option<&str>) {
         *self.loaded.borrow_mut() = description.map(str::to_owned);
@@ -232,9 +212,9 @@ impl PitchUi {
     /// Opens the window 580 wide, never taller than its
     /// content (nor than `available` less 60 px).
     pub fn open(&self, available: f32) -> Result<(), gui::ScreenError> {
-        let full = self.window.get_full_height();
-        let h = full.min((available - 60.0).max(360.0));
-        self.window.window().set_size(gui::LogicalSize::new(580.0, h));
+        self.window.window().settle();
+        let height = self.window.get_full_height().min((available - 60.0).max(360.0));
+        self.window.window().set_size(gui::LogicalSize::new(580.0, height));
         self.window.show()
     }
 
@@ -314,12 +294,6 @@ impl PitchUi {
             ui.step.set((i.max(0) as usize).min(STEPS.len() - 1));
             ui.refresh();
         });
-        on!(on_set_aa_filter, |ui, v| ui.change(|s| s.aa_filter = v));
-        on!(on_set_aa_length, |ui, v| ui.change(|s| s.aa_length = v));
-        on!(on_set_quick_seek, |ui, v| ui.change(|s| s.quick_seek = v));
-        on!(on_set_sequence_ms, |ui, v| ui.change(|s| s.sequence_ms = v));
-        on!(on_set_seek_window_ms, |ui, v| ui.change(|s| s.seek_window_ms = v));
-        on!(on_set_overlap_ms, |ui, v| ui.change(|s| s.overlap_ms = v));
         on!(on_reset, |ui| ui.change(|s| s.reset()));
         on!(on_done, |ui| {
             let _ = ui.window.hide();
@@ -363,12 +337,6 @@ impl PitchUi {
         g.set_tuning_hint(trf(CTX, "{0} cents", &[&format_decimal(tuning.log2() * 1200.0, 5)]).into());
         g.set_step_index(self.step.get() as i32);
         g.set_step_text(format_decimal(STEPS[self.step.get()], PRECISION).into());
-        g.set_aa_filter(s.aa_filter);
-        g.set_aa_length(s.aa_length);
-        g.set_quick_seek(s.quick_seek);
-        g.set_sequence_ms(s.sequence_ms);
-        g.set_seek_window_ms(s.seek_window_ms);
-        g.set_overlap_ms(s.overlap_ms);
     }
 }
 

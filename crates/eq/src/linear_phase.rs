@@ -1,12 +1,12 @@
 //! The equaliser's curve as a linear-phase FIR:
-//! the same magnitude response as the biquads, but every frequency delayed
+//! the exact curve ([`Shape`]) in magnitude, and every frequency delayed
 //! alike, so the EQ leaves the waveform's timing (transients, the stereo
 //! image) untouched.
 //!
 //! Design: the curve sampled on a grid of fs/N, made zero-phase, centred and
 //! shaped by a Tukey window (flat over 3/4 of its length, so the slow decay
 //! of a narrow bass band is kept). N is about 0.5 s of taps, more when a
-//! narrow low band rings longer (a Q 10 notch at 40 Hz needs ~2 s to be
+//! narrow low band rings longer (a Q 10 notch at 40 Hz needs ~4 s to be
 //! realised to its full depth), up to 4 s; the filter delays the music by
 //! half of it. It is sized when it engages (a curve that later needs more is
 //! truncated until the next track or seek), and runs on the partitioned
@@ -34,11 +34,11 @@ use std::f64::consts::PI;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use realfft::RealFftPlanner;
-use realfft::num_complex::Complex as FftComplex;
+use sonkore_fft::{Complex as FftComplex, RealFft};
 
-use crate::biquad::{self, Complex};
+use crate::biquad::{FilterType, pow10};
 use crate::convolver::{BLOCK, Convolver};
+use crate::exact::Shape;
 use crate::super_eq::{Band, SuperEq};
 
 /// Shortest filter, seconds.
@@ -49,7 +49,7 @@ pub const MAX_SECONDS: f64 = 4.0;
 pub const TAPER: f64 = 0.25;
 /// Taps come in whole convolver partitions, an even count.
 const UNIT: usize = 2 * BLOCK;
-/// ln(10^4), correctly rounded (GCC folds `std::log(1e4)`).
+/// ln(10^4).
 const LN_1E4: f64 = 9.210340371976184;
 /// Full scale of left-justified 32-bit PCM.
 const S32_INV_FULL_SCALE: f64 = 1.0 / 2147483648.0;
@@ -74,31 +74,33 @@ pub fn taps_for(sample_rate: f64, bands: &[Band]) -> usize {
     let mut seconds = MIN_SECONDS;
     for b in bands {
         if b.has_effect() && b.freq_hz > 0.0 {
-            seconds = biquad::max(seconds, 2.0 * LN_1E4 * b.q / (PI * b.freq_hz) / (1.0 - TAPER));
+            let rings = 2.0 * LN_1E4 * b.q / (PI * b.freq_hz) / (1.0 - TAPER);
+            // A notch's bottom is a point, which takes twice as long.
+            let notch = b.kind == FilterType::Notch;
+            seconds = seconds.max(if notch { 2.0 * rings.max(MIN_SECONDS) } else { rings });
         }
     }
-    let seconds = biquad::min(seconds, MAX_SECONDS);
+    let seconds = seconds.min(MAX_SECONDS);
     let units = (sample_rate * seconds / UNIT as f64).ceil() as usize;
     units.max(1) * UNIT
 }
 
 /// The FIR for `bands` and `preamp_db` at `sample_rate`, centred at
-/// taps / 2: the cascade's magnitude on the FFT grid, inverse transformed,
+/// taps / 2: the curve on the FFT grid, inverse transformed,
 /// rotated to the middle and windowed (flat over most of the length, a
 /// raised-cosine taper only at the ends).
 pub fn design(bands: &[Band], preamp_db: f64, sample_rate: f64, taps: usize) -> Vec<f64> {
     Designer::default().design(bands, preamp_db, sample_rate, taps).to_vec()
 }
 
-/// [`design`] with its FFT planner (which caches the plans by length) and
+/// [`design`] with its FFT (kept while the length is the same) and
 /// its buffers kept between designs: the same taps, without planning an
 /// inverse FFT and allocating some 30 MB (4 s at 384 kHz) at every change.
 #[derive(Default)]
 struct Designer {
-    planner: RealFftPlanner<f64>,
-    sections: Vec<biquad::Coeffs>,
-    spectrum: Vec<FftComplex<f64>>,
-    scratch: Vec<FftComplex<f64>>,
+    fft: Option<RealFft>,
+    shapes: Vec<Shape>,
+    spectrum: Vec<FftComplex>,
     impulse: Vec<f64>,
     taps: Vec<f64>,
 }
@@ -107,34 +109,30 @@ impl Designer {
     fn design(&mut self, bands: &[Band], preamp_db: f64, sample_rate: f64, taps: usize) -> &[f64] {
         let n = taps;
         let half = taps / 2;
-        self.sections.clear();
-        self.sections.extend(
-            bands
-                .iter()
-                .filter(|b| b.has_effect())
-                .map(|b| biquad::design(b.kind, sample_rate, b.freq_hz, b.q, b.gain_db)),
-        );
-        let preamp = biquad::pow10(preamp_db / 20.0);
+        self.shapes.clear();
+        self.shapes.extend(bands.iter().filter(|b| b.has_effect()).map(Band::shape));
+        let preamp = pow10(preamp_db / 20.0);
 
         // Zero phase: real bins, whose inverse is the impulse response centred
         // on sample 0, symmetric.
-        let sections = &self.sections;
         self.spectrum.clear();
-        self.spectrum.extend((0..=half).map(|k| {
-            let w = 2.0 * PI * k as f64 / n as f64;
-            let z1 = Complex::polar1(-w);
-            let z2 = z1.mul(z1);
-            let mut m = preamp;
-            for c in sections {
-                m *= c.response_at(z1, z2).abs();
+        self.spectrum.resize(half + 1, FftComplex::new(1.0, 0.0));
+        for shape in &self.shapes {
+            for (k, bin) in self.spectrum.iter_mut().enumerate() {
+                bin.re *= shape.power(sample_rate * k as f64 / n as f64);
             }
-            FftComplex::new(m, 0.0)
-        }));
+        }
+        for bin in &mut self.spectrum {
+            bin.re = preamp * bin.re.sqrt();
+        }
         self.impulse.clear();
         self.impulse.resize(n, 0.0);
-        let inverse = self.planner.plan_fft_inverse(n);
-        self.scratch.resize(inverse.get_scratch_len(), FftComplex::default());
-        inverse.process_with_scratch(&mut self.spectrum, &mut self.impulse, &mut self.scratch).expect("fft sizes");
+        if self.fft.as_ref().is_none_or(|f| f.len() != n) {
+            self.fft = Some(RealFft::new(n));
+        }
+        if let Some(fft) = &mut self.fft {
+            fft.inverse(&self.spectrum, &mut self.impulse);
+        }
         let scale = 1.0 / n as f64;
 
         let h = &self.impulse;
@@ -502,12 +500,6 @@ impl LinearPhaseEq {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::biquad::FilterType;
-
-    #[test]
-    fn ln_1e4_is_gccs() {
-        assert_eq!(LN_1E4.to_bits(), 0x40226BB1BBB55516); // std::log(1e4), %a
-    }
 
     #[test]
     fn tap_lengths() {
@@ -515,7 +507,7 @@ mod tests {
         assert_eq!(taps_for_rate(48000.0), 24576);
         let narrow = Band { kind: FilterType::Notch, freq_hz: 40.0, q: 10.0, ..Band::default() };
         let t = taps_for(48000.0, &[narrow]);
-        assert_eq!(t, (48000.0 * 2.0 * LN_1E4 * 10.0 / (PI * 40.0) / 0.75 / UNIT as f64).ceil() as usize * UNIT);
+        assert_eq!(t, (48000.0 * 4.0 * LN_1E4 * 10.0 / (PI * 40.0) / 0.75 / UNIT as f64).ceil() as usize * UNIT);
         assert!(t > 90000 && t.is_multiple_of(UNIT), "{t}");
         let narrower = Band { freq_hz: 10.0, q: 30.0, gain_db: 3.0, ..narrow };
         assert_eq!(taps_for(48000.0, &[narrower]), (48000.0f64 * 4.0 / UNIT as f64).ceil() as usize * UNIT);

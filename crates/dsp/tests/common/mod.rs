@@ -3,8 +3,8 @@
 
 #![allow(dead_code)]
 
-use realfft::RealFftPlanner;
 use sonkore_dsp::resampler::Resampler;
+use sonkore_fft::RealFft;
 
 /// Modified Bessel function of the first kind, order 0.
 fn bessel_i0(x: f64) -> f64 {
@@ -47,11 +47,10 @@ impl Spectrum {
     pub fn of(x: &[f64], rate: f64) -> Spectrum {
         let n = x.len();
         let w = kaiser(n, 38.0);
-        let mut planner = RealFftPlanner::<f64>::new();
-        let fft = planner.plan_fft_forward(n);
-        let mut buf: Vec<f64> = x.iter().zip(&w).map(|(a, b)| a * b).collect();
-        let mut out = fft.make_output_vec();
-        fft.process(&mut buf, &mut out).unwrap();
+        let mut fft = RealFft::new(n);
+        let buf: Vec<f64> = x.iter().zip(&w).map(|(a, b)| a * b).collect();
+        let mut out = fft.spectrum();
+        fft.forward(&buf, &mut out);
         let power: Vec<f64> = out.iter().map(|c| c.norm_sqr()).collect();
         // A unit sine's windowed power: (sum w)^2 / 4 on its bin, spread over
         // the lobe; Parseval: sum over the lobe = n * sum(w^2) / 4.

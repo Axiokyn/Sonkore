@@ -730,7 +730,7 @@ pub fn screenshot(
     // Kept alive until the frame is saved.
     let (_eq, _pitch);
     match which {
-        "pitch" | "soundtouch" => {
+        "pitch" => {
             let ui = crate::pitch_ui::PitchUi::new(settings.clone())?;
             crate::i18n::select_interface();
             let look = theme::Look::load(&settings.borrow(), ui.window.global::<Skins>().get_list().iter().count());
@@ -738,8 +738,10 @@ pub fn screenshot(
             ui.refresh();
             ui.window.show()?;
             if std::env::var_os("SONKORE_SCREENSHOT_SIZE").is_none() {
+                ui.window.window().settle();
+                let size = format!("580x{}", ui.window.get_full_height().ceil());
                 // SAFETY: before any other thread starts.
-                unsafe { std::env::set_var("SONKORE_SCREENSHOT_SIZE", "580x695") };
+                unsafe { std::env::set_var("SONKORE_SCREENSHOT_SIZE", size) };
             }
             _pitch = Some(ui);
             _eq = None;

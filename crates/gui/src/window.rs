@@ -183,9 +183,15 @@ impl Window {
             return;
         }
         self.whole.set(true);
+        self.settle();
+        self.popups.borrow().clone().iter().for_each(|p| p.tree.settle());
+    }
+
+    /// Creates and removes what an `if` or a `for` shows, now: to measure the
+    /// window before it is shown, or right after something changed.
+    pub fn settle(&self) {
         let tree = self.tree.borrow().clone();
         tree.iter().for_each(|t| t.settle());
-        self.popups.borrow().clone().iter().for_each(|p| p.tree.settle());
     }
 
     /// Whether something has to be painted, once the elements know it

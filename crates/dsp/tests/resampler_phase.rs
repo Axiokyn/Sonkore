@@ -41,8 +41,7 @@ fn same_magnitude_as_linear(i: u32, o: u32, filter: Filter) {
         resample_all(&mut r, x, 4096)
     };
     let q = measure(i, o, 0.9, 1.005, &mut convert);
-    // Against the linear filter, where both are flat (their edges
-    // differ: rubato's Blackman-Harris² vs this Kaiser prototype).
+    // Against the linear filter, where both are flat (their edges differ).
     let mut worst: f64 = 0.0;
     for f in [0.1, 0.5, 0.8, 0.9] {
         let ours = gain_db(i, o, f * low, &mut convert);
@@ -242,6 +241,23 @@ fn rates_of_no_family_and_dsd() {
                 let (gain, rest) = sine_through(&mut r, hz);
                 println!("{i} -> {o} {filter:?}, {hz:.0} Hz: gain {gain:.1e} dB, the rest {rest:.1} dB");
                 assert!(gain.abs() < 1e-5 && rest < -170.0, "{i} -> {o} {filter:?} {hz} Hz: {gain} {rest}");
+            }
+        }
+    }
+}
+
+/// The linear filters where they do not go the usual way: rates with a large
+/// prime in them, down and up, and DSD's.
+#[test]
+fn linear_at_unusual_rates() {
+    for (i, o) in [(22255u32, 48000u32), (48000, 22255), (44100, 47999), (96000, 22255), (44100, 2822400)] {
+        for filter in [Filter::Linear, Filter::LinearSteep] {
+            let mut r = Resampler::new(i, o, 1, filter).unwrap();
+            for f in [0.1, 0.5, 0.9] {
+                let hz = f * i.min(o) as f64 / 2.0;
+                let (gain, rest) = sine_through(&mut r, hz);
+                println!("{i} -> {o} {filter:?}, {hz:.0} Hz: gain {gain:.1e} dB, the rest {rest:.1} dB");
+                assert!(gain.abs() < 1e-7 && rest < -190.0, "{i} -> {o} {filter:?} {hz} Hz: {gain} {rest}");
             }
         }
     }

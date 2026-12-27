@@ -21,12 +21,11 @@ use sonkore_core::settings::Settings;
 
 use crate::apo;
 use crate::autoeq::{self, DownloadError, Entry, Index, SearchResult};
-use crate::biquad::{self, Coeffs, FilterType};
+use crate::biquad::{FilterType, audible, clamp};
+use crate::exact::Shape;
 use crate::numfmt;
-use crate::super_eq::{self, Curve, GRAPHIC_CENTERS, GRAPHIC_Q, LOG10_20, LOG10_20000, MAX_BANDS, SuperEq};
+use crate::super_eq::{self, Curve, GRAPHIC_CENTERS, GRAPHIC_Q, MAX_BANDS, SuperEq};
 
-/// The rate the response curve is drawn at.
-const RESPONSE_RATE: f64 = 48000.0;
 /// Points of the response curve.
 pub const RESPONSE_POINTS: usize = 192;
 /// The profiles file in the data folder.
@@ -134,9 +133,8 @@ impl Band {
     /// NaN coefficients and a NaN output.
     pub fn sanitised(self) -> Band {
         let d = Band::default();
-        let fix = |v: f64, default: f64, range: (f64, f64)| {
-            biquad::clamp(if v.is_finite() { v } else { default }, range.0, range.1)
-        };
+        let fix =
+            |v: f64, default: f64, range: (f64, f64)| clamp(if v.is_finite() { v } else { default }, range.0, range.1);
         Band {
             freq: fix(self.freq, d.freq, FREQ_RANGE),
             gain: fix(self.gain, d.gain, GAIN_RANGE),
@@ -177,7 +175,7 @@ fn sanitised_bands(mut bands: Vec<Band>) -> Vec<Band> {
 
 /// A preamp from outside: within [`PREAMP_RANGE`], 0 dB when not a finite number.
 fn sanitised_preamp(db: f64) -> f64 {
-    if db.is_finite() { biquad::clamp(db, PREAMP_RANGE.0, PREAMP_RANGE.1) } else { 0.0 }
+    if db.is_finite() { clamp(db, PREAMP_RANGE.0, PREAMP_RANGE.1) } else { 0.0 }
 }
 
 /// Graphic (ten fixed bands, gains only) or parametric.
@@ -227,16 +225,6 @@ fn graphic_layout(gains: &[f64]) -> Vec<Band> {
         .enumerate()
         .map(|(i, &f)| Band { freq: f, gain: gains.get(i).copied().unwrap_or(0.0), ..Band::default() })
         .collect()
-}
-
-fn sections_db(sections: &[Coeffs], hz: f64) -> f64 {
-    let z1 = biquad::Complex::polar1(-2.0 * std::f64::consts::PI * hz / RESPONSE_RATE);
-    let z2 = z1.mul(z1);
-    let mut db = 0.0;
-    for c in sections {
-        db += 20.0 * biquad::max(c.response_at(z1, z2).abs(), 1e-9).log10();
-    }
-    db
 }
 
 /// A point of the response curve.
@@ -295,7 +283,7 @@ pub struct EqController {
     bands: Vec<Band>,
     /// What the response curve is drawn from (the bands as the engine runs
     /// them, at 48 kHz).
-    sections: Vec<Coeffs>,
+    shapes: Vec<Shape>,
     current_profile: String,
     user_profiles: Vec<Profile>,
     state_dirty: bool,
@@ -321,7 +309,7 @@ impl EqController {
             mode: Mode::Graphic,
             preamp: 0.0,
             bands: graphic_layout(&[]),
-            sections: Vec::new(),
+            shapes: Vec::new(),
             current_profile: String::new(),
             user_profiles: Vec::new(),
             state_dirty: false,
@@ -433,7 +421,7 @@ impl EqController {
 
     /// Clamped to -30..12 dB.
     pub fn set_preamp(&mut self, db: f64) {
-        let db = biquad::clamp(db, PREAMP_RANGE.0, PREAMP_RANGE.1);
+        let db = clamp(db, PREAMP_RANGE.0, PREAMP_RANGE.1);
         if db == self.preamp {
             return;
         }
@@ -443,7 +431,7 @@ impl EqController {
 
     /// Clamped to ±24 dB.
     pub fn set_gain(&mut self, index: usize, db: f64) {
-        let db = biquad::clamp(db, GAIN_RANGE.0, GAIN_RANGE.1);
+        let db = clamp(db, GAIN_RANGE.0, GAIN_RANGE.1);
         let Some(b) = self.bands.get_mut(index) else {
             return;
         };
@@ -461,9 +449,9 @@ impl EqController {
         };
         *b = Band {
             kind: kind.to_owned(),
-            freq: biquad::clamp(freq, FREQ_RANGE.0, FREQ_RANGE.1),
-            gain: biquad::clamp(gain, GAIN_RANGE.0, GAIN_RANGE.1),
-            q: biquad::clamp(q, Q_RANGE.0, Q_RANGE.1),
+            freq: clamp(freq, FREQ_RANGE.0, FREQ_RANGE.1),
+            gain: clamp(gain, GAIN_RANGE.0, GAIN_RANGE.1),
+            q: clamp(q, Q_RANGE.0, Q_RANGE.1),
             enabled,
         };
         self.apply(true);
@@ -528,25 +516,25 @@ impl EqController {
         bands
     }
 
-    fn update_sections(&mut self) {
-        self.sections = self
+    fn update_shapes(&mut self) {
+        self.shapes = self
             .engine_bands()
             .iter()
             .filter(|b| b.enabled)
-            .map(|b| biquad::design(b.filter_type(), RESPONSE_RATE, b.freq, b.q, b.gain))
+            .map(|b| Shape::new(b.filter_type(), b.freq, b.q, b.gain))
             .collect();
     }
 
-    /// The curve's gain (dB, preamp included) at `hz`, at 48 kHz.
+    /// The curve's gain (dB, preamp included) at `hz`.
     pub fn response_at(&self, hz: f64) -> f64 {
-        self.preamp + sections_db(&self.sections, hz)
+        self.preamp + self.shapes.iter().map(|s| s.db(hz)).sum::<f64>()
     }
 
     /// 192 points from 20 Hz to 20 kHz, log spaced.
     pub fn response(&self) -> Vec<ResponsePoint> {
         (0..RESPONSE_POINTS)
             .map(|i| {
-                let f = biquad::pow10(LOG10_20 + (LOG10_20000 - LOG10_20) * i as f64 / (RESPONSE_POINTS - 1) as f64);
+                let f = audible(i, RESPONSE_POINTS);
                 ResponsePoint { f, db: self.response_at(f) }
             })
             .collect()
@@ -554,12 +542,7 @@ impl EqController {
 
     /// The curve's highest gain over 400 log points, 20 Hz - 20 kHz.
     pub fn peak_gain(&self) -> f64 {
-        let mut peak = -1e9;
-        for i in 0..400 {
-            let f = biquad::pow10(LOG10_20 + (LOG10_20000 - LOG10_20) * f64::from(i) / 399.0);
-            peak = biquad::max(peak, self.response_at(f));
-        }
-        peak
+        (0..400).map(|i| self.response_at(audible(i, 400))).fold(f64::NEG_INFINITY, f64::max)
     }
 
     // --- Engine sync -------------------------------------------------------------------
@@ -578,7 +561,7 @@ impl EqController {
             .collect();
         self.eq.set_curve(Curve { bands, preamp_db: self.preamp });
         self.eq.set_enabled(self.enabled);
-        self.update_sections();
+        self.update_shapes();
         self.eq.set_linear_phase(self.linear_phase);
         if mark_custom {
             self.set_current_profile("");
@@ -640,7 +623,7 @@ impl EqController {
             // Headroom against clipping, from this profile's own curve (not
             // measured before redrawing the curve, i.e. on the previous
             // profile's).
-            self.update_sections();
+            self.update_shapes();
             let peak = self.peak_gain();
             if peak > 0.0 {
                 self.preamp = -(peak * 10.0).ceil() / 10.0;

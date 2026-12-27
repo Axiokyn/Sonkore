@@ -1,0 +1,9 @@
+[package]
+name = "sonkore-fft"
+description = "Fourier and cosine transforms in double precision"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true

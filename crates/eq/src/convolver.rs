@@ -3,10 +3,7 @@
 //! response for every channel, 1024 frames of latency, and a response
 //! swap that crossfades across one block.
 
-use std::sync::Arc;
-
-use realfft::num_complex::Complex;
-use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
+use sonkore_fft::{Complex, RealFft};
 
 /// Frames per partition (and the latency).
 pub const BLOCK: usize = 1024;
@@ -17,45 +14,36 @@ pub struct Convolver {
     channels: usize,
     taps: usize,
     partitions: usize,
-    forward: Arc<dyn RealToComplex<f64>>,
-    inverse: Arc<dyn ComplexToReal<f64>>,
+    fft: RealFft,
     /// Partition spectra of the response (partitions × BINS).
-    filter: Vec<Complex<f64>>,
+    filter: Vec<Complex>,
     /// replace_taps(): the next response's spectra, faded in on the next step.
-    pending: Option<Vec<Complex<f64>>>,
+    pending: Option<Vec<Complex>>,
     /// The spectra replaced last time, reused by the next replace_taps().
-    spare: Vec<Complex<f64>>,
+    spare: Vec<Complex>,
     /// Per channel: the frequency-domain delay line of input spectra.
-    history: Vec<Vec<Complex<f64>>>,
+    history: Vec<Vec<Complex>>,
     /// Per channel: the last 2 × BLOCK input samples.
     window: Vec<Vec<f64>>,
     head: usize,
     in_block: Vec<Vec<f64>>,
     out_block: Vec<Vec<f64>>,
     fill: usize,
-    acc: Vec<Complex<f64>>,
-    acc_new: Vec<Complex<f64>>,
+    acc: Vec<Complex>,
+    acc_new: Vec<Complex>,
     time: Vec<f64>,
     time_new: Vec<f64>,
-    scratch_fwd: Vec<Complex<f64>>,
-    scratch_inv: Vec<Complex<f64>>,
 }
 
 impl Convolver {
     /// `taps` applied to each of `channels` interleaved channels.
     pub fn new(taps: &[f64], channels: usize) -> Self {
-        let mut planner = RealFftPlanner::<f64>::new();
-        let forward = planner.plan_fft_forward(N);
-        let inverse = planner.plan_fft_inverse(N);
         let partitions = taps.len().div_ceil(BLOCK).max(1);
-        let scratch_fwd = forward.make_scratch_vec();
-        let scratch_inv = inverse.make_scratch_vec();
         let mut c = Convolver {
             channels,
             taps: taps.len(),
             partitions,
-            forward,
-            inverse,
+            fft: RealFft::new(N),
             filter: Vec::new(),
             pending: None,
             spare: Vec::new(),
@@ -69,8 +57,6 @@ impl Convolver {
             acc_new: vec![Complex::default(); BINS],
             time: vec![0.0; N],
             time_new: vec![0.0; N],
-            scratch_fwd,
-            scratch_inv,
         };
         let mut filter = Vec::new();
         c.spectra(taps, &mut filter);
@@ -80,7 +66,7 @@ impl Convolver {
 
     /// Partition spectra of a response (zero-padded to whole partitions),
     /// into `s` (allocating only when it is too small).
-    fn spectra(&mut self, taps: &[f64], s: &mut Vec<Complex<f64>>) {
+    fn spectra(&mut self, taps: &[f64], s: &mut Vec<Complex>) {
         s.clear();
         s.resize(self.partitions * BINS, Complex::default());
         for (p, part) in s.as_chunks_mut::<BINS>().0.iter_mut().enumerate() {
@@ -88,7 +74,7 @@ impl Convolver {
             let from = (p * BLOCK).min(taps.len());
             let to = ((p + 1) * BLOCK).min(taps.len());
             self.time[..to - from].copy_from_slice(&taps[from..to]);
-            self.forward.process_with_scratch(&mut self.time, part, &mut self.scratch_fwd).expect("fft sizes");
+            self.fft.forward(&self.time, part);
         }
     }
 
@@ -112,13 +98,7 @@ impl Convolver {
         true
     }
 
-    fn accumulate(
-        acc: &mut [Complex<f64>],
-        history: &[Complex<f64>],
-        filter: &[Complex<f64>],
-        head: usize,
-        parts: usize,
-    ) {
+    fn accumulate(acc: &mut [Complex], history: &[Complex], filter: &[Complex], head: usize, parts: usize) {
         acc.fill(Complex::default());
         for p in 0..parts {
             let x = &history[((head + p) % parts) * BINS..][..BINS];
@@ -128,9 +108,6 @@ impl Convolver {
                 a.im += x.re * h.im + x.im * h.re;
             }
         }
-        // A real signal's DC and Nyquist bins are real.
-        acc[0].im = 0.0;
-        acc[BINS - 1].im = 0.0;
     }
 
     /// One block through every channel: the FFT of the last two input
@@ -144,23 +121,20 @@ impl Convolver {
             let w = &mut self.window[c];
             w.copy_within(BLOCK.., 0);
             w[BLOCK..].copy_from_slice(&self.in_block[c]);
-            self.time.copy_from_slice(w);
-            let slot = &mut self.history[c][self.head * BINS..][..BINS];
-            self.forward.process_with_scratch(&mut self.time, slot, &mut self.scratch_fwd).expect("fft sizes");
+            self.fft.forward(w, &mut self.history[c][self.head * BINS..][..BINS]);
 
             Self::accumulate(&mut self.acc, &self.history[c], &self.filter, self.head, parts);
-            self.inverse.process_with_scratch(&mut self.acc, &mut self.time, &mut self.scratch_inv).expect("fft sizes");
+            self.fft.inverse(&self.acc, &mut self.time);
             let out = &mut self.out_block[c];
             if let Some(pending) = &self.pending {
                 // The same input through the new filter, faded in across the block.
                 Self::accumulate(&mut self.acc_new, &self.history[c], pending, self.head, parts);
-                self.inverse
-                    .process_with_scratch(&mut self.acc_new, &mut self.time_new, &mut self.scratch_inv)
-                    .expect("fft sizes");
+                self.fft.inverse(&self.acc_new, &mut self.time_new);
                 for (i, ((o, old), new)) in
                     out.iter_mut().zip(&self.time[BLOCK..]).zip(&self.time_new[BLOCK..]).enumerate()
                 {
-                    let w = (i as f64 + 0.5) / BLOCK as f64;
+                    let t = (i as f64 + 0.5) / BLOCK as f64;
+                    let w = t * t * (3.0 - 2.0 * t);
                     let (old, new) = (old * scale, new * scale);
                     *o = old + (new - old) * w;
                 }

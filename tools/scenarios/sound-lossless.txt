@@ -1,0 +1,15 @@
+# WavPack, APE and TTA play with Sonkore's own decoders. The same quiet
+# recording in the three (crates/lossless/tests), one after another.
+setting playback/repeat=1
+args {repo}/crates/lossless/tests/data/long-16.ape {repo}/crates/lossless/tests/data/long-16.wv {repo}/crates/lossless/tests/data/long-16.tta
+state playing=true 5
+state path~long-16\.ape$
+state position>1.0 4
+sound level-l=-43.6±0.5 level-r=-43.6±0.5
+state path~long-16\.wv$ 6
+state position>1.2 4
+sound level-l=-43.6±0.5
+state path~long-16\.tta$ 6
+state position>1.2 4
+sound level-l=-43.6±0.5
+state playing=true

@@ -1,0 +1,12 @@
+[package]
+name = "sonkore-ac3"
+description = "AC-3 and E-AC-3 decoder"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+sonkore-fft = { path = "../fft" }
+
+[lints]
+workspace = true

@@ -95,12 +95,4 @@ fn throughput() {
         }
         report(&format!("resampler {i} -> {o} stereo {f:?}"), i, t);
     }
-    let x = noise(2 * 352800 * SECONDS, 5);
-    let mut r = Resampler::new_lowpass(352800, 88200, 2, 30000.0 / 44100.0, 1.0).unwrap();
-    let mut out = Vec::new();
-    let t = Instant::now();
-    for c in x.chunks(4096 * 2) {
-        r.process(c, &mut out);
-    }
-    report("low-pass 352.8 k -> 88.2 k stereo (DSD64 stage 2)", 352800, t);
 }

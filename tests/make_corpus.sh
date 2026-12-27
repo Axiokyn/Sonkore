@@ -52,9 +52,9 @@ FILE "image.wav" WAVE
     INDEX 01 00:08:37
 CUE
 
-# --- The formats only FFmpeg decodes (crates/ffmpeg, its tests and the
-# engine's and library's ffmpeg tests). Lengths that are no multiple of any
-# block size; each source WAV next to its encodings, for bit-exact checks.
+# --- The less common formats (the engine's and the library's tests/formats.rs),
+# written by FFmpeg. Lengths that are no multiple of any block size; each
+# source WAV next to its encodings, for bit-exact checks.
 F="$out/ffmpeg"
 mkdir -p "$F"
 noise() { # rate frames sample_fmt -> stereo pink noise with a tone, exactly <frames> long
@@ -75,13 +75,13 @@ ff -i "$F/src-16-44.wav" -c:a wmav2 -b:a 192k "${tags[@]}" "$F/wma.wma"
 ff -i "$F/src-16-48.wav" -c:a ac3 -b:a 384k "$F/ac3.ac3"
 ff -i "$F/src-16-48.wav" -c:a dca -strict -2 "$F/dts.dts" 2>/dev/null || true
 ff -i "$F/src-16-48.wav" -c:a eac3 -b:a 256k "$F/eac3.eac3" 2>/dev/null || true
-# Opus in an .ogg (symphonia opens Ogg but has no Opus decoder) and in WebM.
+# Opus in an .ogg and in WebM.
 ff -i "$F/src-16-48.wav" -c:a libopus -b:a 128k "$F/opus-in-ogg.ogg"
 ff -i "$F/src-16-48.wav" -c:a libopus -b:a 128k "$F/opus.webm"
 # A WavPack CD image with its sheet (the sheet names a .wav).
 mkdir -p "$F/cue"
 ff -i "$out/album/long.wav" -c:a wavpack "$F/cue/image.wv"
 sed 's/^PERFORMER .*/PERFORMER "WV Band"/' "$out/cue/image.cue" > "$F/cue/image.cue"
-# The album's three tracks as WavPack: gapless through FFmpeg too.
+# The album's three tracks as WavPack: gapless too.
 mkdir -p "$F/album"
 for i in 1 2 3; do ff -i "$out/album/part$i.wav" -c:a wavpack "$F/album/0$i.wv"; done

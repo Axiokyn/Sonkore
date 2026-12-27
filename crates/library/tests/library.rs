@@ -438,7 +438,7 @@ fn views_filter_sort_group() {
 }
 
 #[test]
-fn loudness_as_libebur128_measures_it() {
+fn loudness_is_that_of_the_standard() {
     let dir = scratch("loudness");
     let m = dir.join("Music");
     // A 440 Hz sine at 1/8 of full scale on both channels: -18.75 LUFS, so

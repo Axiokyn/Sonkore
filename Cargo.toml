@@ -2,7 +2,7 @@
 # is drawn by an engine of its own (crates/gui, docs/gui.md).
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/engine", "crates/soundtouch", "crates/eq", "crates/dsp", "crates/dsd", "crates/hdcd", "crates/ffmpeg", "crates/platform", "crates/library", "crates/ui", "crates/gui", "crates/gui-build", "crates/app"]
+members = ["crates/core", "crates/engine", "crates/stretch", "crates/fft", "crates/opus", "crates/aac", "crates/mp3", "crates/vorbis", "crates/musepack", "crates/ac3", "crates/dts", "crates/wma", "crates/media", "crates/eq", "crates/dsp", "crates/dsd", "crates/hdcd", "crates/lossless", "crates/platform", "crates/library", "crates/ui", "crates/gui", "crates/gui-build", "crates/app"]
 
 [workspace.package]
 version = "1.0.3"
@@ -21,11 +21,11 @@ complexity = { level = "allow", priority = -1 }
 opt-level = 3
 lto = "fat"
 codegen-units = 1
-# Unwind, not abort: a decoder that panics on a damaged file (symphonia
-# does) is caught where the file is read (sonkore_engine::decode::open, the
+# Unwind, not abort: should a decoder ever panic on a damaged file, it is
+# caught where the file is read (sonkore_engine::decode::open, the
 # library's readers, the loudness analysis) and the file is skipped, instead
 # of the whole app dying. A panic out of an `extern "C"` callback (PipeWire,
-# ALSA, FFmpeg I/O) still aborts: Rust forbids unwinding through it.
+# ALSA) still aborts: Rust forbids unwinding through it.
 panic = "unwind"
 strip = true
 
@@ -49,6 +49,51 @@ debug = "line-tables-only"
 [profile.dev.package.sonkore-gui]
 opt-level = 3
 
+# Decoding: APE's filters, for one, are thousands of products per sample.
+[profile.dev.package.sonkore-lossless]
+opt-level = 3
+
+# The rate conversion and the modulators, up to DSD512.
+[profile.dev.package.sonkore-dsp]
+opt-level = 3
+
+[profile.dev.package.sonkore-dsd]
+opt-level = 3
+
+[profile.dev.package.sonkore-fft]
+opt-level = 3
+
+[profile.dev.package.sonkore-opus]
+opt-level = 3
+
+[profile.dev.package.sonkore-aac]
+opt-level = 3
+
+[profile.dev.package.sonkore-mp3]
+opt-level = 3
+
+[profile.dev.package.sonkore-media]
+opt-level = 3
+
+[profile.dev.package.sonkore-vorbis]
+opt-level = 3
+
+# Pitch and tempo: Fourier transforms and long filters.
+[profile.dev.package.sonkore-stretch]
+opt-level = 3
+
+[profile.dev.package.sonkore-musepack]
+opt-level = 3
+
+[profile.dev.package.sonkore-ac3]
+opt-level = 3
+
+[profile.dev.package.sonkore-dts]
+opt-level = 3
+
+[profile.dev.package.sonkore-wma]
+opt-level = 3
+
 [profile.dev.package."*"]
 opt-level = 3
 # No debug info for the dependencies: it was most of target/debug (gigabytes)
@@ -62,12 +107,3 @@ debug = false
 [patch.crates-io]
 softbuffer = { path = "vendor/softbuffer" }
 parley = { path = "vendor/parley" }
-# symphonia 0.5.5 trusted sizes from the file for allocations: a CAF packet
-# table reserved the packet count it claims (16 TiB: an allocation failure,
-# which aborts even with panic = "unwind"), a CAF cookie or packet, MP4
-# sample tables, samples and tag atoms their sizes, and FLAC pictures,
-# Vorbis comments and ID3v2 frames their 32-bit lengths whole (up to 4 GiB)
-# before reading. These crates read as the data comes instead.
-symphonia-format-caf = { path = "vendor/symphonia-format-caf" }
-symphonia-format-isomp4 = { path = "vendor/symphonia-format-isomp4" }
-symphonia-metadata = { path = "vendor/symphonia-metadata" }

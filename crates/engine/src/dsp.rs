@@ -11,7 +11,7 @@ use sonkore_dsp::limiter::Limiter;
 use sonkore_dsp::resampler::{Filter, Resampler};
 use sonkore_eq::linear_phase::LinearPhaseEq;
 use sonkore_eq::super_eq::{EqProcessor, SuperEq};
-use sonkore_soundtouch::{StretchControl, TimeStretch};
+use sonkore_stretch::{Stage, StretchControl};
 
 /// What the control thread sets.
 #[derive(Clone)]
@@ -47,7 +47,7 @@ impl Default for DspSettings {
 pub struct Dsp {
     pub settings: Mutex<DspSettings>,
     pub eq: SuperEq,
-    /// Pitch, tempo and rate (SoundTouch).
+    /// Pitch, tempo and rate.
     pub stretch: Arc<StretchControl>,
 }
 
@@ -111,10 +111,8 @@ pub struct Chain {
     tail_buf: Vec<f64>,
     /// The end of the stream: the tails' frames still to come out (finish_step).
     tail_left: Option<usize>,
-    stretch: TimeStretch,
+    stretch: Stage,
     stretch_active: bool,
-    stretch_in: Vec<f32>,
-    stretch_out: Vec<f32>,
     stretched: Vec<f64>,
 }
 
@@ -146,14 +144,8 @@ impl Chain {
             work: Vec::new(),
             tail_buf: Vec::new(),
             tail_left: None,
-            stretch: {
-                let mut t = TimeStretch::with_control(shared.stretch.clone(), in_rate, channels);
-                t.prepare(in_rate, channels, 1024);
-                t
-            },
+            stretch: Stage::new(shared.stretch.clone(), in_rate, channels),
             stretch_active: false,
-            stretch_in: Vec::new(),
-            stretch_out: Vec::new(),
             stretched: Vec::new(),
             in_rate,
             out_rate,
@@ -218,14 +210,15 @@ impl Chain {
         held + converting + if self.limiter_on { self.limiter.latency() as u64 } else { 0 }
     }
 
-    /// Source frames SoundTouch holds (taken in, not given back yet).
     /// The limiter's reduction in the last block (dB, <= 0).
     pub fn limiter_reduction_db(&self) -> f64 {
         if self.limiter_on { self.limiter.last_reduction_db() } else { 0.0 }
     }
 
+    /// Source frames in the pitch and tempo stage (taken in, not given back
+    /// yet).
     pub fn stretch_held(&self) -> f64 {
-        if self.stretch_active { self.stretch.held_source_frames() } else { 0.0 }
+        if self.stretch_active { self.stretch.held() } else { 0.0 }
     }
 
     /// The linear-phase EQ keeps the bypassed input in mind.
@@ -261,25 +254,18 @@ impl Chain {
     /// `out` gets every block that comes out (at the output rate).
     pub fn process(&mut self, samples: &mut [f64], gain: f64, to_unity: bool, out: &mut dyn FnMut(&[f64])) {
         // Pitch / tempo / rate first, at the source's rate.
-        self.stretch.apply_pending_changes();
+        self.stretch.sync();
         let wants = !self.shared.stretch.is_neutral();
         if wants || self.stretch_active {
             self.stretch_active = wants;
-            self.stretch_in.clear();
-            self.stretch_in.extend(samples.iter().map(|&s| s as f32));
-            self.stretch_out.clear();
-            self.stretch.process(&self.stretch_in, &mut self.stretch_out);
-            if !wants {
-                // Back to neutral: this block went in as the others, then
-                // what it holds plays out and it is freed. (Flushing before
-                // the block put it into an emptied stretcher, freed with it.)
-                self.stretch.flush();
-                self.stretch.drain_into(&mut self.stretch_out);
-                self.stretch.release();
-            }
             let mut stretched = std::mem::take(&mut self.stretched);
             stretched.clear();
-            stretched.extend(self.stretch_out.iter().map(|&s| s as f64));
+            self.stretch.process(samples, &mut stretched);
+            if !wants {
+                // Back to neutral: this block went in as the others, then
+                // what it holds plays out and it is freed.
+                self.stretch.settle(&mut stretched);
+            }
             if !stretched.is_empty() {
                 self.after_stretch(&mut stretched, gain, to_unity, out);
             }
@@ -378,10 +364,8 @@ impl Chain {
             Some(left) => left,
             None => {
                 if self.stretch_active {
-                    self.stretch.flush();
-                    self.stretch_out.clear();
-                    self.stretch.drain_into(&mut self.stretch_out);
-                    let mut stretched: Vec<f64> = self.stretch_out.iter().map(|&s| s as f64).collect();
+                    let mut stretched = Vec::new();
+                    self.stretch.finish(&mut stretched);
                     if !stretched.is_empty() {
                         self.after_stretch(&mut stretched, gain, false, out);
                     }
@@ -509,7 +493,10 @@ mod tests {
             chain.process(&mut block, 1.0, false, &mut |o| frames += o.len() / 2);
         }
         let want = 41.0 * 1024.0 / 1.25 + 19.0 * 1024.0;
-        assert!((frames as f64 - want).abs() < 4.0, "{frames} frames, want {want}");
+        // Half a window goes by until the tempo is reached, and until it is left.
+        let got = frames as f64 - want;
+        let slow = 2.0 * 3072.0 * (1.0 - 1.0 / 1.25);
+        assert!((-4.0..slow + 4.0).contains(&got), "{frames} frames, want {want}");
     }
 
     /// The biquad EQ filtering, then linear phase, then the EQ off: it must

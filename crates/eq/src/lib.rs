@@ -1,11 +1,11 @@
-//! The equalizer (the biquads, the multiband cascade, the linear-phase FIR
+//! The equalizer (the curves, the multiband cascade, the linear-phase FIR
 //! and the controller's logic):
 //!
-//! * [`biquad`]: the second-order sections (RBJ and Vicanek's matched
-//!   designs), coefficient for coefficient the recorded reference's.
+//! * [`exact`]: a band's curve and the second-order sections that follow it
+//!   at any sample rate, up to 20 kHz.
 //! * [`SuperEq`] / [`EqProcessor`]: the shared curve and the DSP worker's
-//!   real-time biquad cascade (up to 32 bands × 8 channels, f64, ~10 ms
-//!   on/off crossfade), plus the graphic-mode Newton solve.
+//!   real-time biquad cascade (up to 32 bands × 8 channels, f64, each change
+//!   crossfaded), plus the graphic-mode Newton solve.
 //! * [`LinearPhaseEq`]: the same curve as a linear-phase FIR.
 //! * [`EqController`]: graphic / parametric editing, profiles, Equalizer APO
 //!   import / export, AutoEQ, and the settings earlier versions wrote.
@@ -19,6 +19,7 @@ pub mod autoeq;
 pub mod biquad;
 pub mod controller;
 mod convolver;
+pub mod exact;
 pub mod linear_phase;
 pub mod numfmt;
 pub mod super_eq;

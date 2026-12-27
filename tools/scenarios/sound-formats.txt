@@ -1,0 +1,28 @@
+# MP3, AAC, Vorbis, Opus and ALAC in their containers play with
+# Sonkore's own decoders. The same tone in all (1 kHz at -12 dBFS on the
+# left, the right silent), one after another.
+setting playback/repeat=1
+prepare python3 {repo}/tools/tones.py
+prepare ffmpeg -v error -y -i {repo}/target/ui-live/tones/01-left.flac -t 4 -c:a libmp3lame -b:a 192k {rt}/1.mp3
+prepare ffmpeg -v error -y -i {repo}/target/ui-live/tones/01-left.flac -t 4 -c:a aac -b:a 192k {rt}/2.m4a
+prepare ffmpeg -v error -y -i {repo}/target/ui-live/tones/01-left.flac -t 4 -c:a libvorbis -q:a 5 {rt}/3.ogg
+prepare ffmpeg -v error -y -i {repo}/target/ui-live/tones/01-left.flac -t 4 -c:a libopus -b:a 160k {rt}/4.opus
+prepare ffmpeg -v error -y -i {repo}/target/ui-live/tones/01-left.flac -t 4 -c:a alac {rt}/5.m4a
+args {rt}/1.mp3 {rt}/2.m4a {rt}/3.ogg {rt}/4.opus {rt}/5.m4a
+state playing=true 5
+state path~1\.mp3$
+state position>1.2 4
+sound level-l=-12±0.2 freq-l=1000±2 level-r<-70
+state path~2\.m4a$ 8
+state position>1.2 4
+sound level-l=-12±0.2 freq-l=1000±2 level-r<-70
+state path~3\.ogg$ 8
+state position>1.2 4
+sound level-l=-12±0.2 freq-l=1000±2 level-r<-70
+state path~4\.opus$ 8
+state position>1.2 4
+sound level-l=-12±0.2 freq-l=1000±2 level-r<-70
+state path~5\.m4a$ 8
+state position>1.2 4
+sound level-l=-12±0.2 freq-l=1000±2 level-r<-90
+state playing=true

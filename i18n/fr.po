@@ -287,8 +287,8 @@ msgid " · exclusive"
 msgstr " · exclusif"
 
 msgctxt "DspController"
-msgid " · resampled from {0} kHz (SoX VHQ)"
-msgstr " · rééchantillonné depuis {0} kHz (SoX VHQ)"
+msgid " · resampled from {0} kHz"
+msgstr " · rééchantillonné depuis {0} kHz"
 
 msgctxt "DspController"
 msgid " · PipeWire converts it to {0} kHz"
@@ -327,8 +327,8 @@ msgid "DSD → PCM"
 msgstr "DSD → PCM"
 
 msgctxt "DspController"
-msgid "Double precision · {0} MHz → 352.8 kHz ({1}-tap FIR, 160 dB) → {2} kHz (SoX VHQ, flat to {3} kHz): DSD's ultrasonic noise removed"
-msgstr "Double précision · {0} MHz → 352,8 kHz (FIR de {1} coefficients, 160 dB) → {2} kHz (SoX VHQ, plat jusqu'à {3} kHz) : sans le bruit ultrasonique du DSD"
+msgid "Double precision · {0} MHz → 352.8 kHz ({1}-tap FIR, 160 dB) → {2} kHz (flat to {3} kHz): DSD's ultrasonic noise removed"
+msgstr "Double précision · {0} MHz → 352,8 kHz (FIR de {1} coefficients, 160 dB) → {2} kHz (plat jusqu'à {3} kHz) : sans le bruit ultrasonique du DSD"
 
 msgctxt "DspController"
 msgid "Memory"
@@ -379,10 +379,6 @@ msgid "{0} · {1} taps · {2}"
 msgstr "{0} · {1} coefficients · {2}"
 
 msgctxt "DspController"
-msgid " · resampled from {0} kHz"
-msgstr " · rééchantillonné depuis {0} kHz"
-
-msgctxt "DspController"
 msgid "Convolution"
 msgstr "Convolution"
 
@@ -405,10 +401,6 @@ msgstr "{0} dB avant le DSP (automatique)"
 msgctxt "DspController"
 msgid "Pitch / tempo"
 msgstr "Hauteur / tempo"
-
-msgctxt "DspController"
-msgid "{0} · pitch {1} st · tempo {2}%"
-msgstr "{0} · hauteur {1} dt · tempo {2}%"
 
 msgctxt "DspController"
 msgid "Equalizer"
@@ -495,8 +487,8 @@ msgid "PCM → DSD"
 msgstr "PCM → DSD"
 
 msgctxt "DspController"
-msgid "SoX VHQ, {0} · {1} kHz → {2} MHz · 8th-order sigma-delta modulator"
-msgstr "SoX VHQ, {0} · {1} kHz → {2} MHz · modulateur sigma-delta du 8e ordre"
+msgid "Double precision, {0} · {1} kHz → {2} MHz · 8th-order sigma-delta modulator"
+msgstr "Double précision, {0} · {1} kHz → {2} MHz · modulateur sigma-delta du 8e ordre"
 
 msgctxt "DspController"
 msgid "Modulator"
@@ -515,8 +507,8 @@ msgid "Upsampling"
 msgstr "Suréchantillonnage"
 
 msgctxt "DspController"
-msgid "SoX VHQ, {0} · {1} → {2} kHz"
-msgstr "SoX VHQ, {0} · {1} → {2} kHz"
+msgid "Double precision, {0} · {1} → {2} kHz"
+msgstr "Double précision, {0} · {1} → {2} kHz"
 
 msgctxt "DspController"
 msgid " · fixed output rate"
@@ -598,95 +590,59 @@ msgctxt "DspController"
 msgid " · through the system mixer"
 msgstr " · via le mixeur du système"
 
-msgctxt "EditSoundtouch"
-msgid "auto"
-msgstr "auto"
-
-msgctxt "EditSoundtouch"
+msgctxt "PitchTempo"
 msgid "No track loaded"
 msgstr "Aucune piste chargée"
 
-msgctxt "EditSoundtouch"
+msgctxt "PitchTempo"
 msgid "Pitch · Tempo · Rate"
 msgstr "Hauteur · Tempo · Vitesse"
 
-msgctxt "EditSoundtouch"
+msgctxt "PitchTempo"
 msgid "Pitch"
 msgstr "Hauteur"
 
-msgctxt "EditSoundtouch"
+msgctxt "PitchTempo"
 msgid "st"
 msgstr "dt"
 
-msgctxt "EditSoundtouch"
+msgctxt "PitchTempo"
 msgid "Tempo"
 msgstr "Tempo"
 
-msgctxt "EditSoundtouch"
+msgctxt "PitchTempo"
 msgid "{0} % speed, pitch preserved"
 msgstr "{0} % de vitesse, hauteur conservée"
 
-msgctxt "EditSoundtouch"
+msgctxt "PitchTempo"
 msgid "Rate"
 msgstr "Vitesse"
 
-msgctxt "EditSoundtouch"
+msgctxt "PitchTempo"
 msgid "{0} % speed and pitch (resampling)"
 msgstr "{0} % vitesse et hauteur (rééchantillonnage)"
 
-msgctxt "EditSoundtouch"
+msgctxt "PitchTempo"
 msgid "Pitch & tempo"
 msgstr "Hauteur et tempo"
 
-msgctxt "EditSoundtouch"
+msgctxt "PitchTempo"
 msgid "Turn pitch & tempo off (the values are kept)"
 msgstr "Désactiver hauteur et tempo (les valeurs sont conservées)"
 
-msgctxt "EditSoundtouch"
+msgctxt "PitchTempo"
 msgid "Turn pitch & tempo on"
 msgstr "Activer hauteur et tempo"
 
-msgctxt "EditSoundtouch"
+msgctxt "PitchTempo"
 msgid "± step"
 msgstr "± pas"
 
-msgctxt "EditSoundtouch"
-msgid "Advanced SoundTouch"
-msgstr "SoundTouch avancé"
-
-msgctxt "EditSoundtouch"
-msgid "Use AA Filter (anti-aliasing)"
-msgstr "Utiliser le filtre AA (anti-repliement)"
-
-msgctxt "EditSoundtouch"
-msgid "AA Filter Length"
-msgstr "Longueur du filtre AA"
-
-msgctxt "EditSoundtouch"
-msgid "taps"
-msgstr "coefficients"
-
-msgctxt "EditSoundtouch"
-msgid "Use Quickseek (faster, slightly lower quality)"
-msgstr "Utiliser Quickseek (plus rapide, qualité légèrement inférieure)"
-
-msgctxt "EditSoundtouch"
-msgid "Sequence Length"
-msgstr "Longueur de séquence"
-
-msgctxt "EditSoundtouch"
-msgid "Seek Window Length"
-msgstr "Longueur de la fenêtre de recherche"
-
-msgctxt "EditSoundtouch"
-msgid "Overlap Length"
-msgstr "Longueur de recouvrement"
-
-msgctxt "EditSoundtouch"
+msgctxt "PitchTempo"
 msgid "Reset to neutral"
 msgstr "Revenir au neutre"
 
-msgctxt "EditSoundtouch"
+msgctxt "PitchTempo"
 msgid "Done"
 msgstr "Terminé"
 
@@ -1203,10 +1159,6 @@ msgid "Repeat one"
 msgstr "Répéter une piste"
 
 msgctxt "MiniPlayer"
-msgid "Pitch / tempo (SoundTouch)"
-msgstr "Hauteur et tempo (SoundTouch)"
-
-msgctxt "MiniPlayer"
 msgid "Volume fixed at 100 %: set it on the DAC or the amplifier. Click to choose how the volume is set."
 msgstr "Volume fixé à 100 % : réglez-le sur le DAC ou l'amplificateur. Cliquez pour choisir comment le volume est réglé."
 
@@ -1417,10 +1369,6 @@ msgstr "Tout répéter"
 msgctxt "NowPlayingBar"
 msgid "Repeat one"
 msgstr "Répéter une piste"
-
-msgctxt "NowPlayingBar"
-msgid "Pitch / tempo (SoundTouch)"
-msgstr "Hauteur et tempo (SoundTouch)"
 
 msgctxt "NowPlayingBar"
 msgid "Equalizer on — click to open"
@@ -2279,8 +2227,8 @@ msgid "PipeWire switches to each track's sample rate while Sonkore plays."
 msgstr "PipeWire passe à la fréquence de chaque piste pendant que Sonkore joue."
 
 msgctxt "SettingsPage"
-msgid "Without it, PipeWire runs at the desktop's rate (usually 48 kHz) and Sonkore converts every track to it with SoX VHQ. Other apps keep playing either way; PipeWire converts them instead. After a minute paused or stopped, PipeWire gets its own rate back."
-msgstr "Sans cela, PipeWire tourne à la fréquence du bureau (généralement 48 kHz) et Sonkore y convertit chaque piste avec SoX VHQ. Les autres applications continuent de jouer dans tous les cas ; c'est PipeWire qui les convertit. Après une minute en pause ou à l'arrêt, PipeWire retrouve sa fréquence."
+msgid "Without it, PipeWire runs at the desktop's rate (usually 48 kHz) and Sonkore converts every track to it. Other apps keep playing either way; PipeWire converts them instead. After a minute paused or stopped, PipeWire gets its own rate back."
+msgstr "Sans cela, PipeWire tourne à la fréquence du bureau (généralement 48 kHz) et Sonkore y convertit chaque piste. Les autres applications continuent de jouer dans tous les cas ; c'est PipeWire qui les convertit. Après une minute en pause ou à l'arrêt, PipeWire retrouve sa fréquence."
 
 msgctxt "SettingsPage"
 msgid "Sample rate"
@@ -3627,10 +3575,6 @@ msgid "Adding to the library: {0}"
 msgstr "Ajout à la bibliothèque : {0}"
 
 msgctxt "DspController"
-msgid "Playing {0} needs FFmpeg, which is not installed"
-msgstr "La lecture de {0} nécessite FFmpeg, qui n'est pas installé"
-
-msgctxt "DspController"
 msgid "WASAPI exclusive"
 msgstr "WASAPI exclusif"
 
@@ -3670,23 +3614,31 @@ msgctxt "SettingsPage"
 msgid "Each file is read into RAM ahead of where it plays (up to 32 MB ahead), so playback never waits on the disk. Uses about 45 MB at most, whatever the file's size."
 msgstr "Chaque fichier est chargé en RAM en avance sur la lecture (jusqu'à 32 Mo), la lecture n'attend donc jamais le disque. Utilise au plus environ 45 Mo, quelle que soit la taille du fichier."
 
-msgctxt "EditSoundtouch"
+msgctxt "PitchTempo"
 msgid "Tuning"
 msgstr "Diapason"
 
-msgctxt "EditSoundtouch"
+msgctxt "PitchTempo"
 msgid "ratio {0} · {1} cents"
 msgstr "rapport {0} · {1} cents"
 
-msgctxt "EditSoundtouch"
+msgctxt "PitchTempo"
 msgid "A = {0} Hz"
 msgstr "La = {0} Hz"
 
-msgctxt "EditSoundtouch"
+msgctxt "PitchTempo"
 msgid "{0} cents"
 msgstr "{0} cents"
 
 msgctxt "SettingsPage"
 msgid "Not available"
 msgstr "Indisponible"
+
+msgctxt "NowPlayingBar"
+msgid "Pitch / tempo"
+msgstr "Hauteur / tempo"
+
+msgctxt "DspController"
+msgid "Sonkore does not know how to play this kind of file: {0}"
+msgstr "Sonkore ne sait pas lire ce type de fichier : {0}"
 

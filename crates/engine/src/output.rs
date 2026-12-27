@@ -416,7 +416,7 @@ fn alsa_hardware() -> Vec<AlsaPcm> {
 // --- Channel order --------------------------------------------------------------
 
 /// Multichannel order: the engine's samples are in WAVE / FLAC order (what
-/// Symphonia, the DSD files and FFmpeg hand over); a device may want them in
+/// the decoders hand over); a device may want them in
 /// another (ALSA's own: FL FR RL RR FC LFE). Samples are only moved, never
 /// mixed; side and back (rear) surrounds stand in for each other.
 ///

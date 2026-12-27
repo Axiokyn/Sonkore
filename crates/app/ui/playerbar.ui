@@ -288,7 +288,7 @@ export component PlayerBar is Box {
             width: root.right-w;
             align: end;
             spacing: 4px;
-            if !root.narrow: IconButton { icon: Icons.wave; active: App.pitch-on; y: (parent.height - self.height) / 2; tooltip: @say("NowPlayingBar" => "Pitch / tempo (SoundTouch)"); clicked => { App.open-pitch(); } }
+            if !root.narrow: IconButton { icon: Icons.wave; active: App.pitch-on; y: (parent.height - self.height) / 2; tooltip: @say("NowPlayingBar" => "Pitch / tempo"); clicked => { App.open-pitch(); } }
             IconButton { icon: Icons.eq; active: App.eq-on; y: (parent.height - self.height) / 2; tooltip: App.eq-on ? @say("NowPlayingBar" => "Equalizer on — click to open") : @say("NowPlayingBar" => "Equalizer off — click to open"); clicked => { App.open-equalizer(); } }
             if App.output-loaded: PathPill {
                 brief: root.brief-path;

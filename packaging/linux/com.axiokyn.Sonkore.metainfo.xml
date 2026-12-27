@@ -23,7 +23,7 @@
       <li>Graphic or parametric equalizer, optionally linear-phase, with AutoEQ corrections for about 7,000 headphones</li>
       <li>Convolution, crossfeed, oversampling, a true-peak limiter, ReplayGain 2.0 and HDCD decoding</li>
       <li>Sample-exact gapless playback, also with the equalizer or the volume in use</li>
-      <li>FLAC, WAV, AIFF, ALAC, AAC, MP3, Vorbis, DSF/DFF (DST too) and CUE sheets</li>
+      <li>FLAC, WAV, AIFF, ALAC, APE, WavPack, TTA, AAC and HE-AAC, MP3, Vorbis, Opus, Musepack, WMA, TAK, TrueHD, AC-3, DTS (Master Audio too), DSF/DFF (DST too) and CUE sheets, all with decoders of its own</li>
       <li>Watched folders, a folder tree, 20 columns, M3U playlists, a mini player and 39 themes</li>
     </ul>
     <p>Covers missing from your files can be looked up on MusicBrainz and the Cover Art Archive. This is off until

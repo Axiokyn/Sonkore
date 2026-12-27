@@ -302,16 +302,10 @@ pub fn apply_convolution(settings: &Settings, engine: &Engine) {
     });
 }
 
-/// Pitch, tempo, rate (pitch/…) and SoundTouch's settings (soundtouch/…).
+/// Pitch, tempo and rate.
 pub fn apply_pitch(settings: &Settings, engine: &Engine) {
     let st = &engine.dsp().stretch;
-    st.set_use_aa_filter(settings.flag("soundtouch/aaFilter", true));
-    st.set_aa_filter_length(settings.int("soundtouch/aaFilterLength", 64) as i32);
-    st.set_use_quick_seek(settings.flag("soundtouch/quickSeek", false));
-    st.set_sequence_ms(settings.int("soundtouch/sequenceMs", 0) as i32);
-    st.set_seek_window_ms(settings.int("soundtouch/seekWindowMs", 0) as i32);
-    st.set_overlap_ms(settings.int("soundtouch/overlapMs", 8) as i32);
-    // Older versions kept the ratios in the soundtouch group.
+    // Older versions kept them in the soundtouch group.
     let legacy = |k: &str, d: f64| settings.number(&format!("soundtouch/{k}"), d);
     st.set_pitch_semitones(settings.number("pitch/pitch", legacy("pitch", 0.0)));
     st.set_tempo(settings.number("pitch/tempo", legacy("tempo", 1.0)));

@@ -1,5 +1,5 @@
-//! Damaged files against the engine's decoders (symphonia's demuxers and
-//! codecs, the DSD conversion, HDCD detection, CD image tracks): opening
+//! Damaged files against the engine's decoders (every container and codec
+//! of `sonkore_media`, the DSD conversion, HDCD detection, CD image tracks): opening
 //! and reading a few blocks never panics, never hangs, never allocates
 //! absurdly (fuzz-lite, see tests/fuzz_lite.rs). decode::open turns a
 //! decoder's panic into an error (the track is skipped), in release builds
@@ -18,8 +18,7 @@ use sonkore_engine::decode::{self, HdcdDecoder};
 #[global_allocator]
 static GUARD: fuzz_lite::Guard = fuzz_lite::Guard;
 
-// symphonia's decoders keep big structures on the stack: 1 MiB, still well
-// under a thread's default 2 MiB.
+// Well under a thread's default 2 MiB.
 const STACK: usize = 1 << 20;
 const LIMIT: Duration = Duration::from_secs(10);
 
@@ -69,9 +68,6 @@ fn play_a_little(path: &Path) {
         if d.seek(to).is_ok() {
             let _ = d.read_i32(&mut ints);
         }
-    }
-    if path.extension().is_some_and(|e| e == "m4a" || e == "mp4" || e == "m4b") {
-        let _ = decode::mp4_edit(path, info.rate);
     }
 }
 

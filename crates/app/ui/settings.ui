@@ -649,7 +649,7 @@ component AudioTab is Down {
         if !SettingsData.windows: Row {
             title: @say("SettingsPage" => "Follow the track's rate");
             description: @say("SettingsPage" => "PipeWire switches to each track's sample rate while Sonkore plays.");
-            details: @say("SettingsPage" => "Without it, PipeWire runs at the desktop's rate (usually 48 kHz) and Sonkore converts every track to it with SoX VHQ. Other apps keep playing either way; PipeWire converts them instead. After a minute paused or stopped, PipeWire gets its own rate back.");
+            details: @say("SettingsPage" => "Without it, PipeWire runs at the desktop's rate (usually 48 kHz) and Sonkore converts every track to it. Other apps keep playing either way; PipeWire converts them instead. After a minute paused or stopped, PipeWire gets its own rate back.");
             SetToggle { key: "playback/followTrackRate"; checked: SettingsData.follow-rate; }
         }
         Row {

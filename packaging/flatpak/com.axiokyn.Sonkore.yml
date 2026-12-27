@@ -1,8 +1,5 @@
 # Sonkore as a Flatpak bundle: packaging/flatpak/build.sh writes
 # dist/Sonkore-x86_64.flatpak (the CI's flatpak job runs it).
-# Since 25.08 the runtime brings FFmpeg with every codec (codecs-extra, which
-# replaced ffmpeg-full and installs along with it): Opus, WavPack, APE, TTA,
-# WMA, AC-3 and DTS play through it, loaded at run time (crates/ffmpeg).
 # Cargo fetches the crates during the build (--share=network), which is fine
 # for this bundle; Flathub would want them listed (flatpak-cargo-generator).
 id: com.axiokyn.Sonkore

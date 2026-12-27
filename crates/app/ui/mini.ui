@@ -1809,7 +1809,7 @@ export component MiniPlayer is Box {
                 icon: Icons.wave;
                 icon-size: round(15 * root.u) * 1px;
                 active: App.pitch-on;
-                tooltip: @say("MiniPlayer" => "Pitch / tempo (SoundTouch)");
+                tooltip: @say("MiniPlayer" => "Pitch / tempo");
                 clicked => { App.open-pitch(); }
             }
         }

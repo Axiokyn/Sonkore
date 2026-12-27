@@ -88,7 +88,6 @@ T = {
 "Open containing folder": ("Abrir la carpeta contenedora", "Abrir pasta do arquivo", "Ouvrir le dossier parent", "Enthaltenden Ordner öffnen", "Apri cartella superiore"),
 "Output buffer": ("Búfer de salida", "Buffer de saída", "Tampon de sortie", "Ausgabepuffer", "Buffer di uscita"),
 "Output idle": ("Salida inactiva", "Saída ociosa", "Sortie inactive", "Ausgabe inaktiv", "Uscita inattiva"),
-"Overlap Length": ("Longitud de solapamiento", "Comprimento de sobreposição", "Longueur de recouvrement", "Überlappungslänge", "Lunghezza sovrapposizione"),
 "Parametric": ("Paramétrico", "Paramétrico", "Paramétrique", "Parametrisch", "Parametrico"),
 "Parametric EQ (*.txt)": ("Ecualizador paramétrico (*.txt)", "EQ paramétrico (*.txt)", "Égaliseur paramétrique (*.txt)", "Parametrischer EQ (*.txt)", "EQ parametrico (*.txt)"),
 "Pause": ("Pausa", "Pausar", "Pause", "Pause", "Pausa"),

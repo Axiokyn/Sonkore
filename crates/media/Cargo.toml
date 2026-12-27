@@ -1,0 +1,20 @@
+[package]
+name = "sonkore-media"
+description = "Opens any music file: containers, and the decoder each one needs"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+sonkore-aac = { path = "../aac" }
+sonkore-ac3 = { path = "../ac3" }
+sonkore-dts = { path = "../dts" }
+sonkore-lossless = { path = "../lossless" }
+sonkore-mp3 = { path = "../mp3" }
+sonkore-musepack = { path = "../musepack" }
+sonkore-opus = { path = "../opus" }
+sonkore-vorbis = { path = "../vorbis" }
+sonkore-wma = { path = "../wma" }
+
+[lints]
+workspace = true

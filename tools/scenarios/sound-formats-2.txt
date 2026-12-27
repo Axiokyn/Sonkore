@@ -1,0 +1,28 @@
+# Vorbis in Matroska, FLAC in Ogg, AC-3, DTS and WMA play with
+# Sonkore's own decoders. The same tone in all (1 kHz at -12 dBFS on the
+# left, the right silent), one after another.
+setting playback/repeat=1
+prepare python3 {repo}/tools/tones.py
+prepare ffmpeg -v error -y -i {repo}/target/ui-live/tones/01-left.flac -t 4 -c:a libvorbis -q:a 5 {rt}/6.mka
+prepare ffmpeg -v error -y -i {repo}/target/ui-live/tones/01-left.flac -t 4 -c:a flac {rt}/7.oga
+prepare ffmpeg -v error -y -i {repo}/target/ui-live/tones/01-left.flac -t 4 -c:a ac3 -b:a 448k {rt}/8.ac3
+prepare ffmpeg -v error -y -i {repo}/target/ui-live/tones/01-left.flac -t 4 -c:a dca -strict -2 -b:a 1411k {rt}/9.dts
+prepare ffmpeg -v error -y -i {repo}/target/ui-live/tones/01-left.flac -t 4 -c:a wmav2 -b:a 192k {rt}/10.wma
+args {rt}/6.mka {rt}/7.oga {rt}/8.ac3 {rt}/9.dts {rt}/10.wma
+state playing=true 5
+state path~6\.mka$ 8
+state position>1.2 4
+sound level-l=-12±0.2 freq-l=1000±2 level-r<-70
+state path~7\.oga$ 8
+state position>1.2 4
+sound level-l=-12±0.2 freq-l=1000±2 level-r<-90
+state path~8\.ac3$ 8
+state position>1.2 4
+sound level-l=-12±0.2 freq-l=1000±2 level-r<-70
+state path~9\.dts$ 8
+state position>1.2 4
+sound level-l=-12±0.2 freq-l=1000±2 level-r<-70
+state path~10\.wma$ 8
+state position>1.2 4
+sound level-l=-12±0.2 freq-l=1000±2 level-r<-70
+state playing=true

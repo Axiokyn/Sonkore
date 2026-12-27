@@ -1,0 +1,5 @@
+lossless-16.wma 7168 1d865b466c448325
+lossless-24.wma 7168 0b36dbb792190e25
+lossless-old.wma 3584 7b08102ea5453b25
+lossless-5.1.wma 2895 63a237c45ccb97cd
+lossless-measured.wma 7168 40b3bcc390358325

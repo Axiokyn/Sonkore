@@ -87,5 +87,11 @@ T = {
     "Windows ne permet pas aux applications de prendre {0} en mode exclusif : activez-le dans les propriétés du périphérique (Avancé) ou choisissez WASAPI partagé.",
     "Windows erlaubt Anwendungen nicht, {0} exklusiv zu nutzen: in den Geräteeigenschaften (Erweitert) aktivieren oder WASAPI geteilt wählen.",
     "Windows non consente alle app di usare {0} in modo esclusivo: attivalo nelle proprietà del dispositivo (Avanzate) o scegli WASAPI condiviso."),
+"Sonkore does not know how to play this kind of file: {0}": (
+    "Sonkore no sabe reproducir este tipo de archivo: {0}",
+    "O Sonkore não sabe reproduzir este tipo de arquivo: {0}",
+    "Sonkore ne sait pas lire ce type de fichier : {0}",
+    "Sonkore kann diese Art von Datei nicht abspielen: {0}",
+    "Sonkore non sa riprodurre questo tipo di file: {0}"),
 "Not available": ("No disponible", "Indisponível", "Indisponible", "Nicht verfügbar", "Non disponibile"),
 }

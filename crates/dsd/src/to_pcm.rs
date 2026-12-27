@@ -6,11 +6,10 @@
 //!    output's Nyquist frequency and closed from where content would fold onto
 //!    it, evaluated a byte of bits at a time from tables (the filter's sum for
 //!    each of the 256 patterns of 8 bits). Bit-exact with the recorded reference.
-//! 2. 352.8 kHz to the output rate: rubato's windowed-sinc decimator (squared
-//!    Blackman-Harris, linear phase, exact integer positions), sized to hold
-//!    SoX VHQ's bands (linear phase, 175 dB): DSD64 to 88.2 kHz, flat to 30 kHz; DSD128 to
-//!    176.4 kHz, flat to 50 and closed from 70 kHz; DSD256 and DSD512 to
-//!    176.4 kHz, flat to 70 kHz. See [`Stage2Design`].
+//! 2. 352.8 kHz to the output rate: a linear-phase FIR (Kaiser window, 190 dB
+//!    stop band) computed on every fourth or second sample: DSD64 to 88.2 kHz,
+//!    flat to 30 kHz; DSD128 to 176.4 kHz, flat to 50 and closed from 70 kHz;
+//!    DSD256 and DSD512 to 176.4 kHz, flat to 70 kHz. See [`Stage2Design`].
 //!
 //! The level is kept: a stream of all ones is PCM full scale (the SACD 0 dB
 //! reference, 50 % modulation, is -6 dBFS), so nothing clips. The output is
@@ -21,13 +20,8 @@
 use std::f64::consts::PI;
 use std::path::Path;
 
-use rubato::audioadapter_buffers::direct::InterleavedSlice;
-use rubato::{
-    Async, FixedAsync, Indexing, Resampler, SincInterpolationParameters, SincInterpolationType, WindowFunction,
-};
-
 use crate::decoder::DsdDecoder;
-use crate::{Decoder, DsdError, DsdMode, DsdPacking, Result, SILENCE_BYTE, Source, StreamInfo, double_to_s32};
+use crate::{Decoder, DsdMode, DsdPacking, Result, SILENCE_BYTE, Source, StreamInfo, double_to_s32};
 
 pub const STOPBAND_DB: f64 = 160.0;
 const BLOCK_WORDS: usize = 4096; // DSD read per step: 16 KB per channel
@@ -63,147 +57,140 @@ pub struct Band {
     pub stop_hz: f64,
 }
 
-/// How stage 2 is built with rubato for a DSD rate.
+/// How stage 2 is built for a DSD rate.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Stage2Design {
     /// 352800 (or 384000).
     pub input_rate: u32,
     pub output_rate: u32,
     pub band: Band,
-    /// Taps, at the input rate (rubato's `sinc_len`).
-    pub sinc_len: usize,
-    /// The -6 dB point relative to the output's Nyquist (rubato's `f_cutoff`).
-    pub f_cutoff: f32,
+    /// The filter's length at the input rate, odd.
+    pub taps: usize,
 }
 
-/// Transition width (cycles per sample) × length of a squared Blackman-Harris
-/// windowed sinc giving ≥ 175 dB from the stop edge (soxr VHQ's figure) and
-/// < 0.0001 dB of pass-band deviation (measured in `stage2_bands`).
-const BH2_WIDTH_TAPS: f64 = 21.0;
+const STAGE2_STOPBAND_DB: f64 = 195.0;
 
 impl Stage2Design {
     pub fn for_rate(dsd_rate: u32) -> Self {
         let k = bytes_per_sample(dsd_rate);
         let input_rate = dsd_rate / (8 * k);
-        let output_rate = DsdToPcm::output_rate(dsd_rate);
         let band = DsdToPcm::second_stage(dsd_rate);
-        let nyquist = output_rate as f64 / 2.0;
         let width = (band.stop_hz - band.pass_hz) / input_rate as f64; // cycles per input sample
-        let sinc_len = ((BH2_WIDTH_TAPS / width).ceil() as usize).next_multiple_of(8);
-        let f_cutoff = (((band.pass_hz + band.stop_hz) / 2.0) / nyquist) as f32;
-        Stage2Design { input_rate, output_rate, band, sinc_len, f_cutoff }
+        // Kaiser's estimate, a little short for a stop band this deep.
+        let half = (1.04 * (STAGE2_STOPBAND_DB - 7.95) / (14.36 * width) / 2.0).ceil() as usize;
+        Stage2Design { input_rate, output_rate: DsdToPcm::output_rate(dsd_rate), band, taps: 2 * half + 1 }
     }
 }
 
-/// rubato's decimator with the delay taken out and a drain, like the
-/// engine's resampler (sonkore-dsp): interleaved f64 in, out.
+/// `taps` samples of a sinc in a Kaiser window, symmetric, with level 1 at
+/// 0 Hz. `cutoff`: its -6 dB point, in cycles per sample.
+fn kaiser_sinc(taps: usize, cutoff: f64, stopband_db: f64) -> Vec<f64> {
+    let beta = 0.1102 * (stopband_db - 8.7);
+    let centre = (taps as f64 - 1.0) / 2.0;
+    let norm = bessel_i0(beta);
+    let mut sum = 0.0;
+    let mut h: Vec<f64> = (0..taps)
+        .map(|n| {
+            let t = n as f64 - centre;
+            let x = 2.0 * PI * cutoff * t;
+            let sinc = 2.0 * cutoff * if x == 0.0 { 1.0 } else { x.sin() / x };
+            let r = t / centre;
+            let v = sinc * bessel_i0(beta * (1.0 - r * r).max(0.0).sqrt()) / norm;
+            sum += v;
+            v
+        })
+        .collect();
+    for v in &mut h {
+        *v /= sum;
+    }
+    h
+}
+
+/// Sum of products (`a` and `b` of one length).
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    let mut s = [0.0f64; 8];
+    let (a, rest_a) = a.as_chunks::<8>();
+    let (b, rest_b) = b.as_chunks::<8>();
+    for (x, y) in a.iter().zip(b) {
+        for k in 0..8 {
+            s[k] += x[k] * y[k];
+        }
+    }
+    let rest: f64 = rest_a.iter().zip(rest_b).map(|(x, y)| x * y).sum();
+    ((s[0] + s[4]) + (s[1] + s[5])) + ((s[2] + s[6]) + (s[3] + s[7])) + rest
+}
+
+/// One frame out of every `ratio`, filtered: output frame m is centred on
+/// input frame `m * ratio`. Interleaved in and out.
 struct Stage2 {
-    rs: Async<f64>,
-    ch: usize,
-    ratio: u64, // input frames per output frame
-    chunk: usize,
-    input: Vec<f64>,
-    scratch: Vec<f64>,
-    trim: usize,
+    taps: Vec<f64>,
+    ratio: usize,
+    /// Per channel, the input the next outputs read, the next one's window
+    /// first.
+    held: Vec<Vec<f64>>,
     fed: u64,
     produced: u64,
 }
 
 impl Stage2 {
-    fn new(design: &Stage2Design, channels: usize) -> Result<Self> {
-        let params = SincInterpolationParameters {
-            sinc_len: design.sinc_len,
-            f_cutoff: Some(design.f_cutoff),
-            oversampling_factor: 1, // integer ratio: every output sits on an input sample
-            interpolation: SincInterpolationType::Nearest,
-            window: WindowFunction::BlackmanHarris2,
-        };
-        let ratio = design.input_rate / design.output_rate;
-        let chunk = 4096;
-        let rs = Async::<f64>::new_sinc(1.0 / ratio as f64, 1.0, &params, chunk, channels, FixedAsync::Input)
-            .map_err(|e| DsdError(format!("Resampler: {e}")))?;
-        let scratch = vec![0.0; rs.output_frames_max() * channels];
-        let trim = rs.output_delay();
+    fn new(design: &Stage2Design, channels: usize) -> Self {
+        let cutoff = (design.band.pass_hz + design.band.stop_hz) / 2.0 / design.input_rate as f64;
         let mut s = Stage2 {
-            rs,
-            ch: channels,
-            ratio: ratio as u64,
-            chunk,
-            input: Vec::new(),
-            scratch,
-            trim,
+            taps: kaiser_sinc(design.taps, cutoff, STAGE2_STOPBAND_DB),
+            ratio: (design.input_rate / design.output_rate) as usize,
+            held: vec![Vec::new(); channels],
             fed: 0,
             produced: 0,
         };
         s.clear();
-        Ok(s)
-    }
-
-    /// rubato's first output after its `output_delay` stands for input
-    /// sample `ratio + 1` (its index starts at `1 - sinc_len` and steps
-    /// before the first dot product); that many zeros ahead of the input put
-    /// output frame m on input sample `m * ratio`, as soxr does.
-    fn lead(&self) -> usize {
-        self.ratio as usize + 1
+        s
     }
 
     fn clear(&mut self) {
-        self.rs.reset();
-        self.input.clear();
-        self.input.resize(self.lead() * self.ch, 0.0);
-        self.trim = self.rs.output_delay();
+        // Silence before the input, as far back as the first output reads.
+        for held in &mut self.held {
+            held.clear();
+            held.resize(self.taps.len() / 2, 0.0);
+        }
         self.fed = 0;
         self.produced = 0;
     }
 
-    fn run(&mut self, offset: usize, partial: Option<usize>, out: &mut Vec<f64>) -> Result<()> {
-        let ch = self.ch;
-        let frames = partial.unwrap_or(self.chunk);
-        let input = InterleavedSlice::new(&self.input[offset * ch..offset * ch + frames * ch], ch, frames)
-            .map_err(|e| DsdError(format!("Resampler: {e}")))?;
-        let max = self.scratch.len() / ch;
-        let mut output =
-            InterleavedSlice::new_mut(&mut self.scratch, ch, max).map_err(|e| DsdError(format!("Resampler: {e}")))?;
-        let indexing = partial.map(|n| Indexing::new().partial_len(n));
-        let (_, produced) = self
-            .rs
-            .process_into_buffer(&input, &mut output, indexing.as_ref())
-            .map_err(|e| DsdError(format!("Resampler: {e}")))?;
-        let skip = self.trim.min(produced);
-        self.trim -= skip;
-        out.extend_from_slice(&self.scratch[skip * ch..produced * ch]);
-        self.produced += (produced - skip) as u64;
-        Ok(())
+    /// Every output whose window is in, up to `limit` of them.
+    fn run(&mut self, limit: usize, out: &mut Vec<f64>) {
+        let (ch, taps) = (self.held.len(), self.taps.len());
+        let count = match self.held[0].len().checked_sub(taps) {
+            Some(more) => (more / self.ratio + 1).min(limit),
+            None => 0,
+        };
+        let at = out.len();
+        out.resize(at + count * ch, 0.0);
+        for (c, held) in self.held.iter_mut().enumerate() {
+            for (m, frame) in out[at..].chunks_exact_mut(ch).enumerate() {
+                // (The filter reads the same backwards.)
+                frame[c] = dot(&self.taps, &held[m * self.ratio..][..taps]);
+            }
+            held.drain(..count * self.ratio);
+        }
+        self.produced += count as u64;
     }
 
-    fn process(&mut self, x: &[f64], out: &mut Vec<f64>) -> Result<()> {
-        self.input.extend_from_slice(x);
-        self.fed += (x.len() / self.ch) as u64;
-        let mut offset = 0;
-        while self.input.len() / self.ch - offset >= self.chunk {
-            self.run(offset, None, out)?;
-            offset += self.chunk;
+    fn process(&mut self, x: &[f64], out: &mut Vec<f64>) {
+        let ch = self.held.len();
+        for (c, held) in self.held.iter_mut().enumerate() {
+            held.extend(x.iter().skip(c).step_by(ch));
         }
-        self.input.drain(..offset * self.ch);
-        Ok(())
+        self.fed += (x.len() / ch) as u64;
+        self.run(usize::MAX, out);
     }
 
-    /// End of input: everything still held, up to the input's length.
-    fn drain(&mut self, out: &mut Vec<f64>) -> Result<()> {
-        let target = self.fed.div_ceil(self.ratio);
-        let start = out.len();
-        let pending = self.input.len() / self.ch;
-        if pending > 0 {
-            self.run(0, Some(pending), out)?;
-            self.input.clear();
+    /// End of input: silence after it, up to the input's length.
+    fn drain(&mut self, out: &mut Vec<f64>) {
+        let owed = (self.fed.div_ceil(self.ratio as u64) - self.produced) as usize;
+        for held in &mut self.held {
+            held.resize(held.len() + self.taps.len() / 2, 0.0);
         }
-        while self.produced < target {
-            self.run(0, Some(0), out)?;
-        }
-        let excess = (self.produced - target) as usize;
-        out.truncate(out.len() - excess.min((out.len() - start) / self.ch) * self.ch);
-        self.produced = target;
-        Ok(())
+        self.run(owed, out);
     }
 }
 
@@ -294,12 +281,13 @@ impl DsdToPcm {
         let mid = dsd_rate / (8 * bytes_per_sample);
         let (stage2, out_rate) = if stage2 {
             let design = Stage2Design::for_rate(dsd_rate);
-            (Some(Stage2::new(&design, channels)?), design.output_rate)
+            (Some(Stage2::new(&design, channels)), design.output_rate)
         } else {
             (None, mid)
         };
         let ratio = mid / out_rate;
         let dst = dsd.is_dst();
+        let kind = if dsd.is_wavpack() { " WavPack" } else { "" };
         let info = StreamInfo {
             rate: out_rate,
             channels,
@@ -307,7 +295,7 @@ impl DsdToPcm {
             float: true,     // f64 samples
             lossless: false, // ... and nothing bit-perfect about it
             total_frames: intermediate_total / ratio as u64,
-            codec: crate::rate_label(dsd_rate) + if dst { " DST" } else { "" },
+            codec: crate::rate_label(dsd_rate) + if dst { " DST" } else { kind },
             dsd: DsdMode::None,
             dsd_rate, // PCM made from DSD (the signal path says so)
             decoder: if dst { "DST decoder" } else { "DSD reader" },
@@ -361,26 +349,8 @@ impl DsdToPcm {
         let fs = dsd_rate as f64;
         let mid = fs / (8.0 * bytes_per_sample(dsd_rate) as f64);
         let taps = Self::first_stage_taps(dsd_rate);
-        let beta = 0.1102 * (STOPBAND_DB - 8.7);
-        let cutoff = mid / 2.0 / fs; // cycles per bit, in the middle of the transition
-        let centre = (taps as f64 - 1.0) / 2.0;
-        let norm = bessel_i0(beta);
-        let mut sum = 0.0;
-        let mut h: Vec<f64> = (0..taps)
-            .map(|n| {
-                let t = n as f64 - centre;
-                let x = 2.0 * PI * cutoff * t;
-                let sinc = 2.0 * cutoff * if x == 0.0 { 1.0 } else { x.sin() / x };
-                let r = t / centre;
-                let v = sinc * bessel_i0(beta * (1.0 - r * r).max(0.0).sqrt()) / norm;
-                sum += v;
-                v
-            })
-            .collect();
-        for v in &mut h {
-            *v /= sum; // DC gain 1: all ones is full scale
-        }
-        h
+        // The cut-off is in the middle of the transition.
+        kaiser_sinc(taps, mid / 2.0 / fs, STOPBAND_DB)
     }
 
     /// The second stage's band edges.
@@ -493,10 +463,10 @@ impl DsdToPcm {
         match &mut self.stage2 {
             Some(s) => {
                 if count > 0 {
-                    s.process(&self.mid, &mut self.pending)?;
+                    s.process(&self.mid, &mut self.pending);
                 }
                 if at_end {
-                    s.drain(&mut self.pending)?;
+                    s.drain(&mut self.pending);
                 }
             }
             None => self.pending.extend_from_slice(&self.mid),
@@ -579,16 +549,16 @@ mod tests {
     fn stage2_impulse(dsd_rate: u32) -> (Stage2Design, Vec<f64>) {
         let design = Stage2Design::for_rate(dsd_rate);
         let ratio = (design.input_rate / design.output_rate) as usize;
-        let n = 4 * design.sinc_len + 64;
+        let n = 4 * design.taps + 64;
         let centre = n / 2;
         let mut h = vec![0.0; n];
         for phase in 0..ratio {
-            let mut s = Stage2::new(&design, 1).unwrap();
+            let mut s = Stage2::new(&design, 1);
             let mut x = vec![0.0; n];
             x[centre + phase] = 1.0;
             let mut y = Vec::new();
-            s.process(&x, &mut y).unwrap();
-            s.drain(&mut y).unwrap();
+            s.process(&x, &mut y);
+            s.drain(&mut y);
             // y[m] = sum h[k] x[m*ratio - k]: tap (m*ratio - centre - phase).
             for (m, v) in y.iter().enumerate() {
                 let k = (m * ratio) as isize - (centre + phase) as isize + centre as isize;
@@ -610,8 +580,7 @@ mod tests {
         20.0 * (re * re + im * im).sqrt().max(1e-30).log10()
     }
 
-    /// The bands rubato's filter keeps (soxr VHQ's: flat within
-    /// ~0.01 dB to the pass edge, 175 dB from the stop edge).
+    /// Flat to the pass edge and closed from the stop edge.
     #[test]
     fn stage2_bands() {
         for rate in [2_822_400u32, 5_644_800, 11_289_600, 22_579_200] {
@@ -620,7 +589,7 @@ mod tests {
             let dc: f64 = h.iter().sum::<f64>();
             // Linear phase: symmetric about the centre sample.
             let c = h.len() / 2;
-            let asym = (1..d.sinc_len / 2 - 1).map(|k| (h[c + k] - h[c - k]).abs()).fold(0.0, f64::max);
+            let asym = (1..d.taps / 2).map(|k| (h[c + k] - h[c - k]).abs()).fold(0.0, f64::max);
             let mut pass_dev = 0.0f64;
             let mut f = 0.0;
             while f <= d.band.pass_hz {
@@ -634,10 +603,9 @@ mod tests {
                 f += 125.0;
             }
             eprintln!(
-                "DSD{}: {} taps, cutoff {:.4}, DC {:.12}, pass ±{:.2e} dB to {} Hz, stop {:.1} dB from {} Hz, asym {:.1e}",
+                "DSD{}: {} taps, DC {:.12}, pass ±{:.2e} dB to {} Hz, stop {:.1} dB from {} Hz, asym {:.1e}",
                 rate / 44100,
-                d.sinc_len,
-                d.f_cutoff,
+                d.taps,
                 dc,
                 pass_dev,
                 d.band.pass_hz,
@@ -646,8 +614,8 @@ mod tests {
                 asym
             );
             assert!((dc - 1.0).abs() < 1e-9);
-            assert!(pass_dev < 1e-4, "pass band");
-            assert!(stop < -175.0, "stop band");
+            assert!(pass_dev < 1e-7, "pass band");
+            assert!(stop < -188.0, "stop band");
             assert!(asym < 1e-12, "linear phase");
         }
     }

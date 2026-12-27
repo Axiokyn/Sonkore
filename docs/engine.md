@@ -1,6 +1,6 @@
 # Sonkore's audio engine
 
-What the engine (`crates/engine`, with `crates/dsp`, `crates/dsd`, `crates/eq`, `crates/soundtouch` and `crates/hdcd`) does and must keep doing: behaviour, constants, formulas and settings keys. Items marked **(not done yet)** are required behaviour the engine does not have yet.
+What the engine (`crates/engine`, with `crates/dsp`, `crates/dsd`, `crates/eq`, `crates/stretch` and `crates/hdcd`) does and must keep doing: behaviour, constants, formulas and settings keys. Items marked **(not done yet)** are required behaviour the engine does not have yet.
 
 ## 1. Threads and the signal chain
 
@@ -32,7 +32,7 @@ What the engine (`crates/engine`, with `crates/dsp`, `crates/dsd`, `crates/eq`, 
   - gapless (next track);
   - convolver handoff, picked up at a block boundary;
   - the EQ's pending curve.
-- **SoundTouch** settings are atomics plus dirty bits, applied at block boundaries.
+- **Pitch and tempo** settings, the method included, are atomics plus dirty bits, applied at block boundaries.
 
 **De-click mute**
 
@@ -53,7 +53,7 @@ What the engine (`crates/engine`, with `crates/dsp`, `crates/dsd`, `crates/eq`, 
 - `sourceBits`: 24 for HDCD, else the source's bits, else 32 for float or lossy.
 - `deviceDepth`: 24 for a float device, else the device's bits.
 - The DSP is neutral when all of these hold:
-  - SoundTouch neutral;
+  - pitch, tempo and rate neutral;
   - EQ neutral, and no longer crossfading;
   - no convolver;
   - linear-phase EQ idle;
@@ -64,7 +64,7 @@ What the engine (`crates/engine`, with `crates/dsp`, `crates/dsd`, `crates/eq`, 
 **Processed chain**
 
 1. **Decoder → f64** (`s32 / 2^31`; floats keep values above full scale). HDCD instead: s32 `>> 16`, then the HDCD decoder, giving 32-bit output at -6 dB.
-2. **SoundTouch**, if active: f64 → f32, in 4096-frame chunks, → f64.
+2. **Pitch and tempo**, if active (see §4), in f64; in 4096-frame chunks.
 3. **Headroom gain**, glided linearly across the block. A new track snaps to its gain.
 4. **Linear-phase EQ (FIR)**, in linear mode.
 5. **Convolver.**
@@ -179,21 +179,44 @@ What the engine (`crates/engine`, with `crates/dsp`, `crates/dsd`, `crates/eq`, 
 
 | Extension | Decoder | Notes |
 |---|---|---|
-| `.flac` | Symphonia | |
-| `.wav`/`.wave` | Symphonia | honours the valid bits per sample; f32 not clipped |
-| `.mp3`/`.mp2`/`.mp1` | Symphonia | float, lossy |
-| `.m4a`/`.m4b`/`.mp4`/`.aac`, `.caf`, `.ogg`/`.oga`, `.aif`/`.aiff`/`.aifc`, `.mka`/`.webm` | Symphonia | ALAC's depth comes from its magic cookie; AIFF's frame count from COMM. A file symphonia opens but has no decoder for (Opus in `.ogg` or `.webm`) goes to FFmpeg |
-| `.dsf`/`.dff` | Sonkore's DSD decoder (DST included) | to PCM, or DSD to the device |
-| `.opus`, `.ape`, `.wv`, `.tta`, `.tak`, `.mpc`, `.wma`, `.w64`, `.ac3`, `.eac3`, `.dts` | FFmpeg, loaded at run time (`crates/ffmpeg`) | without FFmpeg: not played ("Playing … needs FFmpeg, which is not installed") and not measured; still listed with their tags |
+| `.dsf`/`.dff`, and `.wv` with DSD inside | Sonkore's DSD decoder (`crates/dsd`, DST included) | to PCM, or DSD to the device |
+| every other one | `crates/media`, and a crate for each codec | |
 
-**FFmpeg** (`crates/ffmpeg`: `sonkore_ffmpeg::Stream`, wrapped by `decode::FfmpegDecoder`)
+There is no decoder but these: nothing is loaded from the system. What Sonkore does not know how to play says so ("Sonkore does not know how to play this kind of file"): Speex, encrypted TTA, APE before 3.80 and in floating point, TAK 1.0, the kinds of AAC of telephony (LD, ELD, ER) and xHE-AAC, and files protected against copying.
 
-- Loaded the first time a file needs it, never linked: `libavutil` / `libavcodec` / `libavformat` `.so.<major>` with dlopen (Windows: `avutil-<major>.dll`… next to the exe or on the PATH, LoadLibrary). Releases tried newest first: FFmpeg 8 (libavformat 62, libavcodec 62, libavutil 60), 7 (61/61/59), 6 (60/60/58), 5 (59/59/57); the three libraries of one release, accepted only if `avformat_version()` and the others give those majors. 64-bit only. If none loads, one line on stderr and each such file fails to open.
-- ABI: only functions whose signature is the same in 5 to 8; struct fields read at offsets per major (`abi.rs`), taken from the real headers of 5.0, 5.1, 6.0, 6.1, 7.0, 7.1 and 8.0 (`tools/ffmpeg-offsets.sh`). The test `offsets_match_the_installed_headers` compiles the same program against the system's headers and the downloaded ones; at load, AVCodecContext's offsets are checked by setting fields through `av_opt_set*` and reading them back (a mismatch refuses FFmpeg). Channel counts: `channels` up to 6.x, `ch_layout.nb_channels` from 7.0.
-- I/O through Sonkore's own reader (custom AVIOContext): Play from memory applies, and FFmpeg opens no file, URL or protocol of its own. One decoding thread (`threads=1`), `pkt_timebase` set so skipped samples move the timestamps. FFmpeg's log is silent unless `SONKORE_FFMPEG_LOG` is set.
-- Output: lossless integer codecs (APE, WavPack, TTA, TAK, WMA Lossless, PCM in Wave64, DTS-HD MA) as left-justified s32 with `bits` = the decoder's `bits_per_raw_sample` (bit-perfect path); lossy ones (Opus at 48 kHz, WMA, Musepack, AC-3, E-AC-3, DTS core) and float WavPack as f64.
-- Length: the stream's duration (Ogg: minus `initial_padding`), else the container's (Matroska, estimated). Opus pre-skip and end trimming are FFmpeg's (skip-samples side data): the source's exact frame count.
-- Seek: `av_seek_frame(BACKWARD)` to the target (lossy codecs: 100 ms earlier, so the decoder settles), then the frames before it are dropped by their timestamps. When the time base is coarser than a sample (Matroska and ASF count milliseconds, Musepack packets), a landing timestamp is rounded to the grid of the codec's frames (learnt from the first two frames); a demuxer that lands after the target is sent further back.
+**Containers** (`crates/media`: `sonkore_media::Stream`, wrapped by `decode::MediaDecoder`)
+
+- What a file is comes from its first bytes, not from its name. A container gives packets and their places; a codec turns each into samples; `track.rs` joins the two and hands out only what the file says is to be heard (MP4 edit lists, Ogg granules, Matroska's delay and discard, LAME's tag), so albums join without a gap.
+- **WAV** (RIFF, RF64, BW64; integers of 8 to 32 bits with their valid bits, float of 32 and 64, A-law, µ-law, ADPCM of Microsoft and IMA, MP3 inside), **AIFF/AIFC**, **CAF**, **MP4/MOV** (whole or in pieces), **Ogg** (several streams one after another too, even with a repeated number), **Matroska/WebM** (every lacing), **ASF**, **Musepack** (SV7 and SV8), **DTS-HD** and, with no container at all, MPEG audio, ADTS, AC-3, E-AC-3 and DTS. AC-3 and DTS are found inside a WAV that says it is PCM too (a CD image of a DTS disc, IEC 61937), when three whole frames follow one another: played as PCM they are loud noise.
+- Seeks land on the exact frame and give the same samples as playing up to it: from the packet that holds it, going back as far as the codec remembers (MP3's bit reservoir, a second for Opus, the predictors of AAC, and what HE-AAC tells of its high band only now and then: if it is not enough it goes back further).
+- A damaged packet is silence of its length: what follows stays in its place. The tags between two joined MP3 files take no time.
+- No size in a file is trusted for an allocation. The crate's tests hold a small file of each kind (`tests/data.py` makes them), checked bit for bit or against the tones that went in, and damage them at random (`SONKORE_MEDIA_DAMAGE=14000`: 644 000 files, 48 s of every core).
+
+**Codecs**, all in double precision, integers where the format is exact:
+
+| Crate | What | Checked against |
+|---|---|---|
+| `crates/lossless` | FLAC, ALAC, WavPack, APE, TTA, TAK, TrueHD and MLP | the original, bit for bit |
+| `crates/aac` | AAC (Main, LC, LTP), HE-AAC and HE-AAC v2 | the ISO conformance files, FFmpeg |
+| `crates/mp3` | MPEG 1, 2 and 2.5, layers I to III, free format | the ISO conformance files, FFmpeg |
+| `crates/vorbis` | Vorbis, floor 0 and 1 | libvorbis |
+| `crates/musepack` | Musepack SV7 and SV8 | FFmpeg |
+| `crates/ac3` | AC-3 and E-AC-3, up to 7.1 | FFmpeg |
+| `crates/dts` | DTS, ES, 96/24, High Resolution, Express and Master Audio | the original or FFmpeg, bit for bit where it is lossless |
+| `crates/wma` | WMA 1 and 2, Pro, Lossless and Voice | FFmpeg, bit for bit where it is lossless |
+| `crates/opus` | Opus: SILK, CELT and hybrid, up to 8 channels | the RFC's twelve vectors (exact final range), libopus |
+| `crates/fft` | the Fourier and cosine transforms of all of them, and of the filters | direct sums |
+
+- AAC windows that do not fit one another (some encoders write them) both rise and fall as short ones. The standard, and its `al03` files, want them as they are, which leaves 3 dB more of error, or one only 11 dB below the sound if the encoder just wrote them wrong.
+- The high band of HE-AAC has noise that the standard makes with a table read from where the last change of bands left it: after a seek it may be another part of the table, as loud.
+
+**Lossless files** (`crates/lossless`: `sonkore_lossless::Stream`, opened by `crates/media`)
+
+- Integers as left-justified s32, bit for bit the original's (bit-perfect path). Floating point files and WavPack's lossy ones (hybrid, without their `.wvc`) are `float`, never `lossless`.
+- Every block is checked against its checksum: a damaged one is silence of the same length, so there is never noise and what follows stays in its place. Of a lossy WavPack file whose correction is damaged, the lossy sound is played there.
+- Seeks land on the exact frame: from the block that holds it, what comes before is decoded and dropped.
+- APE's blocks are long (up to 27 s at 44.1 kHz) and the higher levels heavy: each is decoded whole, checked and only then played, while a thread decodes the next. The filters use AVX2 where the processor has it (`ape/predict.rs`); the test `avx2_changes_nothing` compares both ways.
+- Files that come from anywhere: no size in them is trusted for an allocation, and the crate's tests cut and damage files at random.
 
 **Sample conventions**
 
@@ -254,23 +277,25 @@ What the engine (`crates/engine`, with `crates/dsp`, `crates/dsd`, `crates/eq`, 
 
 - Up to 32 bands and 8 channels; TDF-II biquads in f64.
 - Types: PK, LSC, HSC, LPQ, HPQ, BP (0 dB peak), NO.
-- **Peak and shelf** bands use Vicanek's matched design, unless RBJ is closer to the analog curve (48 log points from 20 Hz to min(20k, 0.45·fs)). Cuts are inverted boosts.
-- **Other types** use RBJ.
-- Clamps: freq [1, 0.4999·fs], Q ≥ 1e-4.
+- **Curves:** those of the Audio EQ Cookbook's analog filters (`exact::Shape`), the same ones the interface draws.
+- **Sections** (`exact::design`): 1 to 3 per band, their poles and zeros fitted to the curve up to 20/44.1 of the sample rate; from there to half the rate only held near it. A plain second-order section is up to 6 dB off at 18 kHz (44.1 kHz).
+  - Measured over 60,000 random bands (10 Hz–22 kHz, Q 0.1–30, ±24 dB, 8–768 kHz): 99.9 % within 0.01 dB. Only shelves of Q > 15 above half the sample rate go past 0.05 dB.
+  - About 0.12 ms per band. Only the bands that changed are designed again.
 - **Graphic mode:** 10 bands at {31.25, 62.5, 125, 250, 500, 1k, 2k, 4k, 8k, 16k}, Q 1.41421356237.
-  - Engine gains are solved with 5 Newton steps (inverse overlap matrix, at 48 kHz), each clamped ±36.
+  - Engine gains are solved with 5 Newton steps (inverse overlap matrix), each clamped ±36.
   - The interface rounds them to 0.001 dB.
-- **On/off** is a 10 ms crossfade; back to flat too (the old sections stay until the fade ends). When the mix reaches 0 the filter state is cleared, so switching on again starts clean.
+- **Any change** (a band, the preamp, on or off) is a 20 ms smooth crossfade between the old curve and the new one, both filtering; bands in the same place keep what they remember. A slider dragged over a pure tone leaves -82 dB at 60 Hz and less than -110 dB from 300 Hz up.
+- A new stream has the curve from its first sample. Off means no filters left: switching on again starts clean.
 - Imported and restored values (APO, AutoEQ, profiles, settings) are clamped to the documented ranges; non-finite numbers take the default.
 - **Neutral:** disabled, or preamp 0 and no effective band. Peak and shelf bands count only if gain ≠ 0; the other types always count.
-- Peak gain: 400 log points from 20 Hz to 20 kHz, at 96 kHz.
+- Peak gain: 400 log points from 20 Hz to 20 kHz.
 
 **Linear-phase EQ**
 
-- The cascade's magnitude on an FFT grid → IFFT → centred, Tukey window 0.25.
-- Taps: 0.5 s, up to 4 s; length `2·ln(1e4)·Q/(π·f0)/0.75`, rounded up to a multiple of 2048.
+- The exact curve on an FFT grid → IFFT → centred, Tukey window 0.25.
+- Taps: 0.5 s, up to 4 s; length `2·ln(1e4)·Q/(π·f0)/0.75`, rounded up to a multiple of 2048; twice that for a notch.
 - Latency = taps/2 + 1024.
-- Engaging: primed with history, no gap. Curve change: one-block crossfade. Disengaging: drained, then the held input is handed back.
+- Engaging: primed with history, no gap. Curve change: one-block smooth crossfade. Disengaging: drained, then the held input is handed back.
 
 **Convolver**
 
@@ -296,28 +321,40 @@ Stereo only.
 - One gain for all channels; exactly 1.0 below the ceiling.
 - Ceiling [-6, 0] dBTP, default -1.
 
-**SoundTouch**
+**Pitch and tempo** (`crates/stretch`)
 
 | Setting | Default | Range / rule |
 |---|---|---|
-| pitch (semitones, f64) | — | ±48 |
-| tempo, rate | — | 0.05–20 |
-| AA filter | on | — |
-| AA filter length | 64 | 8–128, `(t+4)/8*8` |
-| quickseek | off | — |
-| sequence ms | 0 (auto) | 0–500 |
-| seek window ms | 0 (auto) | 0–250 |
-| overlap ms | 8 | 1–100 |
+| pitch (semitones, f64) | 0 | ±48 |
+| tempo, rate | 1 | 0.05–20 |
 
-- Sample rate capped at 192000. Enabled defaults to off.
-- Neutral is an exact `==`. Speed = tempo × rate.
-- Built lazily, freed when neutral.
+- Enabled defaults to off. Neutral is an exact `==`. Speed = tempo × rate. Built lazily, freed when neutral.
+- `Stage` is what the engine uses: it counts the source frames still inside, so the position shown is that of what is heard. The work is `Shifter`'s, all in f64.
+- The time is stretched by pitch / tempo with a phase vocoder, and the result read at pitch × rate by a resampler. Rate alone only resamples; tempo alone only stretches.
+- Vocoder: three windows at once, one for each range, at 44.1 / 48 kHz (doubled with each octave of rate): 6144 frames up to 300–600 Hz, 3072 up to 1.5–2.5 kHz, 1536 above. Low notes are close together and need a long window to be told apart; high ones need to be in time. FFT of twice the window, a hop of 512 frames. The two low ranges read one of every 16 and every 4 frames through a 120 dB filter, which gives the same at a fraction of the cost.
+- The phase advance of each frequency is measured, not estimated: from a second spectrum of the source taken exactly one hop before.
+- The phases of neighbouring frequencies are kept together from each peak outwards (phase-gradient integration: Průša & Holighaus, "Phase Vocoder Done Right", 2017), also from one window to the next, which keeps attacks sharp and voices close. The turn between neighbours is folded to ± a quarter, so the side lobes' changes of sign stay as they are.
+- Attacks are not stretched. `onsets.rs` finds where a band of the ear becomes louder than it was in the last tenth of a second; from 52 ms before that moment to 52 ms after it the source goes by at its own pace, and the bands that began take the phase of the source. The attack comes out as it was, at its time in the new tempo; what is between attacks makes up for it.
+- After pure silence there is no frame before to follow: the loudest frequency leads the others.
+- Every channel turns by the same angle: the stereo image does not move.
+- Resampler: windowed sinc evaluated for each frame (Kaiser, 160 dB), so any ratio is exact and changes without a click.
+- Cost with stereo, on one core of a desktop computer: 3.6 % at 44.1 kHz, 9 % at 192 kHz; a large pitch rise costs as many times more as the frequency rises.
+- Measured by `cargo run --profile fast -p sonkore-stretch --example quality` (dB of the wanted sound over everything else):
+
+| Between −2 and +4 semitones, tempo 0.8 to 1.5 | dB |
+|---|---|
+| One tone | 89–111 |
+| A chord | 62–83 |
+| A low chord, its notes 28 Hz apart | 54–90 |
+| A chord over six octaves | 73–84 |
+| Separate high hits, from 3 ms before them | 66–80 |
+| Separate bass drum hits, from 10 ms before them | 61–84 |
 
 **Resampler** (`crates/dsp/src/resampler.rs`, `polyphase.rs`)
 
 - Filters (`playback/resampleFilter`): 0 linear phase, 1 intermediate phase, 2 minimum phase, 3 linear steep.
-- Linear and linear steep: rubato's FFT resampler, a Blackman-Harris² windowed sinc of ≥ 400 / ≥ 2048 taps at the lower rate (flat to 0.945–0.965 / 0.985 of its Nyquist, 184–215 / 192–195 dB down from 1.005).
-- Minimum and intermediate: a polyphase FIR of its own (rubato has linear phase only).
+- Linear and linear steep: in the frequency domain, a block at a time (`spectral.rs`): a Kaiser-windowed sinc closed from the lower rate's Nyquist on (flat to 0.945–0.965 / 0.985 of it, 214–245 / 218–231 dB down from 1.005; ripple under 4·10⁻¹⁰ dB). Rates with a large prime between them (22255 Hz) go through the polyphase FIR with the same filter.
+- Minimum and intermediate: a polyphase FIR (`polyphase.rs`).
   - Prototype: Kaiser-windowed sinc, 640 taps at the lower rate, β 19.98, cut-off 0.98 of Nyquist (transition 0.96–1.0, ~190 dB), designed at 8 points per lower-rate sample. When downsampling the kernel is stretched by in/out.
   - Minimum phase by the cepstral (homomorphic) method on a 2¹⁸-point FFT (32× the prototype): log of the magnitude (floored at −240 dB, for the stop band's nulls) → real cepstrum → folded onto positive quefrencies (c₀, 2c₁ … 2c_{M/2−1}, c_{M/2}, 0 …) → `ln|H| + jφ_min` → `|H|·e^{jφ_min}`.
   - Intermediate: soxr's (phase response 25 of 0–100), the phase halfway between minimum and linear: `φ = ½·φ_min − ½·ω·D`, D the prototype's centre; same magnitude.
@@ -378,7 +415,7 @@ Stereo only.
 
 **Settings it can change**
 
-- SoundTouch: pitch (semitones), tempo, rate, AA filter, AA filter length, quickseek, sequence, seek window, overlap, enabled.
+- Pitch and tempo: pitch (semitones), tempo, rate, enabled.
 - Volume and dither: volume, volume mode (0 Digital, 1 Hardware, 2 Auto), dither mode, headroom dB, auto headroom.
 - DSP: crossfeed (0–3), limiter, limiter ceiling, upsampling (0–3), convolution enabled, resample filter (0–3).
 - ReplayGain: mode (0 Off, 1 Track, 2 Album), preamp, prevent clipping.
@@ -387,7 +424,7 @@ Stereo only.
 
 **State it reads**
 
-- SoundTouch active, speed.
+- Pitch and tempo active, speed.
 - Volume: hardware volume, system volume, system volume in hardware, volume fixed, hardware volume supported, hardware volume info.
 - Effective headroom, clipped samples, convolution file, current gain dB (NaN when unknown).
 - Output:
@@ -406,7 +443,7 @@ Stereo only.
   - step volume by dB; gain text.
 - Set rate mode (fixed Hz, upsampling); watch the spectrum.
 - Exact-decimal helpers: parse, format, step, pitch ratio, time format.
-- Reset SoundTouch.
+- Reset pitch and tempo (the method stays).
 - Devices: refresh, select, release the output.
 - Test signals: play (kind, rate, channels), stop (not done yet).
 - Queue: play paths (paths, start), enqueue, play index, clear, remove, forget folder, move, sort (field, descending), reverse.
@@ -445,7 +482,7 @@ Stereo only.
 
 - enabled, linear phase, mode (graphic | parametric), preamp.
 - bands: [{type, freq, gain, q, enabled}].
-- response: 192 points {f, db}, 20 Hz–20 kHz, evaluated at 48 kHz.
+- response: 192 points {f, db}, 20 Hz–20 kHz, of the exact curves.
 - peak gain, max bands = 32, filter types, built-in profiles (13), user profiles, current profile.
 - AutoEQ results, busy flag, status.
 
@@ -489,8 +526,7 @@ Stereo only.
     - shuffle, repeat, volume, volumeMode (2);
     - dsdOutput (1), pcmToDsd (0–5), playFromMemory (true), hdcd (false);
     - resume, releaseDacWhenIdle, soundPerOutput (true), bufferMs (150), resyncDelayMs (250), fixedRate.
-  - **`pitch/`:** pitch, tempo, rate, enabled. Legacy copies lived in `soundtouch/`.
-  - **`soundtouch/`:** aaFilter, aaFilterLength, quickSeek, sequenceMs, seekWindowMs, overlapMs.
+  - **`pitch/`:** pitch, tempo, rate, enabled. Older versions kept them in `soundtouch/`, with settings no longer used: read from there once, and removed at the next change.
   - **`soundProfiles/<deviceKey with / and \ as |, "" = default>`** (with soundPerOutput on, each output keeps its own sound: stored when the output is left, when the switch is turned on and at quit; put back when it is chosen; an output without one keeps the sound in use): compact JSON of ditherMode, headroomDb, headroomAuto, crossfeed, upsampling, convolutionFile, limiter, limiterCeilingDb, convolution, resampleFilter, dsdOutput, pcmToDsd, equalizer.
   - **`equalizer/`:** enabled (false), linearPhase, mode, preamp, profile ("Flat"), bands (JSON).
   - The legacy groups `rubberband` and `pitch/engine` are removed.
@@ -507,7 +543,7 @@ Stereo only.
   - `pcmToDsd` is 0..5 both when set and when loaded, so DSD512 survives a restart.
   - HDCD defaults to off everywhere.
 - **Constants:**
-  - decode block 1024; SoundTouch chunk 4096;
+  - decode block 1024; pitch and tempo chunk 4096;
   - DSD pre-roll 60 ms; fade 8 ms;
   - analysis ring 65536; prefill half the ring within 400 ms;
   - RG ceiling 0.8912509381337456; auto-headroom margin 3 dB;

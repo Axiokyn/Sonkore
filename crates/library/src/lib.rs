@@ -28,6 +28,7 @@ pub mod metadata;
 mod moves;
 pub mod online_art;
 pub mod playlists;
+pub mod r128;
 mod scan;
 pub mod sort;
 pub mod views;

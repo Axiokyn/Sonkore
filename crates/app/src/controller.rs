@@ -1238,10 +1238,9 @@ impl Controller {
             let e = self.player.borrow().last_error().to_owned();
             if !e.is_empty() {
                 use sonkore_engine::LoadProblem;
-                let e = match (sonkore_engine::decode::ffmpeg_missing_file(&e), LoadProblem::of(&e)) {
-                    // A file only FFmpeg decodes, and it is not installed.
+                let e = match (sonkore_engine::decode::unknown_kind_file(&e), LoadProblem::of(&e)) {
                     (Some(name), _) => {
-                        trf("DspController", "Playing {0} needs FFmpeg, which is not installed", &[name])
+                        trf("DspController", "Sonkore does not know how to play this kind of file: {0}", &[name])
                     }
                     // Said in the interface's language (the engine's words are English).
                     (_, Some(LoadProblem::NotFound(name))) => trf("DspController", "File not found: {0}", &[name]),

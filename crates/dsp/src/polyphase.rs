@@ -49,8 +49,7 @@
 
 use std::sync::OnceLock;
 
-use realfft::RealFftPlanner;
-use realfft::num_complex::Complex;
+use sonkore_fft::{Complex, RealFft};
 
 /// The prototype's length at the lower rate.
 pub const TAPS: usize = 640;
@@ -103,7 +102,7 @@ pub fn kernel(phase: Phase) -> &'static Kernel {
     }
 }
 
-fn sinc(x: f64) -> f64 {
+pub fn sinc(x: f64) -> f64 {
     if x == 0.0 {
         1.0
     } else {
@@ -113,7 +112,7 @@ fn sinc(x: f64) -> f64 {
 }
 
 /// Modified Bessel function of the first kind, order 0.
-fn bessel_i0(x: f64) -> f64 {
+pub fn bessel_i0(x: f64) -> f64 {
     let q = x * x / 4.0;
     let mut sum = 1.0;
     let mut term = 1.0;
@@ -151,19 +150,17 @@ pub fn design(phase: Phase) -> Kernel {
     let proto = prototype();
     let len = proto.len();
     let m = (len * PADDING).next_power_of_two();
-    let mut planner = RealFftPlanner::<f64>::new();
-    let fwd = planner.plan_fft_forward(m);
-    let inv = planner.plan_fft_inverse(m);
+    let mut fft = RealFft::new(m);
     let mut time = vec![0.0; m];
-    let mut spec = fwd.make_output_vec();
+    let mut spec = fft.spectrum();
     time[..len].copy_from_slice(&proto);
-    fwd.process(&mut time, &mut spec).expect("fft");
+    fft.forward(&time, &mut spec);
     // Real cepstrum of the floored magnitude.
     let floor2 = (spec[0].norm() * FLOOR).powi(2);
     for s in spec.iter_mut() {
         *s = Complex::new(0.5 * (s.norm_sqr() + floor2).ln(), 0.0);
     }
-    inv.process(&mut spec, &mut time).expect("fft");
+    fft.inverse(&spec, &mut time);
     let scale = 1.0 / m as f64;
     // Folded onto positive quefrencies: the minimum-phase cepstrum.
     time[0] *= scale;
@@ -172,7 +169,7 @@ pub fn design(phase: Phase) -> Kernel {
     }
     time[m / 2] *= scale;
     time[m / 2 + 1..].fill(0.0);
-    fwd.process(&mut time, &mut spec).expect("fft");
+    fft.forward(&time, &mut spec);
     // spec = ln|H| + jφ_min.
     let centre = (len / 2) as f64;
     for (k, s) in spec.iter_mut().enumerate() {
@@ -183,12 +180,9 @@ pub fn design(phase: Phase) -> Kernel {
                 0.5 * s.im - 0.5 * w * centre
             }
         };
-        *s = Complex::from_polar(s.re.exp(), phase);
+        *s = Complex::polar(s.re.exp(), phase);
     }
-    // Bins 0 and M/2 of a real signal are real (the latter is at the floor).
-    spec[0].im = 0.0;
-    spec[m / 2].im = 0.0;
-    inv.process(&mut spec, &mut time).expect("fft");
+    fft.inverse(&spec, &mut time);
     // The response is circular (negative times at the end of the buffer):
     // the span from −len/2 to 1.5·len, trimmed.
     let span: Vec<f64> = (0..2 * len).map(|i| time[(m - len / 2 + i) % m] * scale).collect();
@@ -354,18 +348,24 @@ impl Polyphase {
         let stretch = if b >= a { 1.0 } else { a as f64 / b as f64 };
         let before = (kernel.peak + HALF as f64) / p * stretch;
         let after = ((kernel.h.len() - 1) as f64 - kernel.peak + HALF as f64) / p * stretch;
-        let lead = before.ceil() as usize + 2;
-        let taps = (lead + after.ceil() as usize + 3).next_multiple_of(LANES);
+        let mut reader = Reader::new(&kernel.h);
+        // From the peak, in input frames, to design points.
+        Self::with(before + 2.0, after + 2.0, a, b, channels, |tau| reader.at(tau / stretch * p + kernel.peak))
+    }
+
+    /// Any kernel: `kernel(t)` is its value `t` input frames after its
+    /// alignment point, zero past `before` frames ahead of it and `after`
+    /// behind.
+    pub fn with(before: f64, after: f64, a: u64, b: u64, channels: usize, mut kernel: impl FnMut(f64) -> f64) -> Self {
+        let lead = before.ceil() as usize;
+        let taps = (lead + after.ceil() as usize + 1).next_multiple_of(LANES);
         let grid = b as usize * taps > TABLE_MAX;
         let rows = if grid { GRID + 3 } else { b as usize };
-        let mut reader = Reader::new(&kernel.h);
         let mut table = vec![0.0; rows * taps];
         for (r, row) in table.chunks_exact_mut(taps).enumerate() {
             let phase = if grid { (r as f64 - 1.0) / GRID as f64 } else { r as f64 / b as f64 };
             for (t, c) in row.iter_mut().enumerate() {
-                // Time from the peak, in input frames, then design points.
-                let tau = phase + (taps - 1 - lead) as f64 - t as f64;
-                *c = reader.at(tau / stretch * p + kernel.peak);
+                *c = kernel(phase + (taps - 1 - lead) as f64 - t as f64);
             }
             let sum: f64 = row.iter().sum();
             row.iter_mut().for_each(|c| *c /= sum);
@@ -499,12 +499,11 @@ mod tests {
     use super::*;
 
     fn spectrum_db(h: &[f64], n: usize) -> Vec<f64> {
-        let mut planner = RealFftPlanner::<f64>::new();
-        let f = planner.plan_fft_forward(n);
+        let mut f = RealFft::new(n);
         let mut x = vec![0.0; n];
         x[..h.len()].copy_from_slice(h);
-        let mut y = f.make_output_vec();
-        f.process(&mut x, &mut y).unwrap();
+        let mut y = f.spectrum();
+        f.forward(&x, &mut y);
         y.iter().map(|c| 20.0 * (c.norm() / OVERSAMPLE as f64).max(1e-300).log10()).collect()
     }
 

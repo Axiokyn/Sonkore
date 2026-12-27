@@ -1,0 +1,12 @@
+[package]
+name = "sonkore-wma"
+description = "WMA decoder: Standard, Pro, Lossless and Voice, and ASF"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+sonkore-fft = { path = "../fft" }
+
+[lints]
+workspace = true

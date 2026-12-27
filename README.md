@@ -23,7 +23,7 @@ Linux · Windows 10/11 · Free software (GPL-3.0)
 - **Reference DSP.** Graphic or parametric equalizer, optionally linear-phase, with AutoEQ for about 7,000 headphones; FIR convolution, crossfeed, oversampling, true-peak limiter, noise-shaped dither, ReplayGain 2.0 and HDCD.
 - **Signal path** in plain sight: every stage from the file to the DAC, with its quality.
 - **Sample-exact gapless playback**, also with the equalizer or volume in use.
-- **The formats that matter:** FLAC, WAV, AIFF, ALAC, AAC, MP3, Vorbis, DSF/DFF (DST too) and CUE images; Opus, APE, WavPack, TTA, TAK, Musepack, WMA, AC-3 and DTS through FFmpeg when it is installed.
+- **The formats that matter:** FLAC, WAV, AIFF, ALAC, APE, WavPack, TTA, AAC and HE-AAC, MP3, Vorbis, Opus, Musepack, WMA, TAK, TrueHD, AC-3, DTS and DTS-HD Master Audio, DSF/DFF (DST too) and CUE images, all with decoders of its own: there is nothing else to install.
 - **A comfortable library:** watched folders, folder tree, 20 columns, M3U playlists, a mini player and 39 themes.
 
 <p align="center">
@@ -52,4 +52,4 @@ To build it, see [docs/building.md](docs/building.md).
 
 ## License
 
-© Axiokyn. Free software under the [GNU General Public License v3.0 or later](LICENSE), written in Rust. Its interface is drawn by [an engine of its own](docs/gui.md). Third-party components (SoundTouch and libhdcd, ported to Rust; Symphonia; icons based on Feather and OFL fonts) and their copyright notices are listed in [THIRD-PARTY.md](THIRD-PARTY.md).
+© Axiokyn. Free software under the [GNU General Public License v3.0 or later](LICENSE), written in Rust. Its interface is drawn by [an engine of its own](docs/gui.md). Third-party components (libhdcd, ported to Rust; decoders written after those of FFmpeg, WavPack, Monkey's Audio, Apple Lossless, Opus and Vorbis; icons based on Feather and OFL fonts) and their copyright notices are listed in [THIRD-PARTY.md](THIRD-PARTY.md).

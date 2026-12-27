@@ -108,12 +108,12 @@ T = {
     "DSD → PCM",
     "DSD → PCM",
     "DSD → PCM"),
-"Double precision · {0} MHz → 352.8 kHz ({1}-tap FIR, 160 dB) → {2} kHz (SoX VHQ, flat to {3} kHz): DSD's ultrasonic noise removed": (
-    "Doble precisión · {0} MHz → 352,8 kHz (FIR de {1} coeficientes, 160 dB) → {2} kHz (SoX VHQ, plano hasta {3} kHz): sin el ruido ultrasónico del DSD",
-    "Precisão dupla · {0} MHz → 352,8 kHz (FIR de {1} coeficientes, 160 dB) → {2} kHz (SoX VHQ, plano até {3} kHz): sem o ruído ultrassônico do DSD",
-    "Double précision · {0} MHz → 352,8 kHz (FIR de {1} coefficients, 160 dB) → {2} kHz (SoX VHQ, plat jusqu'à {3} kHz) : sans le bruit ultrasonique du DSD",
-    "Doppelte Genauigkeit · {0} MHz → 352,8 kHz (FIR mit {1} Koeffizienten, 160 dB) → {2} kHz (SoX VHQ, linear bis {3} kHz): ohne das Ultraschallrauschen des DSD",
-    "Doppia precisione · {0} MHz → 352,8 kHz (FIR a {1} coefficienti, 160 dB) → {2} kHz (SoX VHQ, piatto fino a {3} kHz): senza il rumore ultrasonico del DSD"),
+"Double precision · {0} MHz → 352.8 kHz ({1}-tap FIR, 160 dB) → {2} kHz (flat to {3} kHz): DSD's ultrasonic noise removed": (
+    "Doble precisión · {0} MHz → 352,8 kHz (FIR de {1} coeficientes, 160 dB) → {2} kHz (plano hasta {3} kHz): sin el ruido ultrasónico del DSD",
+    "Precisão dupla · {0} MHz → 352,8 kHz (FIR de {1} coeficientes, 160 dB) → {2} kHz (plano até {3} kHz): sem o ruído ultrassônico do DSD",
+    "Double précision · {0} MHz → 352,8 kHz (FIR de {1} coefficients, 160 dB) → {2} kHz (plat jusqu'à {3} kHz) : sans le bruit ultrasonique du DSD",
+    "Doppelte Genauigkeit · {0} MHz → 352,8 kHz (FIR mit {1} Koeffizienten, 160 dB) → {2} kHz (linear bis {3} kHz): ohne das Ultraschallrauschen des DSD",
+    "Doppia precisione · {0} MHz → 352,8 kHz (FIR a {1} coefficienti, 160 dB) → {2} kHz (piatto fino a {3} kHz): senza il rumore ultrasonico del DSD"),
 "Sonkore's own converter, in double precision: DSD64 becomes 88.2 kHz PCM flat to 30 kHz, DSD128 and up 176.4 kHz flat to 50-70 kHz. The ultrasonic noise DSD carries above that is filtered out (about 70 dB lower than with FFmpeg's converter), so it never reaches the amplifier. DST files too.": (
     "El conversor propio de Sonkore, en doble precisión: DSD64 pasa a PCM de 88,2 kHz plano hasta 30 kHz, DSD128 y superiores a 176,4 kHz plano hasta 50-70 kHz. El ruido ultrasónico que el DSD lleva por encima se filtra (unos 70 dB menos que con el conversor de FFmpeg), así nunca llega al amplificador. También los archivos DST.",
     "O conversor próprio do Sonkore, em precisão dupla: DSD64 vira PCM de 88,2 kHz plano até 30 kHz, DSD128 e acima 176,4 kHz plano até 50-70 kHz. O ruído ultrassônico que o DSD carrega acima disso é filtrado (cerca de 70 dB menos que com o conversor do FFmpeg), então nunca chega ao amplificador. Arquivos DST também.",

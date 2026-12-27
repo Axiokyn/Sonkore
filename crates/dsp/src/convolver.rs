@@ -12,21 +12,10 @@
 //! Everything is allocated by [`Convolver::new`]; `process`, `reset` and
 //! `replace_taps` neither allocate nor lock (worker thread).
 
-use std::fs::File;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-
-use realfft::num_complex::Complex;
-use realfft::{ComplexToReal, RealFftPlanner, RealToComplex};
-use symphonia::core::audio::{AudioBufferRef, Signal};
-use symphonia::core::codecs::{CODEC_TYPE_NULL, DecoderOptions};
-use symphonia::core::errors::Error as SymphoniaError;
-use symphonia::core::formats::FormatOptions;
-use symphonia::core::io::MediaSourceStream;
-use symphonia::core::meta::MetadataOptions;
-use symphonia::core::probe::Hint;
 
 use crate::resampler::{Filter, Resampler};
+use sonkore_fft::{Complex, RealFft};
 
 /// Frames per partition, and the latency.
 pub const BLOCK: usize = 1024;
@@ -38,8 +27,6 @@ pub const MAX_CHANNELS: usize = 8;
 const N: usize = 2 * BLOCK;
 /// Bins of a real spectrum of N points.
 const BINS: usize = N / 2 + 1;
-
-const S32_INV_FULL_SCALE: f64 = 1.0 / 2147483648.0;
 
 /// "44.1", "96" (a rate in kHz, for messages).
 fn khz(rate: u32) -> String {
@@ -58,99 +45,32 @@ pub struct ImpulseResponse {
 }
 
 impl ImpulseResponse {
-    /// Reads an impulse response from WAV / FLAC / any format symphonia
-    /// decodes. Up to 2^20 taps. The samples are taken as the engine's
-    /// decoders give them: integer sources left-justified to 32 bits, float
-    /// sources rounded to the same 32-bit grid (clamped), then / 2^31.
+    /// Reads an impulse response from WAV, FLAC or any other format that
+    /// Sonkore decodes. Up to 2^20 taps, exactly as they are in the file.
     pub fn load(path: &Path) -> Result<ImpulseResponse, String> {
-        let file = File::open(path).map_err(|e| e.to_string())?;
-        let stream = MediaSourceStream::new(Box::new(file), Default::default());
-        let mut hint = Hint::new();
-        if let Some(ext) = path.extension().and_then(|e| e.to_str()) {
-            hint.with_extension(ext);
-        }
-        let probed = symphonia::default::get_probe()
-            .format(&hint, stream, &FormatOptions::default(), &MetadataOptions::default())
-            .map_err(|e| e.to_string())?;
-        let mut format = probed.format;
-        let track = format
-            .tracks()
-            .iter()
-            .find(|t| t.codec_params.codec != CODEC_TYPE_NULL && t.codec_params.sample_rate.is_some())
-            .ok_or_else(|| "no audio track".to_string())?;
-        let track_id = track.id;
-        let params = track.codec_params.clone();
-        let mut decoder =
-            symphonia::default::get_codecs().make(&params, &DecoderOptions::default()).map_err(|e| e.to_string())?;
-        let channels = params.channels.map(|c| c.count()).unwrap_or(0);
+        let mut stream = sonkore_media::Stream::open_path(path).map_err(|e| e.to_string())?;
+        let channels = stream.info().channels;
         if !matches!(channels, 1 | 2 | 4) {
             return Err("An impulse response has 1, 2 or 4 (true stereo) channels".into());
         }
-        let mut out = ImpulseResponse {
-            path: path.to_path_buf(),
-            sample_rate: params.sample_rate.unwrap_or(0),
-            channels,
-            taps: vec![Vec::new(); channels],
-        };
-        loop {
-            let packet = match format.next_packet() {
-                Ok(p) => p,
-                Err(SymphoniaError::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
-                Err(SymphoniaError::ResetRequired) => {
-                    decoder.reset();
-                    continue;
-                }
-                Err(e) => return Err(e.to_string()),
-            };
-            if packet.track_id() != track_id {
-                continue;
-            }
-            let decoded = match decoder.decode(&packet) {
-                Ok(d) => d,
-                Err(SymphoniaError::DecodeError(_)) => continue, // a damaged packet: skip it
-                Err(e) => return Err(e.to_string()),
-            };
-            append_taps(&decoded, &mut out.taps);
-            if out.taps[0].len() > MAX_TAPS {
+        let mut taps = vec![Vec::new(); channels];
+        let mut frames = vec![0.0; 4096 * channels];
+        while taps[0].len() <= MAX_TAPS {
+            let read = stream.read_f64(&mut frames).map_err(|e| e.to_string())?;
+            if read == 0 {
                 break;
             }
-        }
-        if out.taps[0].is_empty() {
-            return Err("The impulse response is empty".into());
-        }
-        if out.taps[0].len() > MAX_TAPS {
-            return Err("The impulse response is longer than 2^20 taps".into());
-        }
-        Ok(out)
-    }
-}
-
-/// A float sample to left-justified s32 (lrint and clamp).
-fn float_to_s32(v: f64) -> i32 {
-    (v * 2147483648.0).round_ties_even().clamp(-2147483648.0, 2147483647.0) as i32
-}
-
-/// One decoded packet's samples, per channel, as the engine reads them.
-fn append_taps(buf: &AudioBufferRef<'_>, taps: &mut [Vec<f64>]) {
-    macro_rules! copy {
-        ($b:expr, $conv:expr) => {{
-            let b = $b;
-            for (c, t) in taps.iter_mut().enumerate().take(b.spec().channels.count()) {
-                t.extend(b.chan(c).iter().map(|&v| $conv(v) as f64 * S32_INV_FULL_SCALE));
+            for (channel, taps) in taps.iter_mut().enumerate() {
+                // (What is not a number is no filter.)
+                let own = frames[..read * channels].iter().skip(channel).step_by(channels);
+                taps.extend(own.map(|&v| if v.is_finite() { v } else { 0.0 }));
             }
-        }};
-    }
-    match buf {
-        AudioBufferRef::U8(b) => copy!(b, |v: u8| (v as i32 - 128) << 24),
-        AudioBufferRef::U16(b) => copy!(b, |v: u16| (v as i32 - 32768) << 16),
-        AudioBufferRef::U24(b) => copy!(b, |v: symphonia::core::sample::u24| (v.inner() as i32 - 8388608) << 8),
-        AudioBufferRef::U32(b) => copy!(b, |v: u32| (v ^ 0x8000_0000) as i32),
-        AudioBufferRef::S8(b) => copy!(b, |v: i8| (v as i32) << 24),
-        AudioBufferRef::S16(b) => copy!(b, |v: i16| (v as i32) << 16),
-        AudioBufferRef::S24(b) => copy!(b, |v: symphonia::core::sample::i24| v.inner() << 8),
-        AudioBufferRef::S32(b) => copy!(b, |v: i32| v),
-        AudioBufferRef::F32(b) => copy!(b, |v: f32| float_to_s32(v as f64)),
-        AudioBufferRef::F64(b) => copy!(b, float_to_s32),
+        }
+        match taps[0].len() {
+            0 => Err("The impulse response is empty".into()),
+            n if n > MAX_TAPS => Err("The impulse response is longer than 2^20 taps".into()),
+            _ => Ok(ImpulseResponse { path: path.to_path_buf(), sample_rate: stream.info().rate, channels, taps }),
+        }
     }
 }
 
@@ -160,17 +80,14 @@ pub struct Convolver {
     taps: usize,
     resampled_from: u32,
     partitions: usize,
-    fft: Arc<dyn RealToComplex<f64>>,
-    ifft: Arc<dyn ComplexToReal<f64>>,
-    fft_scratch: Vec<Complex<f64>>,
-    ifft_scratch: Vec<Complex<f64>>,
+    fft: RealFft,
     /// filters[out][src]: partitions × BINS spectra; `sources[out][src]` is
     /// the input channel each one applies to.
-    filters: Vec<Vec<Vec<Complex<f64>>>>,
+    filters: Vec<Vec<Vec<Complex>>>,
     sources: Vec<Vec<usize>>,
     /// Per input channel: the frequency-domain delay line of input spectra
     /// (partitions × BINS), newest at `head`.
-    history: Vec<Vec<Complex<f64>>>,
+    history: Vec<Vec<Complex>>,
     /// Per input channel: the last 2 × BLOCK samples.
     window: Vec<Vec<f64>>,
     head: usize,
@@ -178,13 +95,13 @@ pub struct Convolver {
     out_block: Vec<Vec<f64>>,
     /// Frames gathered in `in_block` / handed out of `out_block`.
     fill: usize,
-    acc: Vec<Complex<f64>>,
-    acc_new: Vec<Complex<f64>>,
+    acc: Vec<Complex>,
+    acc_new: Vec<Complex>,
     time: Vec<f64>,
     time_new: Vec<f64>,
     /// replace_taps(): the next filter's spectra (one channel), faded in at
     /// the next block.
-    pending: Vec<Complex<f64>>,
+    pending: Vec<Complex>,
     pending_active: bool,
 }
 
@@ -253,18 +170,12 @@ impl Convolver {
         }
         let partitions = tap_count.div_ceil(BLOCK);
 
-        let mut planner = RealFftPlanner::<f64>::new();
-        let fft = planner.plan_fft_forward(N);
-        let ifft = planner.plan_fft_inverse(N);
         let mut c = Convolver {
             channels,
             taps: tap_count,
             resampled_from,
             partitions,
-            fft_scratch: fft.make_scratch_vec(),
-            ifft_scratch: ifft.make_scratch_vec(),
-            fft,
-            ifft,
+            fft: RealFft::new(N),
             filters: Vec::with_capacity(channels),
             sources: Vec::with_capacity(channels),
             history: vec![vec![Complex::default(); partitions * BINS]; channels],
@@ -303,17 +214,13 @@ impl Convolver {
 
     /// Spectra of each partition of a filter (zero-padded to whole
     /// partitions and to the FFT size), into `out` (partitions × BINS).
-    fn partition_spectra(&mut self, t: &[f64], out: &mut [Complex<f64>]) {
+    fn partition_spectra(&mut self, t: &[f64], out: &mut [Complex]) {
         for p in 0..self.partitions {
             let start = p * BLOCK;
             let n = BLOCK.min(t.len().saturating_sub(start));
             self.time.fill(0.0);
             self.time[..n].copy_from_slice(&t[start..start + n]);
-            let _ = self.fft.process_with_scratch(
-                &mut self.time,
-                &mut out[p * BINS..(p + 1) * BINS],
-                &mut self.fft_scratch,
-            );
+            self.fft.forward(&self.time, &mut out[p * BINS..(p + 1) * BINS]);
         }
     }
 
@@ -398,7 +305,7 @@ impl Convolver {
     }
 
     /// sum over partitions of X[n-p] · H[p], into `acc`.
-    fn accumulate(acc: &mut [Complex<f64>], x: &[Complex<f64>], h: &[Complex<f64>], head: usize, parts: usize) {
+    fn accumulate(acc: &mut [Complex], x: &[Complex], h: &[Complex], head: usize, parts: usize) {
         for p in 0..parts {
             let slot = (head + p) % parts;
             let xs = &x[slot * BINS..(slot + 1) * BINS];
@@ -420,9 +327,7 @@ impl Convolver {
             let w = &mut self.window[c];
             w.copy_within(BLOCK.., 0);
             w[BLOCK..].copy_from_slice(&self.in_block[c]);
-            self.time.copy_from_slice(w);
-            let slot = &mut self.history[c][self.head * BINS..(self.head + 1) * BINS];
-            let _ = self.fft.process_with_scratch(&mut self.time, slot, &mut self.fft_scratch);
+            self.fft.forward(w, &mut self.history[c][self.head * BINS..(self.head + 1) * BINS]);
         }
         let crossfade = self.pending_active;
         let scale = 1.0 / N as f64;
@@ -432,19 +337,14 @@ impl Convolver {
                 let x = &self.history[self.sources[o][s]];
                 Self::accumulate(&mut self.acc, x, h, self.head, parts);
             }
-            // A real signal's spectrum: no imaginary part at DC and Nyquist.
-            self.acc[0].im = 0.0;
-            self.acc[BINS - 1].im = 0.0;
-            let _ = self.ifft.process_with_scratch(&mut self.acc, &mut self.time, &mut self.ifft_scratch);
+            self.fft.inverse(&self.acc, &mut self.time);
             if crossfade {
                 // The same input through the new filter, faded in across the
                 // block.
                 self.acc_new.fill(Complex::default());
                 let x = &self.history[self.sources[o][0]];
                 Self::accumulate(&mut self.acc_new, x, &self.pending, self.head, parts);
-                self.acc_new[0].im = 0.0;
-                self.acc_new[BINS - 1].im = 0.0;
-                let _ = self.ifft.process_with_scratch(&mut self.acc_new, &mut self.time_new, &mut self.ifft_scratch);
+                self.fft.inverse(&self.acc_new, &mut self.time_new);
                 for i in 0..BLOCK {
                     let w = (i as f64 + 0.5) / BLOCK as f64;
                     let old = self.time[BLOCK + i] * scale;

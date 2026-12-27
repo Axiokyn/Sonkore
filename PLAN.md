@@ -8,12 +8,10 @@ test, in `docs/building.md`.
 
 ## Done
 
-- **Engine:** decoding with Symphonia (FLAC, WAV, AIFF, CAF, MP3, AAC/ALAC in
-  MP4, Vorbis, MKV) and with FFmpeg, loaded at run time if it is installed
-  (Opus, APE, WavPack, TTA, TAK, Musepack, WMA, Wave64, AC-3, DTS;
-  `crates/ffmpeg`), bit-exact and with sample-exact seeks (tested with FFmpeg
-  6.1, 7.0, 7.1 and 8, `tools/ffmpeg-versions.sh`; FFmpeg 5 only against its
-  headers, it is not on PyPI any more); gapless with an exact join (MP4 edit
+- **Engine:** decoders of its own (FLAC, ALAC, WavPack, APE, TTA, Wave64,
+  TAK, TrueHD, WAV, AIFF, CAF, MP3, AAC and HE-AAC, Vorbis, Opus, Musepack,
+  WMA, AC-3, E-AC-3 and DTS, in Ogg, MP4 and Matroska too), bit-exact where
+  the format is and with sample-exact seeks; gapless with an exact join (MP4 edit
   list, real length of AIFF); lock-free ring; 8 ms anti-click fade with
   dither; bit-perfect block by block.
 - **Outputs:** direct ALSA (`alsa|hw:…`: S32 / S24 / S24_3 / S16, 40 ms × 3
@@ -23,11 +21,11 @@ test, in `docs/building.md`.
   chosen or reordered, without mixing). The device thread asks rtkit (or its
   portal in Flatpak) for real-time priority. The PipeWire volume is that of
   the sink the stream is linked to (for example, Easy Effects').
-- **DSP:** graphic and parametric equalizer (Vicanek/RBJ design, Newton fit
+- **DSP:** graphic and parametric equalizer (exact analog curves, Newton fit
   for the graphic one, linear phase), AutoEQ, convolution, crossfeed (bs2b),
-  true-peak limiter, headroom, ReplayGain, resampling and oversampling with
-  rubato, quantizer with dither and noise shaping; SoundTouch ported (pitch,
-  tempo, speed); HDCD (libhdcd ported).
+  true-peak limiter, headroom, ReplayGain, resampling and oversampling,
+  quantizer with dither and noise shaping; pitch, tempo and speed by a
+  phase vocoder of our own; HDCD (libhdcd ported).
 - **DSD:** DSF/DFF and DST, native output and DoP, DSD→PCM, PCM→DSD
   (8th-order sigma-delta modulator, DSD64 to DSD512, native or DoP).
 - **Library:** folder scanning and watching, tags, covers (from the internet
@@ -47,7 +45,7 @@ test, in `docs/building.md`.
 - **Delivery:** AppImage (`packaging/appimage.sh`, without appimagetool: the
   runtime is `target/appimage-runtime-x86_64` and the squashfs is written by
   `tools/mkappimage`), Flatpak (`packaging/flatpak`, freedesktop runtime
-  25.08, which brings the full FFmpeg with `codecs-extra`) and a Windows zip.
+  25.08) and a Windows zip.
   The two Linux packages install the same files
   (`packaging/linux/install-files.sh`). The CI (`.github/workflows/build.yml`)
   builds and tests on Linux and Windows, makes the AppImage on AlmaLinux 9
@@ -87,7 +85,6 @@ test, in `docs/building.md`.
 ## Patched dependencies
 
 `vendor/` (`[patch.crates-io]`; the changes carry "Sonkore:" comments):
-`softbuffer` (ARGB buffers on Wayland: transparent corners), `parley`
-(vertical metrics rounded to logical pixels) and three of Symphonia's crates
-(damaged files). They have to be applied again when those are updated; the
-details are in each patch's "Sonkore:" comments.
+`softbuffer` (ARGB buffers on Wayland: transparent corners) and `parley`
+(vertical metrics rounded to logical pixels). They have to be applied again
+when those are updated; the details are in each patch's "Sonkore:" comments.

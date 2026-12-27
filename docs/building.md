@@ -19,11 +19,8 @@ target/release/sonkore
 ```
 
 PipeWire is not needed to build: `libpipewire-0.3` is loaded at run time when
-it is there. Neither is FFmpeg: its libraries (FFmpeg 5 to 8) are loaded at
-run time to play Opus, APE, WavPack, TTA, TAK, Musepack, WMA, AC-3 and DTS
-(the `ffmpeg` package of any distribution brings them; on
-Windows, FFmpeg's shared build's `avformat-*.dll`, `avcodec-*.dll` and
-`avutil-*.dll` next to `sonkore.exe` or on the PATH).
+it is there. Every format is decoded by Sonkore itself. (Some tests compare
+its decoders with the `ffmpeg` command's; the program never uses it.)
 
 For day-to-day work, `cargo build -p sonkore` (the dev profile is optimized
 enough to play music) and `--profile fast` (optimized, without the release
@@ -58,17 +55,18 @@ Without the corpus, the tests that need audio files are skipped.
 `ALSA_CONFIG_PATH` points ALSA's default device at a null sink, so nothing
 reaches your speakers. Optional extras:
 
+- `tools/lossless-matrix.py` compresses recordings of every kind with each
+  setting of the official WavPack, Monkey's Audio and TTA encoders that are
+  installed, and checks that `crates/lossless` gives them back bit by bit;
+  `SONKORE_LOSSLESS_DAMAGE=2000 cargo test -p sonkore-lossless` tries many
+  more damaged files than usual.
 - libhdcd's test files (the `test/` folder of
   [libhdcd](https://github.com/bp0/libhdcd)) in `target/test-corpus/libhdcd/`
   check the HDCD decoder against the md5 sums libhdcd expects.
 - `crates/dsd/tests/reference/make_reference.sh DIR`, then
   `SONKORE_DSD_CORPUS=DIR`, compares DSD and DST decoding with FFmpeg.
-- The FFmpeg tests (`crates/ffmpeg`, and the engine's and library's
-  `tests/ffmpeg*.rs`) use the corpus's `ffmpeg/` folder and the system's
-  FFmpeg libraries, and are skipped without them. With FFmpeg's headers
-  installed (`libavformat-dev`…) they also check the struct offsets Sonkore
-  reads against them; `tools/ffmpeg-offsets.sh` prints those offsets for
-  every supported release (run it when a new FFmpeg major comes out).
+- The less common formats' tests (`tests/formats.rs` of the engine and of the
+  library) use the corpus's `ffmpeg/` folder, and check nothing without it.
 - `tests/pipewire/run.sh` runs a small PipeWire daemon of its own with a null
   sink, to test the PipeWire output without touching the desktop's sound.
 
@@ -120,16 +118,20 @@ and the media controls find the app.
 | Crate | What it holds |
 |---|---|
 | `crates/core` | Settings (`sonkore.conf`), paths, shared types |
-| `crates/engine` | Decoding (Symphonia), the player, gapless, outputs (ALSA, PipeWire, WASAPI) |
+| `crates/engine` | The player, gapless, the signal path, outputs (ALSA, PipeWire, WASAPI) |
+| `crates/media` | Opens any music file: the containers, and the decoder each one needs |
 | `crates/dsp` | Convolution, crossfeed, limiter, resampling, test signals |
 | `crates/eq` | Equalizer (graphic, parametric, linear phase), AutoEQ |
-| `crates/soundtouch` | SoundTouch ported to Rust: pitch, tempo, rate |
+| `crates/stretch` | Pitch, tempo and rate: a phase vocoder and a resampler |
 | `crates/dsd` | DSF/DFF and DST decoding, DSD → PCM, the sigma-delta modulator |
+| `crates/lossless` | FLAC, ALAC, WavPack, Monkey's Audio, TTA and Wave64 decoding |
+| `crates/aac`, `crates/mp3`, `crates/vorbis`, `crates/opus` | A decoder each |
+| `crates/fft` | The Fourier and cosine transforms that decoders and filters use |
 | `crates/hdcd` | HDCD decoding (a port of libhdcd) and CUE sheets |
 | `crates/library` | Scanning and watching folders, tags, covers, loudness, playlists |
 | `crates/platform` | MPRIS, tray, single instance, ALSA mixer, device reservation (Linux) and their Windows counterparts |
 | `crates/app` | The interface (`ui/*.ui`, `icons/`) and what ties it to the engine |
 | `crates/ui` | The interface made from those files for the engine |
 | `crates/gui`, `crates/gui-build` | [Our own interface engine](gui.md), and what prepares the design files for it |
-| `vendor/` | parley, softbuffer and Symphonia crates with small changes (marked "Sonkore:") |
+| `vendor/` | parley and softbuffer with small changes (marked "Sonkore:") |
 | `tools/` | Checks, screenshots, the headless compositor, the AppImage writer |

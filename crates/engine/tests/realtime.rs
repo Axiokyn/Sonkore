@@ -425,7 +425,7 @@ fn render_does_not_allocate_dsd() {
 // --- The DSP chain, block by block -------------------------------------------------
 
 /// Blocks of 4096 stereo frames through a chain (as the worker runs it):
-/// warm-up until `ready(chain)` (a background FIR design, SoundTouch filling
+/// warm-up until `ready(chain)` (a background FIR design, the vocoder filling
 /// up), then `blocks` more counted, `change` applied before the counted
 /// block `at` (an EQ switched off: a crossfade).
 fn chain_allocations(

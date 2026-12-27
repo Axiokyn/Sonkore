@@ -10,6 +10,7 @@ pub mod crossfeed;
 pub mod limiter;
 mod polyphase;
 pub mod resampler;
+mod spectral;
 pub mod test_signals;
 
 pub use convolver::{Convolver, ImpulseResponse};

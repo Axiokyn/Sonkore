@@ -119,7 +119,7 @@ pub fn output_description(engine: &Engine) -> String {
         ],
     );
     if s.resampled {
-        text += &t(" · resampled from {0} kHz (SoX VHQ)", &[&khz(s.source_rate)]);
+        text += &t(" · resampled from {0} kHz", &[&khz(s.source_rate)]);
     }
     text
 }
@@ -150,7 +150,6 @@ pub fn build(settings: &Settings, engine: &Engine, state: &PathState) -> Vec<Sta
     let decoder = if dsd || from_dsd {
         if info.codec.contains("DST") { "DST decoder" } else { "DSD reader" }.to_owned()
     } else {
-        // "Symphonia", or "FFmpeg (libavcodec 62.28)" for the formats it decodes.
         info.decoder.clone()
     };
     add(tr(CTX, "Decoder"), decoder, if info.lossless || from_dsd { "lossless" } else { "high" });
@@ -158,7 +157,7 @@ pub fn build(settings: &Settings, engine: &Engine, state: &PathState) -> Vec<Sta
         add(
             tr(CTX, "DSD → PCM"),
             t(
-                "Double precision · {0} MHz → 352.8 kHz ({1}-tap FIR, 160 dB) → {2} kHz (SoX VHQ, flat to {3} kHz): DSD's ultrasonic noise removed",
+                "Double precision · {0} MHz → 352.8 kHz ({1}-tap FIR, 160 dB) → {2} kHz (flat to {3} kHz): DSD's ultrasonic noise removed",
                 &[
                     &number_g(dsd_rate as f64 / 1e6, false),
                     &sonkore_dsd::DsdToPcm::first_stage_taps(dsd_rate).to_string(),
@@ -232,12 +231,8 @@ pub fn build(settings: &Settings, engine: &Engine, state: &PathState) -> Vec<Sta
             add(
                 tr(CTX, "Pitch / tempo"),
                 t(
-                    "{0} · pitch {1} st · tempo {2}%",
-                    &[
-                        "SoundTouch",
-                        &signed_db(st.pitch_semitones()),
-                        &format!("{:.1}", st.tempo() * st.rate() * 100.0),
-                    ],
+                    "pitch {0} st · tempo {1}%",
+                    &[&signed_db(st.pitch_semitones()), &format!("{:.1}", st.tempo() * st.rate() * 100.0)],
                 ),
                 "enhanced",
             );
@@ -306,7 +301,7 @@ pub fn build(settings: &Settings, engine: &Engine, state: &PathState) -> Vec<Sta
             add(
                 tr(CTX, "PCM → DSD"),
                 t(
-                    "SoX VHQ, {0} · {1} kHz → {2} MHz · 8th-order sigma-delta modulator",
+                    "Double precision, {0} · {1} kHz → {2} MHz · 8th-order sigma-delta modulator",
                     &[filter, &khz(s.source_rate), &number_g(s.pcm_to_dsd_rate as f64 / 1e6, false)],
                 ),
                 "enhanced",
@@ -320,7 +315,8 @@ pub fn build(settings: &Settings, engine: &Engine, state: &PathState) -> Vec<Sta
             }
         } else if s.resampled {
             let fixed = settings.int(&p("fixedRate"), 0) != 0 && !s.upsampled;
-            let mut detail = t("SoX VHQ, {0} · {1} → {2} kHz", &[filter, &khz(s.source_rate), &khz(s.device_rate)]);
+            let mut detail =
+                t("Double precision, {0} · {1} → {2} kHz", &[filter, &khz(s.source_rate), &khz(s.device_rate)]);
             if fixed {
                 detail += &tr(CTX, " · fixed output rate");
             }

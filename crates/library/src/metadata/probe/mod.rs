@@ -264,7 +264,7 @@ fn codec_label(d: &Demuxed) -> String {
                 "PCM".into()
             }
         }
-        Codec::TrueHd => "TRUEHD".into(),
+        Codec::TrueHd => "TrueHD".into(),
         Codec::Other(name) => name.to_uppercase(),
     }
 }

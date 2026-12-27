@@ -6,12 +6,6 @@ T = {
     "Convertit les pistes PCM en DSD avec un modulateur sigma-delta du 8e ordre et les envoie par la sortie DSD ci-dessus. L'égaliseur, la convolution, ReplayGain et le volume numérique s'appliquent avant la conversion. DSD512 répartit les canaux sur plusieurs cœurs.",
     "Wandelt PCM-Titel mit einem Sigma-Delta-Modulator 8. Ordnung in DSD um und gibt sie über den DSD-Ausgang oben aus. EQ, Faltung, ReplayGain und die digitale Lautstärke werden vor der Umwandlung angewendet. DSD512 verteilt die Kanäle auf mehrere Kerne.",
     "Converte i brani PCM in DSD con un modulatore sigma-delta dell'8º ordine e li invia all'uscita DSD qui sopra. EQ, convoluzione, ReplayGain e volume digitale si applicano prima della conversione. DSD512 distribuisce i canali su più core."),
-"Pitch / tempo (SoundTouch)": (
-    "Tono y tempo (SoundTouch)",
-    "Tom e tempo (SoundTouch)",
-    "Hauteur et tempo (SoundTouch)",
-    "Tonhöhe & Tempo (SoundTouch)",
-    "Intonazione e tempo (SoundTouch)"),
 " · PipeWire converts it to {0} kHz": (
     " · PipeWire lo convierte a {0} kHz",
     " · o PipeWire converte para {0} kHz",
@@ -54,12 +48,12 @@ T = {
     "La même courbe en FIR à phase linéaire : toutes les fréquences sont retardées de la même façon, les transitoires et l'image stéréo gardent leur synchronisation. Les changements s'entendent environ une demi-seconde plus tard.",
     "Dieselbe Kurve als linearphasiges FIR: Alle Frequenzen werden gleich verzögert, sodass Transienten und Stereobild ihr Timing behalten. Änderungen sind etwa eine halbe Sekunde später zu hören.",
     "La stessa curva come FIR a fase lineare: tutte le frequenze sono ritardate allo stesso modo, così i transienti e l'immagine stereo mantengono la loro temporizzazione. Le modifiche si sentono circa mezzo secondo dopo."),
-"Without it, PipeWire runs at the desktop's rate (usually 48 kHz) and Sonkore converts every track to it with SoX VHQ. Other apps keep playing either way; PipeWire converts them instead. After a minute paused or stopped, PipeWire gets its own rate back.": (
-    "Sin esto, PipeWire funciona a la frecuencia del escritorio (normalmente 48 kHz) y Sonkore convierte cada pista con SoX VHQ. Las demás apps siguen sonando igual; PipeWire las convierte a ellas. Tras un minuto en pausa o detenido, PipeWire recupera su frecuencia.",
-    "Sem isso, o PipeWire roda na taxa da área de trabalho (geralmente 48 kHz) e o Sonkore converte cada faixa com SoX VHQ. Os outros apps continuam tocando de qualquer forma; o PipeWire os converte. Após um minuto em pausa ou parado, o PipeWire recupera sua taxa.",
-    "Sans cela, PipeWire tourne à la fréquence du bureau (généralement 48 kHz) et Sonkore y convertit chaque piste avec SoX VHQ. Les autres applications continuent de jouer dans tous les cas ; c'est PipeWire qui les convertit. Après une minute en pause ou à l'arrêt, PipeWire retrouve sa fréquence.",
-    "Ohne diese Option läuft PipeWire mit der Rate des Desktops (meist 48 kHz) und Sonkore wandelt jeden Titel mit SoX VHQ um. Andere Apps spielen in jedem Fall weiter; PipeWire wandelt stattdessen sie um. Nach einer Minute Pause oder Stopp erhält PipeWire seine Rate zurück.",
-    "Senza questa opzione PipeWire funziona alla frequenza del desktop (di solito 48 kHz) e Sonkore converte ogni brano con SoX VHQ. Le altre app continuano a suonare in ogni caso; è PipeWire a convertirle. Dopo un minuto in pausa o fermo, PipeWire riprende la sua frequenza."),
+"Without it, PipeWire runs at the desktop's rate (usually 48 kHz) and Sonkore converts every track to it. Other apps keep playing either way; PipeWire converts them instead. After a minute paused or stopped, PipeWire gets its own rate back.": (
+    "Sin esto, PipeWire funciona a la frecuencia del escritorio (normalmente 48 kHz) y Sonkore convierte cada pista. Las demás apps siguen sonando igual; PipeWire las convierte a ellas. Tras un minuto en pausa o detenido, PipeWire recupera su frecuencia.",
+    "Sem isso, o PipeWire roda na taxa da área de trabalho (geralmente 48 kHz) e o Sonkore converte cada faixa. Os outros apps continuam tocando de qualquer forma; o PipeWire os converte. Após um minuto em pausa ou parado, o PipeWire recupera sua taxa.",
+    "Sans cela, PipeWire tourne à la fréquence du bureau (généralement 48 kHz) et Sonkore y convertit chaque piste. Les autres applications continuent de jouer dans tous les cas ; c'est PipeWire qui les convertit. Après une minute en pause ou à l'arrêt, PipeWire retrouve sa fréquence.",
+    "Ohne diese Option läuft PipeWire mit der Rate des Desktops (meist 48 kHz) und Sonkore wandelt jeden Titel um. Andere Apps spielen in jedem Fall weiter; PipeWire wandelt stattdessen sie um. Nach einer Minute Pause oder Stopp erhält PipeWire seine Rate zurück.",
+    "Senza questa opzione PipeWire funziona alla frequenza del desktop (di solito 48 kHz) e Sonkore converte ogni brano. Le altre app continuano a suonare in ogni caso; è PipeWire a convertirle. Dopo un minuto in pausa o fermo, PipeWire riprende la sua frequenza."),
 "linear phase (FIR)": (
     "fase lineal (FIR)",
     "fase linear (FIR)",

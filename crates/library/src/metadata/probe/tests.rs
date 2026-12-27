@@ -28,7 +28,6 @@ fn survives(what: &str, ext: &str, bytes: &[u8]) {
         .spawn(move || {
             let _ = super::probe(&p, true);
             let _ = super::dsd::sonkore_dsd_probe(&p);
-            let _ = super::mp4::edit_range(&p);
             let mut t = crate::meta::TrackMeta::default();
             let _ = crate::metadata::read_into(p.to_str().unwrap(), &mut t);
             let _ = tx.send(());
