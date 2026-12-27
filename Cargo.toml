@@ -5,7 +5,7 @@ resolver = "3"
 members = ["crates/core", "crates/engine", "crates/stretch", "crates/fft", "crates/opus", "crates/aac", "crates/mp3", "crates/vorbis", "crates/musepack", "crates/ac3", "crates/dts", "crates/wma", "crates/media", "crates/eq", "crates/dsp", "crates/dsd", "crates/hdcd", "crates/lossless", "crates/platform", "crates/library", "crates/ui", "crates/gui", "crates/gui-build", "crates/app"]
 
 [workspace.package]
-version = "1.0.3"
+version = "1.0.4"
 edition = "2024"
 license = "GPL-3.0-or-later"
 rust-version = "1.88"

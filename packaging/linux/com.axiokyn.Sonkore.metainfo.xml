@@ -61,14 +61,20 @@
     <control>pointing</control>
   </supports>
   <releases>
-    <release version="1.0.3" date="2026-12-26">
+    <release version="1.0.4" date="2026-12-27">
       <description>
-        <p>Sonkore's interface is now drawn by an engine of its own: it looks the same, the download is smaller and
-        each frame takes less work. Folders of the library that are renamed keep their tracks' favourites, playlists
-        and dates; those on a drive that is away say so and come back with it; and the mini player's folder menu can
-        remove the library folders themselves. The number fields of Pitch and tempo have a new design. Fixes: the
-        last session's track shows its length before it plays, and pressing its progress bar no longer starts it
-        over; a folder skipped in Settings leaves the list at once.</p>
+        <p>Every format is now decoded by Sonkore itself, with nothing else to install, on Windows too: Opus, HE-AAC,
+        WavPack, APE, TTA, TAK, Musepack, WMA, AC-3, DTS and TrueHD no longer need FFmpeg. Pitch and tempo has a new
+        method of its own, cleaner on chords and drums, that lets attacks through without stretching them. Each
+        band of the equalizer follows its analog curve up to the highest notes, and sounds the same at any sample
+        rate.</p>
+        <p>Sonkore's interface is now drawn by an engine of its own: it looks the same and each frame takes less
+        work. Folders of the library that are renamed keep their tracks' favourites, playlists and dates; those on
+        a drive that is away say so and come back with it; and the mini player's folder menu can remove the
+        library folders themselves. The number fields of Pitch and tempo have a new design.</p>
+        <p>Fixes: some HE-AAC files played without their treble; a damaged part of a file is silent and what
+        follows stays in its place; the last session's track shows its length before it plays, and pressing its
+        progress bar no longer starts it over; a folder skipped in Settings leaves the list at once.</p>
       </description>
     </release>
     <release version="1.0.2" date="2026-12-25">

@@ -11,6 +11,8 @@ use sonkore_dsd::{Decoder, DsdDecoder, DsdPacking, DsdToPcm, is_dsd, probe};
 const DSD64: u32 = 2_822_400;
 /// Two blocks and a bit, as `--blocksize` says.
 const BYTES: usize = 10_001;
+/// The bits given to the encoder: `sine_dsd(DSD64, 2, BYTES, 1000.0, 0.5)`.
+const SINE: &str = "sine.bits";
 
 fn data(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/data").join(name)
@@ -18,7 +20,10 @@ fn data(name: &str) -> PathBuf {
 
 /// Name, the encoder's settings, and the bits of each channel.
 fn files() -> Vec<(&'static str, &'static [&'static str], Vec<Vec<u8>>)> {
-    let sine = sine_dsd(DSD64, 2, BYTES, 1000.0, 0.5);
+    // Kept in a file, one channel after the other: made again, a system whose
+    // `sin` rounds its last bit another way (Windows) gives other bits.
+    let sine = std::fs::read(data(SINE)).unwrap();
+    let sine: Vec<Vec<u8>> = sine.chunks(BYTES).map(<[u8]>::to_vec).collect();
     // (What does not get smaller is kept as it is.)
     let mut noise = 0x9E37_79B9u32;
     let noise = (0..BYTES).map(|_| {
@@ -41,6 +46,7 @@ fn files() -> Vec<(&'static str, &'static [&'static str], Vec<Vec<u8>>)> {
 #[ignore = "writes files"]
 fn make_files() {
     std::fs::create_dir_all(data("")).unwrap();
+    std::fs::write(data(SINE), sine_dsd(DSD64, 2, BYTES, 1000.0, 0.5).concat()).unwrap();
     for (name, settings, bits) in files() {
         let dff = tmp(name).with_extension("dff");
         write_dff(&dff, DSD64, &bits);

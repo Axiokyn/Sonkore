@@ -147,7 +147,10 @@ fn cue_tracks_of_a_wavpack_image_are_its_parts() {
 }
 
 /// An engine on a memory device at `speed` × real time, keeping what it plays.
+/// Windows' CI runner can't keep up at 6x (underruns: silence in the capture);
+/// 1x is what a real device asks.
 fn memory_engine(speed: f64, bits: u32) -> (Engine, Arc<Mutex<Option<Arc<Mutex<Vec<i32>>>>>>) {
+    let speed = if cfg!(windows) { speed.min(2.0) } else { speed };
     let captured = Arc::new(Mutex::new(None));
     let slot = captured.clone();
     let engine = Engine::with_outputs(Box::new(move |_key: &str, req: Request, render: Arc<dyn Render>| {
@@ -193,6 +196,7 @@ fn a_wavpack_album_plays_gapless_and_bit_perfect() {
     }
     assert_eq!(changes, 2, "two joins");
     assert!(engine.finished(), "played to the end");
+    assert_eq!(engine.underruns(), 0);
     let played = captured.lock().unwrap().clone().unwrap().lock().unwrap().clone();
     let long = reference(&c.join("album/long.wav"));
     // The start fades in (de-click): compare from past the fade.
