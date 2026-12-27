@@ -49,7 +49,7 @@ no_warnings() { # cargo subcommand, arguments... (--message-format goes
 executable_scripts() {
     local bad
     bad=$(git ls-files -s | awk '$1 == "100644" { print $4 }' | grep -v '^vendor/' |
-        while read -r f; do [ -f "$f" ] && [ "$(head -c2 "$f" | tr -d '\0')" = '#!' ] && echo "$f"; done)
+        while read -r f; do [ -f "$f" ] && [ "$(head -c3 "$f" | tr -d '\0')" = '#!/' ] && echo "$f"; done)
     [ -z "$bad" ] && return 0
     echo "$bad"
     echo "fix: git update-index --chmod=+x FILE… (and chmod +x)"
