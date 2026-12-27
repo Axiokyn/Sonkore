@@ -1,0 +1,19 @@
+# The albums in the light Parchment theme, for the app stores (see screenshots.txt).
+setting appearance/language=en
+setting library/rescanOnStartup=true
+setting library/watchFolders=false
+setting appearance/skinIndex=8
+setting ui/startPage=tracks
+prepare python3 {repo}/tools/readme/library.py --profile {rt}/p
+windows 1
+state tracks=25 10
+state rows=25
+dclick 500 114
+state playing=true
+click 579 818
+state position>95
+click 73 222
+state page=albums
+move 470 24
+wait 3
+capture albums

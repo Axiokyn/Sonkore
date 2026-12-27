@@ -1,23 +1,37 @@
-# The README's screenshots (tools/readme/screenshots.sh runs this at 200 %):
-# the made-up library of tools/readme/library.py, in English, a track
-# playing. Not a test, so it is not in tools/scenarios.
+# The screenshots of the README and the app stores (tools/readme/screenshots.sh
+# runs this at 200 %): the made-up library of tools/readme/library.py, in
+# English, a track playing. Not a test, so it is not in tools/scenarios.
 setting appearance/language=en
 setting library/rescanOnStartup=true
 setting library/watchFolders=false
-setting ui/startPage=albums
+setting ui/startPage=tracks
+setting ui/compactWidth=420
+setting ui/compactHeight=594
+setting columns/keys="[\"title\",\"artist\",\"album\",\"format\",\"duration\",\"favorite\"]"
 prepare python3 {repo}/tools/readme/library.py --profile {rt}/p
-args "{repo}/target/readme/music/Aurora Vale/2021 - Northern Lights/01 - First Snow.flac" "{repo}/target/readme/music/Aurora Vale/2021 - Northern Lights/02 - Magnetic North.flac" "{repo}/target/readme/music/Aurora Vale/2021 - Northern Lights/03 - Polar Night.flac" "{repo}/target/readme/music/Aurora Vale/2021 - Northern Lights/04 - Driftwood.flac"
 windows 1
-state tracks=24 10
+state tracks=25 10
+state rows=25
+# The first track, near its middle; the pointer rests where nothing lights up.
+dclick 500 114
 state playing=true
-state page=albums
+click 579 818
+state position>95
+move 470 24
 wait 3
+capture tracks
+click 73 222
+state page=albums
+move 470 24
+wait 2
 capture albums
 click 73 107
 state page=playing
-wait 3
+move 470 24
+wait 2
 capture now-playing
 key ctrl+m
 state mini-on=true
+move 250 60
 wait 3
 capture mini-player

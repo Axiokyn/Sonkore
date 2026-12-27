@@ -341,19 +341,30 @@ jobs:
             echo "::error::$TAG is already published from ${sha:0:7}; raise the version in Cargo.toml"
             exit 1
           fi
+      # The page says what changed (the metainfo's entry) and how to install it.
+      - name: Release page text
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          {
+            python3 tools/release-notes.py "$VERSION"
+            cat <<'EOF'
+
+          ## Download
+
+          - **Linux x86_64:** `Sonkore-x86_64.AppImage` — make it executable and run it; nothing else to install (glibc 2.34 or newer).
+          - **Linux, Flatpak:** `Sonkore-x86_64.flatpak` — `flatpak install --user Sonkore-x86_64.flatpak` (the runtime comes from Flathub).
+          - **Windows 64-bit:** `Sonkore-windows-x64.zip` — unzip and run `Sonkore.exe`.
+
+          Each file has a `.sha256` next to it.
+          EOF
+          } > release.md
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.version.outputs.tag }}
           target_commitish: ${{ github.sha }}
           name: Sonkore ${{ steps.version.outputs.version }}
-          body: |
-            Sonkore ${{ steps.version.outputs.tag }}
-
-            - **Linux x86_64:** `Sonkore-x86_64.AppImage` — make it executable and run it; nothing else to install (glibc 2.34 or newer).
-            - **Linux, Flatpak:** `Sonkore-x86_64.flatpak` — `flatpak install --user Sonkore-x86_64.flatpak` (the runtime comes from Flathub).
-            - **Windows 64-bit:** `Sonkore-windows-x64.zip` — unzip and run `Sonkore.exe`.
-
-            Each file has a `.sha256` next to it.
+          body_path: release.md
           files: |
             artifacts/appimage/*.AppImage
             artifacts/appimage/*.sha256
