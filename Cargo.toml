@@ -5,7 +5,7 @@ resolver = "3"
 members = ["crates/core", "crates/engine", "crates/stretch", "crates/fft", "crates/opus", "crates/aac", "crates/mp3", "crates/vorbis", "crates/musepack", "crates/ac3", "crates/dts", "crates/wma", "crates/media", "crates/eq", "crates/dsp", "crates/dsd", "crates/hdcd", "crates/lossless", "crates/platform", "crates/library", "crates/ui", "crates/gui", "crates/gui-build", "crates/app"]
 
 [workspace.package]
-version = "1.0.4"
+version = "1.0.5"
 edition = "2024"
 license = "GPL-3.0-or-later"
 rust-version = "1.88"
@@ -103,7 +103,10 @@ debug = false
 # Dependencies patched for Sonkore (see the "Sonkore:" comments):
 # softbuffer hands Wayland ARGB buffers, so the rounded corners are see-through;
 # parley lays text out with full-hinting vertical metrics (ascent / descent
-# rounded to whole logical pixels).
+# rounded to whole logical pixels);
+# zbus ignores the header fields and flags it does not know, as version 6.9
+# does (RUSTSEC-2026-0724): drop it once accesskit_unix and atspi take zbus 6.
 [patch.crates-io]
+zbus = { path = "vendor/zbus" }
 softbuffer = { path = "vendor/softbuffer" }
 parley = { path = "vendor/parley" }

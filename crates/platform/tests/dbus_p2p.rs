@@ -307,3 +307,80 @@ fn reservation_answers_release_requests() {
     assert!(request(20));
     assert!(!res.held());
 }
+
+/// A signal in bytes, with `flags` and, among its fields, `more` ones.
+fn raw_signal(member: &str, flags: u8, more: &[&[u8]]) -> Vec<u8> {
+    let text = |code: u8, kind: u8, text: &str| {
+        let mut field = vec![code, 1, kind, 0];
+        field.extend((text.len() as u32).to_le_bytes());
+        field.extend(text.as_bytes());
+        field.push(0);
+        field
+    };
+    let mut fields = Vec::new();
+    let known = [text(1, b'o', "/org/sonkore/Test"), text(2, b's', "org.sonkore.Test"), text(3, b's', member)];
+    let all = more.iter().map(|f| f.to_vec()).chain(known);
+    for field in all {
+        fields.resize(fields.len().next_multiple_of(8), 0);
+        fields.extend(field);
+    }
+    let mut out = vec![b'l', 4, flags, 1, 0, 0, 0, 0, 1, 0, 0, 0];
+    out.extend((fields.len() as u32).to_le_bytes());
+    out.extend(fields);
+    out.resize(out.len().next_multiple_of(8), 0);
+    out
+}
+
+/// Header fields and flags that zbus does not know are ignored: one message
+/// with them used to end the connection, and with it the media keys and the
+/// tray (RUSTSEC-2026-0724, corrected in `vendor/zbus`).
+#[test]
+#[allow(deprecated)] // unix_stream: fine without the tokio feature
+fn unknown_header_fields_do_not_cut_the_connection() {
+    use std::io::{BufRead, BufReader, Write};
+    let (ours, theirs) = UnixStream::pair().unwrap();
+    let server = std::thread::spawn(move || {
+        Builder::unix_stream(ours).server(zbus::Guid::generate()).unwrap().p2p().build().unwrap()
+    });
+    // The other side, by hand: what any program can write.
+    let mut write = theirs.try_clone().unwrap();
+    let mut read = BufReader::new(theirs);
+    let uid: String = unsafe { libc::getuid() }.to_string().bytes().map(|b| format!("{b:02x}")).collect();
+    write.write_all(format!("\0AUTH EXTERNAL {uid}\r\n").as_bytes()).unwrap();
+    let mut line = String::new();
+    read.read_line(&mut line).unwrap();
+    assert!(line.starts_with("OK "), "{line}");
+    write.write_all(b"BEGIN\r\n").unwrap();
+    let server = server.join().unwrap();
+
+    let (tx, rx) = mpsc::channel();
+    let messages = zbus::blocking::MessageIterator::from(&server);
+    std::thread::spawn(move || {
+        messages.for_each(|m| drop(tx.send(m.map(|m| m.header().member().map(|m| m.to_string())))));
+    });
+    let number: &[u8] = &[10, 1, b'u', 0, 7, 0, 0, 0];
+    // A file descriptor that did not come, bytes, and a{sv} in a structure.
+    let descriptor: &[u8] = &[200, 1, b'h', 0, 9, 0, 0, 0];
+    let bytes: &[u8] = &[0, 2, b'a', b'y', 0, 0, 0, 0, 3, 0, 0, 0, 1, 2, 3];
+    let nested: &[u8] = &[
+        255, 8, b'(', b'y', b'a', b'{', b's', b'v', b'}', b')', 0, 0, 0, 0, 0, 0, // the signature
+        5, 0, 0, 0, 16, 0, 0, 0, // y, the array's length
+        1, 0, 0, 0, b'k', 0, 1, b'u', 0, 0, 0, 0, 1, 0, 0, 0, // "k": u 1
+    ];
+    for (member, flags, more) in [
+        ("Plain", 0, &[] as &[&[u8]]),
+        ("Flag", 0x81, &[]),
+        ("Number", 0, &[number]),
+        ("Descriptor", 0, &[descriptor]),
+        ("All", 0xF8, &[bytes, nested, number, descriptor, number]),
+        ("Last", 0, &[]),
+    ] {
+        write.write_all(&raw_signal(member, flags, more)).unwrap();
+        let got = rx.recv_timeout(Duration::from_secs(5)).unwrap_or_else(|e| panic!("{member}: {e}"));
+        assert_eq!(got.unwrap_or_else(|e| panic!("{member}: {e}")).as_deref(), Some(member));
+    }
+    // A field that says to be longer than the message is still an error.
+    let long: &[u8] = &[10, 1, b's', 0, 0xFF, 0xFF, 0, 0];
+    write.write_all(&raw_signal("Long", 0, &[long])).unwrap();
+    assert!(!matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(Ok(_))));
+}

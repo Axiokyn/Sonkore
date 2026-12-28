@@ -2929,7 +2929,7 @@ dependencies = [
 
 [[package]]
 name = "sonkore"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "embed-resource",
  "image",
@@ -2958,32 +2958,32 @@ dependencies = [
 
 [[package]]
 name = "sonkore-aac"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "sonkore-fft",
 ]
 
 [[package]]
 name = "sonkore-ac3"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "sonkore-fft",
 ]
 
 [[package]]
 name = "sonkore-core"
-version = "1.0.4"
+version = "1.0.5"
 
 [[package]]
 name = "sonkore-dsd"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "sonkore-lossless",
 ]
 
 [[package]]
 name = "sonkore-dsp"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "sonkore-core",
  "sonkore-fft",
@@ -2992,14 +2992,14 @@ dependencies = [
 
 [[package]]
 name = "sonkore-dts"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "sonkore-fft",
 ]
 
 [[package]]
 name = "sonkore-engine"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "alsa",
  "libc",
@@ -3015,7 +3015,7 @@ dependencies = [
 
 [[package]]
 name = "sonkore-eq"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "libc",
  "regex",
@@ -3027,11 +3027,11 @@ dependencies = [
 
 [[package]]
 name = "sonkore-fft"
-version = "1.0.4"
+version = "1.0.5"
 
 [[package]]
 name = "sonkore-gui"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "accesskit",
  "accesskit_winit",
@@ -3057,21 +3057,21 @@ dependencies = [
 
 [[package]]
 name = "sonkore-gui-build"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "sonkore-gui",
 ]
 
 [[package]]
 name = "sonkore-hdcd"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "md-5",
 ]
 
 [[package]]
 name = "sonkore-library"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "base64 0.22.1",
  "image",
@@ -3089,11 +3089,11 @@ dependencies = [
 
 [[package]]
 name = "sonkore-lossless"
-version = "1.0.4"
+version = "1.0.5"
 
 [[package]]
 name = "sonkore-media"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "sonkore-aac",
  "sonkore-ac3",
@@ -3108,25 +3108,25 @@ dependencies = [
 
 [[package]]
 name = "sonkore-mp3"
-version = "1.0.4"
+version = "1.0.5"
 
 [[package]]
 name = "sonkore-musepack"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "sonkore-mp3",
 ]
 
 [[package]]
 name = "sonkore-opus"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "sonkore-fft",
 ]
 
 [[package]]
 name = "sonkore-platform"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "alsa-sys",
  "futures-lite",
@@ -3141,14 +3141,14 @@ dependencies = [
 
 [[package]]
 name = "sonkore-stretch"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "sonkore-fft",
 ]
 
 [[package]]
 name = "sonkore-ui"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "sonkore-gui",
  "sonkore-gui-build",
@@ -3156,14 +3156,14 @@ dependencies = [
 
 [[package]]
 name = "sonkore-vorbis"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "sonkore-fft",
 ]
 
 [[package]]
 name = "sonkore-wma"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "sonkore-fft",
 ]
@@ -4282,8 +4282,6 @@ dependencies = [
 [[package]]
 name = "zbus"
 version = "5.19.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5db4be7c075cb421e4b7ee645541604239bd243ba7c357511f4ff3a74b555907"
 dependencies = [
  "async-broadcast",
  "async-executor",

@@ -37,8 +37,8 @@ with the GPL-3.0: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib,
 Unicode-3.0, BSL-1.0, CC0-1.0 and CDLA-Permissive-2.0 (the root certificates
 of `webpki-roots`).
 
-Two of them are in `vendor/` with small changes, marked "Sonkore:": `parley`
-(text layout) and `softbuffer` (the window's pixels).
+Three of them are in `vendor/` with small changes, marked "Sonkore:": `parley`
+(text layout), `softbuffer` (the window's pixels) and `zbus` (D-Bus).
 
 ## ASIO
 

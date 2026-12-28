@@ -61,6 +61,18 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="1.0.5" date="2026-12-27">
+      <description>
+        <p>Cleaner sound when the pitch or the tempo changes: voices that slide or have vibrato, and notes close
+        together, keep their shape better. The rate alone, the exact way to tune to 432 Hz, now adds less than the
+        last bit of a 32-bit DAC. Changing the pitch takes about twice the processor it did, some 6 % of one core
+        with a CD's sample rate.</p>
+        <p>The limiter sees the peaks between samples much better: loud, bright music could pass its ceiling by up
+        to 1.7 dB, and now stays within 0.1 dB of it.</p>
+        <p>Security: on Linux, another program of the same computer could cut Sonkore off from the media keys and
+        the tray with a single D-Bus message (RUSTSEC-2026-0724).</p>
+      </description>
+    </release>
     <release version="1.0.4" date="2026-12-27">
       <description>
         <p>Every format is now decoded by Sonkore itself, with nothing else to install, on Windows too: Opus, HE-AAC,
