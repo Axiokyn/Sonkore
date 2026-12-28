@@ -53,7 +53,7 @@ struct Band {
     taps: Vec<f64>,
     reach: usize,
     window: Vec<f64>,
-    /// The same with the scale of the sum.
+    /// What the output is weighed with, with the scale of the sum.
     out_window: Vec<f64>,
     fourier: RealFft,
     time: Vec<f64>,
@@ -62,9 +62,8 @@ struct Band {
     thin: Vec<f64>,
     /// What makes a tone as loud here as in the other bands.
     level: f64,
-    /// The frequencies whose turns are decided here; in the others the
-    /// neighbour does, of those that have some share in the output.
-    owned: Range<usize>,
+    /// The frequencies with some share in the output, and the share.
+    used: Range<usize>,
     share: Vec<f64>,
     turn: Vec<C>,
     now: Vec<Vec<C>>,
@@ -124,11 +123,19 @@ impl Band {
         }
         let size = len / step;
         let fft = 2 * size;
-        let window: Vec<f64> =
-            (0..size).map(|i| 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / size as f64).cos()).collect();
+        // The source is seen through Hann's window with a quarter of what
+        // makes it Blackman's. Hann's side lobes let far notes into each
+        // other, and Blackman's lobe is so wide that notes side by side
+        // meet: at an octave up, 35 dB below them instead of 52.
+        let of = |i: usize, terms: [f64; 3]| {
+            let t = std::f64::consts::TAU * i as f64 / size as f64;
+            terms[0] - terms[1] * t.cos() + terms[2] * (2.0 * t).cos()
+        };
+        let window: Vec<f64> = (0..size).map(|i| of(i, [0.48, 0.5, 0.02])).collect();
+        let back: Vec<f64> = (0..size).map(|i| of(i, [0.5, 0.5, 0.0])).collect();
         let bins = fft / 2 + 1;
-        let squares: f64 = window.iter().map(|w| w * w).sum();
-        let scale = (hop / step) as f64 / squares / fft as f64;
+        let both: f64 = window.iter().zip(&back).map(|(w, b)| w * b).sum();
+        let scale = (hop / step) as f64 / both / fft as f64;
         // Between the samples that were kept, the filter fills in the rest.
         let scale = scale * step as f64;
         let spectra = || vec![vec![C::default(); bins]; channels];
@@ -138,13 +145,13 @@ impl Band {
             taps: low_pass(count, step),
             reach: count / 2,
             level: 1.0 / window.iter().sum::<f64>(),
-            out_window: window.iter().map(|w| w * scale).collect(),
+            out_window: back.iter().map(|w| w * scale).collect(),
             window,
             fourier: RealFft::new(fft),
             time: vec![0.0; fft],
             near: vec![0.0; if count > 0 { len + count } else { 0 }],
             thin: vec![0.0; if count > 0 { size } else { 0 }],
-            owned: 0..bins,
+            used: 0..bins,
             share: vec![1.0; bins],
             turn: vec![C::new(1.0, 0.0); bins],
             now: spectra(),
@@ -215,6 +222,43 @@ impl Band {
     }
 }
 
+/// A peak of a spectrum and all that is around it, up to the lowest points
+/// between it and the next ones.
+struct Tone {
+    first: usize,
+    peak: usize,
+    last: usize,
+}
+
+fn tones(loud: &[f64]) -> impl Iterator<Item = Tone> {
+    let mut next = 0;
+    std::iter::from_fn(move || {
+        if next >= loud.len() {
+            return None;
+        }
+        let first = next;
+        let mut peak = first;
+        while peak + 1 < loud.len() && loud[peak + 1] >= loud[peak] {
+            peak += 1;
+        }
+        let mut last = peak;
+        while last + 1 < loud.len() && loud[last + 1] < loud[last] {
+            last += 1;
+        }
+        next = last + 1;
+        Some(Tone { first, peak, last })
+    })
+}
+
+/// Turns a whole tone by the angle of `apart` (by nothing when it has none).
+fn together(tone: &mut [C], apart: C) {
+    let size = apart.norm();
+    if size > 1e-140 {
+        let by = apart * (1.0 / size);
+        tone.iter_mut().for_each(|t| *t = *t * by);
+    }
+}
+
 pub struct Vocoder {
     channels: usize,
     /// The longest window and the output hop, in frames.
@@ -225,6 +269,9 @@ pub struct Vocoder {
     /// From the lowest frequencies up, each with half the window of the one
     /// before.
     bands: Vec<Band>,
+    /// Where each band gives way to the next one: the first frequency both
+    /// have, the one half way and the last one, counted as the next one does.
+    meets: Vec<(usize, usize, usize)>,
 
     /// The source, per channel; `base` is the time of its first frame.
     input: Vec<Vec<f64>>,
@@ -248,8 +295,8 @@ pub struct Vocoder {
     /// The ear's band of each frequency.
     ear: Vec<u8>,
 
-    // What follows goes over the frequencies the bands own, one band after
-    // another: where two meet, the last of one is the first of the other.
+    // What follows goes over the frequencies the bands use, one band after
+    // another.
     /// The last frame's spectrum per channel, its centre and its angles.
     last: Vec<Vec<C>>,
     last_centre: i64,
@@ -274,7 +321,7 @@ impl Vocoder {
         // 70 from 450 Hz on and 35 from 2 kHz on.
         let octave = (rate as f64 / 46_000.0).log2().round().clamp(-3.0, 3.0).exp2();
         let limits = [(300.0, 600.0), (1500.0, 2500.0)].map(|(a, b)| (a / rate as f64, b / rate as f64));
-        Self::with_bands(channels, (6144.0 * octave) as usize, (512.0 * octave) as usize, &limits)
+        Self::with_bands(channels, (6144.0 * octave) as usize, (256.0 * octave) as usize, &limits)
     }
 
     /// `len` for the lowest frequencies, half as much from the first of
@@ -284,13 +331,12 @@ impl Vocoder {
         let mut bands: Vec<Band> =
             (0..=limits.len()).map(|b| Band::new(channels, len >> b, hop, limits.get(b).map(|l| l.1))).collect();
         let reach = bands.iter().map(|b| b.reach + b.len / 2).max().unwrap_or(0) as i64;
+        let mut meets = Vec::new();
         for (b, &(from, to)) in limits.iter().enumerate() {
             let above = |f: f64| {
                 let t = ((f - from) / (to - from)).clamp(0.0, 1.0);
                 0.5 - 0.5 * (std::f64::consts::PI * t).cos()
             };
-            // The same frequency in both, half way.
-            let meet = ((from + to) * 0.5 * (len >> b) as f64).round() as usize;
             for (band, low) in [(b, true), (b + 1, false)] {
                 let band = &mut bands[band];
                 let fft = band.time.len() * band.step;
@@ -299,10 +345,15 @@ impl Vocoder {
                     *share *= if low { 1.0 - above } else { above };
                 }
             }
-            bands[b].owned.end = 2 * meet + 1;
-            bands[b + 1].owned.start = meet;
+            // The same frequencies in both (every other one of the low band),
+            // and the one half way.
+            let at = |f: f64| (f * (len >> b) as f64).round() as usize;
+            let (from, to) = (at(from), at(to));
+            bands[b].used.end = 2 * to + 1;
+            bands[b + 1].used.start = from;
+            meets.push((from, at((limits[b].0 + limits[b].1) * 0.5), to));
         }
-        let bins = bands.iter().map(|b| b.owned.len()).sum();
+        let bins = bands.iter().map(|b| b.used.len()).sum();
         let spectra = || vec![vec![C::default(); bins]; channels];
         let mut this = Vocoder {
             channels,
@@ -310,6 +361,7 @@ impl Vocoder {
             hop,
             reach,
             bands,
+            meets,
             input: vec![Vec::new(); channels],
             base: 0,
             total: 0,
@@ -336,7 +388,7 @@ impl Vocoder {
         let onsets = Onsets::new(len / 6);
         for band in &this.bands {
             let fft = (band.time.len() * band.step) as f64;
-            this.ear.extend(band.owned.clone().map(|k| onsets.band(k as f64 / fft) as u8));
+            this.ear.extend(band.used.clone().map(|k| onsets.band(k as f64 / fft) as u8));
         }
         this.onsets = Some(onsets);
         this.clear();
@@ -466,7 +518,8 @@ impl Vocoder {
                     }
                 }
             }
-            self.share_turns(stretch);
+            self.agree();
+            self.hand_out();
         }
         self.held = held;
         for band in &mut self.bands {
@@ -505,42 +558,66 @@ impl Vocoder {
             for band in &mut self.bands {
                 band.spectrum(c, input, self.base, centre, before);
                 let from = if before { &band.before[c] } else { &band.now[c] };
-                for (to, from) in into[at..].iter_mut().zip(&from[band.owned.clone()]) {
+                for (to, from) in into[at..].iter_mut().zip(&from[band.used.clone()]) {
                     *to = *from * band.level;
                 }
-                at += band.owned.len();
+                at += band.used.len();
             }
         }
     }
 
-    /// Hands the turns to the bands. Where two of them share the output, both
-    /// turn as the one that decides says, or what they add up to would not be
-    /// the sound.
-    fn share_turns(&mut self, stretch: f64) {
+    /// Where two bands share a tone, both have to turn it alike, or what they
+    /// add up to would not be the sound. Only its peak tells: to the sides, a
+    /// tone that glides turns otherwise in a long window than in a short one,
+    /// each as its own shape asks for. So the whole tone is turned in one
+    /// band until it goes with the other, that is the one with the larger
+    /// share.
+    fn agree(&mut self) {
+        let mut low_at = 0;
+        for (b, &(from, half, to)) in self.meets.iter().enumerate() {
+            let (low, high) = (&self.bands[b].used, &self.bands[b + 1].used);
+            let high_at = low_at + low.len();
+            // Where the frequency `k` of the high band is in each one.
+            let (in_low, in_high) = (|k: usize| low_at + 2 * k - low.start, |k: usize| high_at + k - high.start);
+            let (split, turn, loud) = (high_at, &mut self.turn, &self.loud);
+            let (lows, highs) = turn.split_at_mut(split);
+            let (loud_low, loud_high) = loud.split_at(split);
+            let weight = |k: usize| (loud_low[in_low(k)] * loud_high[in_high(k) - split]).sqrt();
+            // The high band's tones below the half.
+            for tone in tones(&loud_high[in_high(from) - split..=in_high(to) - split]) {
+                if from + tone.peak >= half {
+                    break;
+                }
+                let mut apart = C::default();
+                for k in from + tone.first..=from + tone.last {
+                    apart = apart + lows[in_low(k)] * highs[in_high(k) - split].conj() * weight(k);
+                }
+                let first = in_high(from) - split;
+                together(&mut highs[first + tone.first..=first + tone.last], apart);
+            }
+            // The low band's ones above it.
+            for tone in tones(&loud_low[in_low(from)..=in_low(to)]) {
+                if 2 * from + tone.peak < 2 * half {
+                    continue;
+                }
+                let mut apart = C::default();
+                for k in (from + tone.first.div_ceil(2))..=(from + tone.last / 2) {
+                    apart = apart + highs[in_high(k) - split] * lows[in_low(k)].conj() * weight(k);
+                }
+                let first = in_low(from);
+                together(&mut lows[first + tone.first..=first + tone.last], apart);
+            }
+            low_at = high_at;
+        }
+    }
+
+    /// Hands the turns to the bands.
+    fn hand_out(&mut self) {
         let mut at = 0;
         for band in &mut self.bands {
-            let n = band.owned.len();
-            band.turn[band.owned.clone()].copy_from_slice(&self.turn[at..at + n]);
+            let n = band.used.len();
+            band.turn[band.used.clone()].copy_from_slice(&self.turn[at..at + n]);
             at += n;
-        }
-        for b in 1..self.bands.len() {
-            let (low, high) = self.bands.split_at_mut(b);
-            let (low, high) = (&mut low[b - 1], &mut high[0]);
-            for k in (0..high.owned.start).rev().take_while(|&k| high.share[k] > 0.0) {
-                high.turn[k] = low.turn[2 * k];
-            }
-            let mut k = low.owned.end;
-            while k + 1 < low.share.len() && low.share[k] > 0.0 {
-                // The high band has every other frequency of the low one's.
-                let mut across = [C::default()];
-                for s in &low.now {
-                    phase::add_product(&mut across, &s[k..k + 1], &s[k - 1..k]);
-                }
-                phase::scale_angles(&mut across, stretch - 1.0);
-                low.turn[k] = low.turn[k - 1] * across[0];
-                low.turn[k + 1] = high.turn[k.div_ceil(2)];
-                k += 2;
-            }
         }
     }
 
@@ -563,38 +640,41 @@ impl Vocoder {
         for s in &self.now {
             phase::add_product(&mut self.across[..bins - 1], &s[1..], &s[..bins - 1]);
         }
-        // The same frequency, in the window of one band and of the next.
-        let mut at = 0;
-        for band in &self.bands[..self.bands.len() - 1] {
-            at += band.owned.len();
-            self.across[at - 1] = C::new(1.0, 0.0);
-        }
         phase::scale_angles(&mut self.across, stretch - 1.0);
 
-        // After pure silence there is no last frame to follow: the loudest
-        // frequency leads all the others.
-        if self.last_loud.iter().all(|l| *l == 0.0)
-            && let Some(lead) = (0..bins).max_by(|a, b| self.loud[*a].total_cmp(&self.loud[*b]))
-        {
-            self.last_loud[lead] = f64::MIN_POSITIVE;
-        }
-        let (last, loud) = (&self.last_loud, &self.loud);
-        self.up[0] = last[0];
-        for k in 1..bins {
-            self.up[k] = last[k].max(self.up[k - 1].min(loud[k - 1]));
-        }
-        self.down[bins - 1] = last[bins - 1];
-        for k in (0..bins - 1).rev() {
-            self.down[k] = last[k].max(self.down[k + 1].min(loud[k + 1]));
-        }
-        for k in 1..bins {
-            if self.up[k] > last[k] && self.up[k] >= self.down[k] {
-                self.turn[k] = self.turn[k - 1] * self.across[k - 1];
+        let mut at = 0;
+        for band in &self.bands {
+            let bins = at..at + band.used.len();
+            at = bins.end;
+            let (last, loud, across) =
+                (&mut self.last_loud[bins.clone()], &self.loud[bins.clone()], &self.across[bins.clone()]);
+            let (up, down, turn) =
+                (&mut self.up[bins.clone()], &mut self.down[bins.clone()], &mut self.turn[bins.clone()]);
+            let bins = bins.len();
+            // After pure silence there is no last frame to follow: the
+            // loudest frequency leads all the others.
+            if last.iter().all(|l| *l == 0.0)
+                && let Some(lead) = (0..bins).max_by(|a, b| loud[*a].total_cmp(&loud[*b]))
+            {
+                last[lead] = f64::MIN_POSITIVE;
             }
-        }
-        for k in (0..bins - 1).rev() {
-            if self.down[k] > last[k] && self.down[k] > self.up[k] {
-                self.turn[k] = self.turn[k + 1] * self.across[k].conj();
+            up[0] = last[0];
+            for k in 1..bins {
+                up[k] = last[k].max(up[k - 1].min(loud[k - 1]));
+            }
+            down[bins - 1] = last[bins - 1];
+            for k in (0..bins - 1).rev() {
+                down[k] = last[k].max(down[k + 1].min(loud[k + 1]));
+            }
+            for k in 1..bins {
+                if up[k] > last[k] && up[k] >= down[k] {
+                    turn[k] = turn[k - 1] * across[k - 1];
+                }
+            }
+            for k in (0..bins - 1).rev() {
+                if down[k] > last[k] && down[k] > up[k] {
+                    turn[k] = turn[k + 1] * across[k].conj();
+                }
             }
         }
     }

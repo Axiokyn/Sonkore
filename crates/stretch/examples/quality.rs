@@ -7,6 +7,8 @@
 //! samples, how many times longer the sound gets and its new pitch.
 //!
 //! - **tones:** how far everything that is not the tones is below them (dB).
+//! - **voice:** the same for a voice that is steady, slides or has vibrato
+//!   (16 partials), once each partial is followed along its way.
 //! - **hits:** what comes more than 3 ms before a hit (its pre-echo), or
 //!   more than 12 ms after it, below the hit (dB).
 //! - **far from hits:** the same from 10 ms before it: closer, the hit
@@ -216,15 +218,70 @@ fn clean(y: &[f64], hz: &[f64]) -> f64 {
         return f64::NAN;
     }
     let from = (y.len() - n) / 2;
-    let s = power(&y[from..from + n], &|t| {
-        0.35875 - 0.48829 * t.cos() + 0.14128 * (2.0 * t).cos() - 0.01168 * (3.0 * t).cos()
-    });
+    // Kaiser's window for 170 dB: any that lets more through hides the answer.
+    let i0 = |x: f64| {
+        (1..80)
+            .fold((1.0, 1.0), |(sum, term), k| {
+                let term = term * (x / 2.0 / k as f64).powi(2);
+                (sum + term, term)
+            })
+            .0
+    };
+    let s = power(&y[from..from + n], &|t| i0(22.0 * (1.0 - (t / std::f64::consts::PI - 1.0).powi(2)).max(0.0).sqrt()));
     let (mut tone, mut rest) = (0.0, 0.0);
     for (k, p) in s.iter().enumerate().skip(15) {
         let f = k as f64 * RATE / n as f64;
         if hz.iter().any(|c| (f - c).abs() < 5.0) { tone += p } else { rest += p }
     }
     10.0 * (tone / rest.max(1e-300)).log10()
+}
+
+/// The turns of a voice's first partial, at a time in seconds.
+type Turns = fn(f64) -> f64;
+
+const PARTIALS: usize = 16;
+
+fn voice(turns: Turns, seconds: f64) -> Vec<f64> {
+    (0..(seconds * RATE) as usize)
+        .map(|i| {
+            let t = turns(i as f64 / RATE);
+            let partial = |p: f64| 0.1 / p.sqrt() * (TAU * (t * p + 0.13 * p * p)).sin();
+            (1..=PARTIALS).map(|p| partial(p as f64)).sum()
+        })
+        .collect()
+}
+
+/// All that is not the voice's partials, below them (dB).
+fn voice_clean(y: &[f64], turns: Turns, pitch: f64, tempo: f64) -> f64 {
+    const N: usize = 4096;
+    const HOP: usize = 256;
+    // The first half window goes at its own pace.
+    let late = 3072.0 * (1.0 - tempo / pitch) / tempo;
+    let turns: Vec<f64> = (0..y.len()).map(|i| turns((i as f64 + late) / RATE * tempo) * pitch / tempo).collect();
+    let window: Vec<f64> = (0..N).map(|i| (1.0 - (TAU * i as f64 / N as f64).cos()) * 2.0 / N as f64).collect();
+    let mut rest = y.to_vec();
+    for p in 1..=PARTIALS {
+        let wave: Vec<(f64, f64)> = turns.iter().map(|t| (TAU * (t * p as f64).fract()).sin_cos()).collect();
+        // How loud it is, and how late, every so often; in between, a line.
+        let found: Vec<(f64, f64)> = (0..y.len().saturating_sub(N))
+            .step_by(HOP)
+            .map(|from| {
+                let part = y[from..from + N].iter().zip(&window).zip(&wave[from..]);
+                part.fold((0.0, 0.0), |(a, b), ((y, w), (s, c))| (a + y * w * s, b + y * w * c))
+            })
+            .collect();
+        for (f, two) in found.windows(2).enumerate() {
+            for i in 0..HOP {
+                let t = i as f64 / HOP as f64;
+                let at = f * HOP + N / 2 + i;
+                let between = |a: f64, b: f64| a + (b - a) * t;
+                rest[at] -= between(two[0].0, two[1].0) * wave[at].0 + between(two[0].1, two[1].1) * wave[at].1;
+            }
+        }
+    }
+    let middle = 2 * N..y.len() - 2 * N;
+    let power = |x: &[f64]| x[middle.clone()].iter().map(|v| v * v).sum::<f64>();
+    10.0 * (power(y) / power(&rest)).log10()
 }
 
 /// What is far from where the hits fall (from `before` them to `after`, in
@@ -389,6 +446,8 @@ fn main() {
         ("chord", vec![220.0, 277.18, 329.63, 440.0]),
         ("wide chord", vec![55.0, 110.0, 523.25, 2093.0, 6271.9]),
         ("low chord", vec![82.41, 110.0, 138.59, 164.81]),
+        ("close chord", vec![466.16, 523.25, 587.33, 659.26]),
+        ("high close chord", vec![1975.5, 2093.0, 2349.3, 2637.0]),
     ] {
         let x = tones(&hz, 5.0);
         for (semi, tempo) in cases {
@@ -396,6 +455,20 @@ fn main() {
             let x = x.clone();
             let measure = move |e| clean(&run(e, &x, semi, tempo).0, &want);
             rows.push((format!("{name}: pitch {semi} tempo {tempo}"), Box::new(measure)));
+        }
+    }
+    let voices: [(&str, Turns); 5] = [
+        ("steady", |t| 220.0 * t),
+        ("slide", |t| 150.0 * t + 20.0 * t * t),
+        ("vibrato", |t| 220.0 * t - 220.0 * 0.02 / (TAU * 5.5) * (TAU * 5.5 * t).cos()),
+        ("deep vibrato", |t| 330.0 * t - 330.0 * 0.04 / (TAU * 6.0) * (TAU * 6.0 * t).cos()),
+        ("low", |t| 98.0 * t - 98.0 * 0.01 / (TAU * 5.0) * (TAU * 5.0 * t).cos()),
+    ];
+    for (name, turns) in voices {
+        for (semi, tempo) in cases {
+            let measure =
+                move |e| voice_clean(&run(e, &voice(turns, 4.0), semi, tempo).0, turns, (semi / 12.0f64).exp2(), tempo);
+            rows.push((format!("{name} voice: pitch {semi} tempo {tempo}"), Box::new(measure)));
         }
     }
     // A wood block, gone in 4 ms, and a drum, in 50.

@@ -16,12 +16,13 @@ use sonkore_dsp::test_signals::{self, DsdModulator, TestSignal};
 #[test]
 fn limiter_passes_quiet_audio_untouched() {
     let mut l = Limiter::new(44100, 2, -1.0);
-    let x: Vec<f64> = noise(2 * 20_000, 1).iter().map(|v| v * 0.5).collect();
+    // White noise: between the samples it is much louder than in them.
+    let x: Vec<f64> = noise(2 * 20_000, 1).iter().map(|v| v * 0.25).collect();
     let mut out = vec![0.0; x.len()];
     let n = l.process(&x, &mut out);
     assert_eq!(l.lookahead(), 66); // 1.5 ms at 44.1 kHz
     let la = l.delay();
-    assert_eq!(la, 66 + 6); // and half the true-peak interpolator
+    assert_eq!(la, 66 + 24); // and half the true-peak interpolator
     assert_eq!(n, 20_000 - la);
     assert_eq!(l.latency(), la);
     assert_eq!(&out[..n * 2], &x[..n * 2]); // bit for bit, delayed
@@ -56,10 +57,61 @@ fn limiter_keeps_the_true_peak_under_the_ceiling() {
             "limiter at {rate} Hz, ceiling {ceiling} dBTP: input true peak {:.3}, output {tp:.4} (limit {limit:.4})",
             true_peak(&x, 2, rate)
         );
-        // The samples wait for the interpolated peaks (6 frames behind, the
+        // The samples wait for the interpolated peaks (24 frames behind, the
         // interpolator's centre): the ceiling holds to a thousandth of a dB
         // (the recorded reference, gain 6 frames early, to a few hundredths).
         assert!(tp <= limit * 1.0001, "true peak {tp} over {limit}");
+    }
+}
+
+/// The peak of the sound between the samples, looked at with a finer and
+/// longer interpolator than the limiter's own.
+fn real_peak(x: &[f64]) -> f64 {
+    use std::f64::consts::PI;
+    const HALF: usize = 48;
+    let sinc = |t: f64| if t == 0.0 { 1.0 } else { (PI * t).sin() / (PI * t) };
+    // Blackman's window.
+    let window = |t: f64| 0.42 + 0.5 * (PI * t).cos() + 0.08 * (2.0 * PI * t).cos();
+    let rows: Vec<Vec<f64>> = (0..16)
+        .map(|m| {
+            (1..=2 * HALF)
+                .map(|i| {
+                    let t = i as f64 - HALF as f64 - m as f64 / 16.0;
+                    sinc(t) * window(t / HALF as f64)
+                })
+                .collect()
+        })
+        .collect();
+    let at = |w: &[f64], r: &Vec<f64>| r.iter().zip(w).map(|(a, b)| a * b).sum::<f64>().abs();
+    x.windows(2 * HALF).flat_map(|w| rows.iter().map(move |r| at(w, r))).fold(0.0, f64::max)
+}
+
+#[test]
+fn limiter_sees_the_peaks_between_the_samples() {
+    // High tones whose peaks fall between the samples, and noise clipped as
+    // loud masters are.
+    let mut signals: Vec<(String, Vec<f64>)> = [(11_025.0, 0.125), (14_700.0, 0.25), (17_640.0, 0.05)]
+        .iter()
+        .map(|&(hz, turn)| {
+            let x = |i: usize| 1.5 * (std::f64::consts::TAU * (hz * i as f64 / 44100.0 + turn)).sin();
+            let ends = |i: usize| (i.min(6000 - i) as f64 / 1500.0).min(1.0);
+            (format!("{hz} Hz"), (0..6000).map(|i| x(i) * ends(i)).collect())
+        })
+        .collect();
+    let mut low = 0.0;
+    let mut clipped = noise(30_000, 9);
+    for v in &mut clipped {
+        low += 0.25 * (*v - low);
+        *v = (5.0 * low).clamp(-0.99, 0.99);
+    }
+    signals.push(("clipped noise".into(), clipped));
+    for (name, x) in signals.into_iter().rev() {
+        let mut l = Limiter::new(44100, 1, -1.0);
+        let mut y = vec![0.0; x.len()];
+        let n = l.process(&x, &mut y);
+        let over = 20.0 * real_peak(&y[..n]).log10() + 1.0;
+        println!("{name}: {:.2} dB in, {over:+.2} dB over the ceiling", 20.0 * real_peak(&x).log10());
+        assert!(over < 0.15, "{name}: {over:.2} dB over the ceiling");
     }
 }
 

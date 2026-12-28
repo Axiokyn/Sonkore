@@ -280,6 +280,7 @@ There is no decoder but these: nothing is loaded from the system. What Sonkore d
 - **Curves:** those of the Audio EQ Cookbook's analog filters (`exact::Shape`), the same ones the interface draws.
 - **Sections** (`exact::design`): 1 to 3 per band, their poles and zeros fitted to the curve up to 20/44.1 of the sample rate; from there to half the rate only held near it. A plain second-order section is up to 6 dB off at 18 kHz (44.1 kHz).
   - Measured over 60,000 random bands (10 Hz–22 kHz, Q 0.1–30, ±24 dB, 8–768 kHz): 99.9 % within 0.01 dB. Only shelves of Q > 15 above half the sample rate go past 0.05 dB.
+  - Its rounding is below −210 dB, and its phase that of the analog filter but for a delay under 3 µs, equal for every frequency (5° at worst at 44.1 kHz, 0.2° at 96 kHz): `tests/purity.rs`.
   - About 0.12 ms per band. Only the bands that changed are designed again.
 - **Graphic mode:** 10 bands at {31.25, 62.5, 125, 250, 500, 1k, 2k, 4k, 8k, 16k}, Q 1.41421356237.
   - Engine gains are solved with 5 Newton steps (inverse overlap matrix), each clamped ±36.
@@ -316,8 +317,9 @@ Stereo only.
 
 **Limiter**
 
-- True peak with 4× oversampling, 12 taps per phase, Blackman sinc. 1 phase at ≥ 352.8 kHz.
-- Look-ahead 1.5 ms (sliding minimum plus box average), release 50 ms. Below 352.8 kHz the samples wait 6 more frames (half the interpolator), so an inter-sample peak is seen before its frames leave: isolated overs stay under the ceiling (they passed it by up to 0.16 dB at 44.1 kHz).
+- True peak with 8× oversampling (4× from 176.4 kHz, none from 352.8 kHz), 48 taps per phase, Kaiser sinc (β 3.5). With 4× and 12 taps, loud and bright music came out up to 1.7 dB over the ceiling; now 0.1 dB at worst.
+- Look-ahead 1.5 ms (sliding minimum plus box average), release 50 ms. Below 352.8 kHz the samples wait 24 more frames (half the interpolator), so an inter-sample peak is seen before its frames leave.
+- Cost: 0.5 % of a core at 48 kHz stereo.
 - One gain for all channels; exactly 1.0 below the ceiling.
 - Ceiling [-6, 0] dBTP, default -1.
 
@@ -331,24 +333,33 @@ Stereo only.
 - Enabled defaults to off. Neutral is an exact `==`. Speed = tempo × rate. Built lazily, freed when neutral.
 - `Stage` is what the engine uses: it counts the source frames still inside, so the position shown is that of what is heard. The work is `Shifter`'s, all in f64.
 - The time is stretched by pitch / tempo with a phase vocoder, and the result read at pitch × rate by a resampler. Rate alone only resamples; tempo alone only stretches.
-- Vocoder: three windows at once, one for each range, at 44.1 / 48 kHz (doubled with each octave of rate): 6144 frames up to 300–600 Hz, 3072 up to 1.5–2.5 kHz, 1536 above. Low notes are close together and need a long window to be told apart; high ones need to be in time. FFT of twice the window, a hop of 512 frames. The two low ranges read one of every 16 and every 4 frames through a 120 dB filter, which gives the same at a fraction of the cost.
+- Vocoder: three windows at once, one for each range, at 44.1 / 48 kHz (doubled with each octave of rate): 6144 frames up to 300–600 Hz, 3072 up to 1.5–2.5 kHz, 1536 above. Low notes are close together and need a long window to be told apart; high ones need to be in time. FFT of twice the window, a hop of 256 frames. The two low ranges read one of every 16 and every 4 frames through a 120 dB filter, which gives the same at a fraction of the cost.
+- The source is seen through Hann's window with a quarter of what makes it Blackman's (0.48, 0.5, 0.02), and the output is weighed with Hann's. Pure Blackman is up to 13 dB cleaner on a steady voice, but notes side by side meet: at an octave up, 35 dB below them instead of 52.
 - The phase advance of each frequency is measured, not estimated: from a second spectrum of the source taken exactly one hop before.
-- The phases of neighbouring frequencies are kept together from each peak outwards (phase-gradient integration: Průša & Holighaus, "Phase Vocoder Done Right", 2017), also from one window to the next, which keeps attacks sharp and voices close. The turn between neighbours is folded to ± a quarter, so the side lobes' changes of sign stay as they are.
+- The phases of neighbouring frequencies are kept together from each peak outwards (phase-gradient integration: Průša & Holighaus, "Phase Vocoder Done Right", 2017), which keeps attacks sharp and voices close. The turn between neighbours is folded to ± a quarter, so the side lobes' changes of sign stay as they are.
+- Where two windows meet, each finds its own phases and then whole tones (a peak and all around it) of one are turned to agree with the other: the longer window leads below the half of the crossing, the shorter one above. Copying the phase frequency by frequency was right only at the peak: a voice that slid through 450 Hz or 2 kHz left residues at −40 dB, now −72.
 - Attacks are not stretched. `onsets.rs` finds where a band of the ear becomes louder than it was in the last tenth of a second; from 52 ms before that moment to 52 ms after it the source goes by at its own pace, and the bands that began take the phase of the source. The attack comes out as it was, at its time in the new tempo; what is between attacks makes up for it.
 - After pure silence there is no frame before to follow: the loudest frequency leads the others.
 - Every channel turns by the same angle: the stereo image does not move.
-- Resampler: windowed sinc evaluated for each frame (Kaiser, 160 dB), so any ratio is exact and changes without a click.
-- Cost with stereo, on one core of a desktop computer: 3.6 % at 44.1 kHz, 9 % at 192 kHz; a large pitch rise costs as many times more as the frequency rises.
+- Resampler: windowed sinc evaluated for each frame (Kaiser, 200 dB, 192 zero crossings to each side; quintic between the rows of its table), so any ratio is exact and changes without a click. The rate alone leaves nothing above −199 dB, less than the last bit of a 32-bit device, and is flat to 20.5 kHz at 44.1 kHz.
+- Cost with stereo, on one core of a desktop computer: 6 % at 44.1 kHz, 16 % at 192 kHz (the rate alone, 1.3 and 1.8 %); a large pitch rise costs as many times more as the frequency rises.
 - Measured by `cargo run --profile fast -p sonkore-stretch --example quality` (dB of the wanted sound over everything else):
 
 | Between −2 and +4 semitones, tempo 0.8 to 1.5 | dB |
 |---|---|
-| One tone | 89–111 |
-| A chord | 62–83 |
-| A low chord, its notes 28 Hz apart | 54–90 |
-| A chord over six octaves | 73–84 |
+| One tone | 133–136 |
+| A chord | 68–91 |
+| A low chord, its notes 28 Hz apart | 54–109 |
+| A chord over six octaves | 81–91 |
+| Notes a tone apart, around 500 Hz / 2 kHz | 60–92 / 52–71 |
+| A voice of 16 partials: steady / sliding | 65–77 / 51–72 |
+| The same with vibrato of 2 %: at −0.32 semitones / the rest | 58 / 27–49 |
 | Separate high hits, from 3 ms before them | 66–80 |
-| Separate bass drum hits, from 10 ms before them | 61–84 |
+| Separate bass drum hits, from 10 ms before them | 64–82 |
+
+- A pitch without its speed can't be exact: what a moving voice does inside a window is spread over it. For a new tuning (432 Hz) the rate is the exact way: it is 1.8 % slower, as a turntable would be.
+
+**What the chain adds** (`crates/engine/tests/purity.rs`): a tone from a file through the engine, at 24 bits, with the volume, the equalizer, the limiter, a conversion to 48 or 192 kHz, the rate or the pitch at 432 Hz, or several at once: all that comes out besides the tone is the dither's own noise, −144.5 dB, to 0.1 dB.
 
 **Resampler** (`crates/dsp/src/resampler.rs`, `polyphase.rs`)
 

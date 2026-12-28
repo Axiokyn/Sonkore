@@ -51,20 +51,22 @@ fn clean(y: &[f64], hz: &[f64]) -> f64 {
     let n = 32768;
     let from = (y.len() - n) / 2;
     let mut fft = RealFft::new(n);
-    let t: Vec<f64> = y[from..from + n]
-        .iter()
-        .enumerate()
-        .map(|(i, v)| {
-            let t = TAU * i as f64 / n as f64;
-            v * (0.35875 - 0.48829 * t.cos() + 0.14128 * (2.0 * t).cos() - 0.01168 * (3.0 * t).cos())
-        })
-        .collect();
+    // Kaiser's window for 170 dB: any that lets more through hides the answer.
+    let i0 = |x: f64| {
+        let term = |last: &mut f64, k: i32| {
+            *last *= (x / 2.0 / k as f64).powi(2);
+            Some(*last)
+        };
+        1.0 + (1..80).scan(1.0, term).sum::<f64>()
+    };
+    let window = |i: usize| i0(22.0 * (1.0 - (2.0 * i as f64 / n as f64 - 1.0).powi(2)).sqrt());
+    let t: Vec<f64> = y[from..from + n].iter().enumerate().map(|(i, v)| v * window(i)).collect();
     let mut s = fft.spectrum();
     fft.forward(&t, &mut s);
     let (mut tone, mut rest) = (0.0, 0.0);
     for (k, z) in s.iter().enumerate().skip(8) {
         let f = k as f64 * RATE as f64 / n as f64;
-        if hz.iter().any(|c| (f - c).abs() < 9.0) { tone += z.norm_sqr() } else { rest += z.norm_sqr() }
+        if hz.iter().any(|c| (f - c).abs() < 10.0) { tone += z.norm_sqr() } else { rest += z.norm_sqr() }
     }
     10.0 * (tone / rest).log10()
 }
@@ -85,10 +87,12 @@ fn a_tone_stays_a_tone() {
     {
         let pitch = (semitones / 12.0).exp2();
         for (hz, least) in [
-            (vec![997.0], 85.0),
-            (vec![110.0, 523.25, 2093.0, 6271.9], 75.0),
+            (vec![997.0], 125.0),
+            (vec![110.0, 523.25, 2093.0, 6271.9], 80.0),
             // Low notes close together, as a left hand plays them.
-            (vec![82.41, 110.0, 138.59, 164.81], 33.0),
+            (vec![82.41, 110.0, 138.59, 164.81], 40.0),
+            // Notes next to each other, where the windows are shorter.
+            (vec![466.16, 523.25, 587.33, 659.26], 48.0),
         ] {
             let y = run(&tones(&hz, 200_000), 1, pitch, tempo, 1.0);
             let want: Vec<f64> = hz.iter().map(|f| f * pitch).collect();
@@ -98,7 +102,66 @@ fn a_tone_stays_a_tone() {
     }
 }
 
-/// The rate alone is a resampling: the exact sine, to 150 dB.
+/// How far below the voice is all that is not its partials (dB), when the
+/// first one's phase, in turns, is `phase` at each frame.
+fn besides(y: &[f64], phase: &dyn Fn(f64) -> f64, partials: usize) -> f64 {
+    const N: usize = 4096;
+    const HOP: usize = 256;
+    let window: Vec<f64> = (0..N).map(|i| (1.0 - (TAU * i as f64 / N as f64).cos()) * 2.0 / N as f64).collect();
+    let turns: Vec<f64> = (0..y.len()).map(|i| phase(i as f64)).collect();
+    let mut rest = y.to_vec();
+    for p in 1..=partials {
+        let wave: Vec<(f64, f64)> = turns.iter().map(|t| (TAU * (t * p as f64).fract()).sin_cos()).collect();
+        // How loud it is, and how late, every so often; in between, a line.
+        let found: Vec<(f64, f64)> = (0..y.len() - N)
+            .step_by(HOP)
+            .map(|from| {
+                let part = y[from..from + N].iter().zip(&window).zip(&wave[from..]);
+                part.fold((0.0, 0.0), |(a, b), ((y, w), (s, c))| (a + y * w * s, b + y * w * c))
+            })
+            .collect();
+        for (f, two) in found.windows(2).enumerate() {
+            for i in 0..HOP {
+                let t = i as f64 / HOP as f64;
+                let at = f * HOP + N / 2 + i;
+                let between = |a: f64, b: f64| a + (b - a) * t;
+                rest[at] -= between(two[0].0, two[1].0) * wave[at].0 + between(two[0].1, two[1].1) * wave[at].1;
+            }
+        }
+    }
+    let middle = 2 * N..y.len() - 2 * N;
+    20.0 * (rms(&y[middle.clone()]) / rms(&rest[middle])).log10()
+}
+
+/// Voices are never still: a note that slides, through where one window
+/// gives way to the next, and one with vibrato.
+#[test]
+fn a_voice_that_moves_stays_whole() {
+    let rate = RATE as f64;
+    let slide = |i: f64| 150.0 * i / rate + 40.0 * (i / rate).powi(2);
+    let vibrato = |i: f64| 220.0 * i / rate - 220.0 * 0.02 / (TAU * 5.5) * (TAU * 5.5 * i / rate).cos();
+    let voices: [(&str, &dyn Fn(f64) -> f64, [f64; 2]); 2] =
+        [("slide", &slide, [66.0, 59.0]), ("vibrato", &vibrato, [56.0, 40.0])];
+    for (name, phase, least) in voices {
+        let x: Vec<f64> = (0..90_000)
+            .map(|i| {
+                let turns = phase(i as f64);
+                (1..=16)
+                    .map(|p| 0.1 / (p as f64).sqrt() * (TAU * (turns * p as f64 + 0.13 * (p * p) as f64)).sin())
+                    .sum()
+            })
+            .collect();
+        for (semitones, least) in [-0.3177f64, 2.0].into_iter().zip(least) {
+            let pitch = (semitones / 12.0).exp2();
+            // (The first half window goes at its own pace.)
+            let late = 3072.0 * (1.0 - 1.0 / pitch);
+            let got = besides(&run(&x, 1, pitch, 1.0, 1.0), &|i| phase(i + late) * pitch, 16);
+            assert!(got > least, "{name} by {semitones} semitones: {got:.1} dB");
+        }
+    }
+}
+
+/// The rate alone is a resampling: the exact sine, to 195 dB.
 #[test]
 fn the_rate_only_resamples() {
     for (rate, hz) in [(1.0595, 997.0), (0.9, 12_345.0), (1.7, 9000.0), (0.982, 19_500.0), (3.2, 4000.0)] {
@@ -108,7 +171,7 @@ fn the_rate_only_resamples() {
             .enumerate()
             .map(|(i, v)| (v - 0.5 * (TAU * hz * (i + 2000) as f64 * rate / RATE as f64).sin()).abs())
             .fold(0.0, f64::max);
-        assert!(20.0 * (worst / 0.5).log10() < -150.0, "rate {rate}, {hz} Hz: {:.1} dB", 20.0 * (worst / 0.5).log10());
+        assert!(20.0 * (worst / 0.5).log10() < -195.0, "rate {rate}, {hz} Hz: {:.1} dB", 20.0 * (worst / 0.5).log10());
     }
     // What does not fit under the new Nyquist does not fold back.
     let y = run(&tones(&[18_000.0], 60_000), 1, 1.0, 1.0, 1.3);

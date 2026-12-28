@@ -1,15 +1,15 @@
 //! Resampling by a ratio that may change at any moment: a Kaiser-windowed
 //! sinc read at fractional positions, in f64.
 //!
-//! The kernel is ~160 dB down from the lower Nyquist on and flat to 0.917
+//! The kernel is ~200 dB down from the lower Nyquist on and flat to 0.93
 //! of it ([`Resample::new`] keeps the transition's width in hertz at higher
 //! rates, so it is shorter there). Going up in speed stretches the kernel, so what
 //! would fold back is gone before it can.
 //!
 //! The kernel is tabulated once, [`FINE`] points per zero crossing. For the
 //! ratio in use, a table of rows (one per fraction of a sample, [`PHASES`]
-//! of them) is read from it; each output frame blends four rows with a cubic
-//! (185 dB down). Speeds up to 1 share the same table: only faster ones
+//! of them) is read from it; each output frame blends six rows with a quintic
+//! (more than 250 dB down). Speeds up to 1 share the same table: only faster ones
 //! rebuild it.
 
 /// Points of the kernel per zero crossing.
@@ -17,7 +17,7 @@ const FINE: usize = 512;
 /// Rows per input frame while the kernel is not stretched.
 const PHASES: usize = 256;
 /// Side lobes (dB) of the Kaiser window.
-const ATTENUATION: f64 = 160.0;
+const ATTENUATION: f64 = 200.0;
 /// Frames already read that are kept: a longer kernel (a sudden higher
 /// speed) looks further back.
 const KEPT: usize = 4096;
@@ -27,10 +27,10 @@ const SLACK: usize = 8192;
 pub struct Resample {
     /// Zero crossings at each side of the kernel.
     half: usize,
-    /// h(u) for u = 0 to `half`, plus what the cubic reads past the end.
+    /// h(u) for u = 0 to `half`, plus what the quintic reads past the end.
     kernel: Vec<f64>,
     step: f64,
-    /// The table: `rows + 3` rows of `taps` (the first one is the row -1).
+    /// The table: `rows + 5` rows of `taps` (the first one is the row -2).
     table: Vec<f64>,
     taps: usize,
     rows: usize,
@@ -65,28 +65,35 @@ fn beyond(edge: f64, inside: Option<&f64>) -> f64 {
     inside.map_or(0.0, |x| 2.0 * edge - x)
 }
 
-/// The cubic through four points at -1, 0, 1 and 2.
-fn cubic(t: f64) -> [f64; 4] {
-    let (a, b, c) = (t + 1.0, t - 1.0, t - 2.0);
-    [-t * b * c / 6.0, a * b * c / 2.0, -a * t * c / 2.0, a * t * b / 6.0]
+/// The quintic through six points at -2 to 3.
+fn quintic(t: f64) -> [f64; 6] {
+    let [a, b, c, d, e] = [t + 2.0, t + 1.0, t - 1.0, t - 2.0, t - 3.0];
+    [
+        -b * t * c * d * e / 120.0,
+        a * t * c * d * e / 24.0,
+        -a * b * c * d * e / 12.0,
+        a * b * t * d * e / 12.0,
+        -a * b * t * c * e / 24.0,
+        a * b * t * c * d / 120.0,
+    ]
 }
 
 impl Resample {
     pub fn new(rate: u32, channels: usize) -> Resample {
-        // 128 crossings at 44.1 and 48 kHz, half at twice the rate…
+        // 192 crossings at 44.1 and 48 kHz, half at twice the rate…
         let half = if rate <= 50_000 {
-            128
+            192
         } else if rate <= 100_000 {
-            64
+            96
         } else {
-            32
+            48
         };
         let beta = 0.1102 * (ATTENUATION - 8.7);
         // Its transition ends at Nyquist.
         let width = (ATTENUATION - 8.0) / (2.285 * std::f64::consts::PI * 2.0 * half as f64);
         let cut = 1.0 - width / 2.0;
         let i0 = bessel(beta);
-        let kernel = (0..half * FINE + 4)
+        let kernel = (0..half * FINE + 6)
             .map(|i| {
                 let u = i as f64 / FINE as f64;
                 let w = (1.0 - (u / half as f64).powi(2)).max(0.0).sqrt();
@@ -132,13 +139,12 @@ impl Resample {
     fn at_kernel(&self, u: f64) -> f64 {
         let x = u.abs() * FINE as f64;
         let i = x as usize;
-        if i + 2 >= self.kernel.len() {
+        if i + 3 >= self.kernel.len() {
             return 0.0;
         }
-        let w = cubic(x - i as f64);
         // Even around 0.
-        let before = if i == 0 { self.kernel[1] } else { self.kernel[i - 1] };
-        w[0] * before + w[1] * self.kernel[i] + w[2] * self.kernel[i + 1] + w[3] * self.kernel[i + 2]
+        let near = |k: usize| self.kernel[(i + k).abs_diff(2)];
+        quintic(x - i as f64).iter().enumerate().map(|(k, w)| w * near(k)).sum()
     }
 
     fn build(&mut self, stretch: f64) {
@@ -147,8 +153,8 @@ impl Resample {
         self.rows = ((PHASES as f64 / stretch).ceil() as usize).max(8);
         let mut table = std::mem::take(&mut self.table);
         table.clear();
-        for r in 0..self.rows + 3 {
-            let f = (r as f64 - 1.0) / self.rows as f64;
+        for r in 0..self.rows + 5 {
+            let f = (r as f64 - 2.0) / self.rows as f64;
             let start = table.len();
             let mut sum = 0.0;
             for i in 0..self.taps {
@@ -261,9 +267,9 @@ impl Resample {
     fn frame(&mut self, out: &mut Vec<f64>) {
         let x = self.part * self.rows as f64;
         let r = (x as usize).min(self.rows - 1);
-        let w = cubic(x - r as f64);
+        let w = quintic(x - r as f64);
         let n = self.taps;
-        blend(&mut self.row, &self.table[r * n..(r + 4) * n], w);
+        blend(&mut self.row, &self.table[r * n..(r + 6) * n], w);
         let first = self.at + 1 - n / 2;
         for input in &self.input {
             let mut sum = 0.0;
@@ -289,14 +295,16 @@ impl Resample {
 }
 
 vectorised! {
-    /// `out` = four rows of its length, one after the other, weighed.
-    pub fn blend(out: &mut [f64], rows: &[f64], w: [f64; 4]) {
+    /// `out` = six rows of its length, one after the other, weighed.
+    pub fn blend(out: &mut [f64], rows: &[f64], w: [f64; 6]) {
         let n = out.len();
         let (a, rest) = rows.split_at(n);
         let (b, rest) = rest.split_at(n);
-        let (c, d) = rest.split_at(n);
-        for ((((o, a), b), c), d) in out.iter_mut().zip(a).zip(b).zip(c).zip(d) {
-            *o = w[0] * a + w[1] * b + w[2] * c + w[3] * d;
+        let (c, rest) = rest.split_at(n);
+        let (d, rest) = rest.split_at(n);
+        let (e, f) = rest.split_at(n);
+        for ((((((o, a), b), c), d), e), f) in out.iter_mut().zip(a).zip(b).zip(c).zip(d).zip(e).zip(f) {
+            *o = w[0] * a + w[1] * b + w[2] * c + w[3] * d + w[4] * e + w[5] * f;
         }
     }
 }

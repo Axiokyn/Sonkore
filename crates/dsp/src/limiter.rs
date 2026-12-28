@@ -4,8 +4,9 @@
 //! is brought down to it, instead of being clipped at full scale by the
 //! quantiser.
 //!
-//! * The peak is the true peak (ITU-R BS.1770: 4× oversampled with a 48-tap
-//!   windowed-sinc interpolator), so the waveform the DAC reconstructs
+//! * The peak is the true peak (as in ITU-R BS.1770, but 8× oversampled and
+//!   with a 384-tap windowed-sinc interpolator: with its 4× and 48 taps, loud,
+//!   clipped music went up to 0.7 dB over the ceiling unseen), so the waveform the DAC reconstructs
 //!   between the samples stays under the ceiling too (-1 dBTP by default,
 //!   EBU R128's ceiling). At 352.8 kHz and above the samples themselves are
 //!   taken as the true peak.
@@ -23,47 +24,55 @@
 //!   0.16 dB above the ceiling at 44.1 kHz.
 //! * Below the ceiling the gain is exactly 1.0 and the samples pass through
 //!   untouched (a multiplication by 1.0 is exact), delayed by
-//!   [`Limiter::delay`] frames (`lookahead`, + 6 below 352.8 kHz).
+//!   [`Limiter::delay`] frames (`lookahead`, + 24 below 352.8 kHz).
 //!
 //! The arithmetic otherwise follows the recorded reference operation for
 //! operation. Nothing allocates after [`Limiter::setup`]:
 //! [`Limiter::process`] and [`Limiter::flush`] write into the caller's slice.
+
+use crate::polyphase::{bessel_i0, sinc};
 
 /// The most channels a limiter takes (the engine's limit).
 pub const MAX_CHANNELS: usize = 8;
 
 pub const LOOKAHEAD_SECONDS: f64 = 0.0015;
 pub const RELEASE_SECONDS: f64 = 0.05;
-pub const OVERSAMPLE: usize = 4;
-/// 12 taps per phase: 48 taps in all.
-pub const TAPS_PER_PHASE: usize = 12;
+pub const OVERSAMPLE: usize = 8;
+/// 48 taps per phase: 384 taps in all.
+pub const TAPS_PER_PHASE: usize = 48;
 
 /// The ceiling's range and default in dBTP (the controller's clamp).
 pub const CEILING_MIN_DB: f64 = -6.0;
 pub const CEILING_MAX_DB: f64 = 0.0;
 pub const CEILING_DEFAULT_DB: f64 = -1.0;
 
-/// The 4× windowed-sinc interpolator (Blackman window), 12 taps per phase:
-/// the BS.1770 true-peak measurement filter, each phase scaled to unity gain.
+/// The windowed-sinc interpolator (Kaiser window; its reach is what
+/// keeps it right close to half the rate, where clipping leaves a lot): the phase `p` gives the sound `p` eighths of a frame
+/// before the sample `TAPS_PER_PHASE / 2` frames back (the phase 0 is that
+/// sample itself). Each phase has unity gain.
 fn interpolator() -> [f64; OVERSAMPLE * TAPS_PER_PHASE] {
     const TOTAL: usize = OVERSAMPLE * TAPS_PER_PHASE;
-    let pi = std::f64::consts::PI;
+    const HALF: f64 = (TAPS_PER_PHASE / 2) as f64;
     let mut taps = [0.0; TOTAL];
-    let centre = (TOTAL - 1) as f64 / 2.0;
-    let mut sum = 0.0;
     for (i, tap) in taps.iter_mut().enumerate() {
-        let x = (i as f64 - centre) / OVERSAMPLE as f64;
-        let sinc = if x == 0.0 { 1.0 } else { (pi * x).sin() / (pi * x) };
-        let w = 0.42 - 0.5 * (2.0 * pi * i as f64 / (TOTAL - 1) as f64).cos()
-            + 0.08 * (4.0 * pi * i as f64 / (TOTAL - 1) as f64).cos();
-        *tap = sinc * w;
-        sum += *tap;
+        let x = i as f64 / OVERSAMPLE as f64 - HALF;
+        *tap = sinc(x) * bessel_i0(3.5 * (1.0 - (x / HALF).powi(2)).max(0.0).sqrt());
     }
-    for t in taps.iter_mut() {
-        // Unity gain per phase: DC through each phase sums to 1.
-        *t *= OVERSAMPLE as f64 / sum;
+    for phase in 0..OVERSAMPLE {
+        let sum: f64 = taps[phase..].iter().step_by(OVERSAMPLE).sum();
+        taps[phase..].iter_mut().step_by(OVERSAMPLE).for_each(|t| *t /= sum);
     }
     taps
+}
+
+/// One of how many phases a rate needs: eighths of a frame up to 96 kHz, the
+/// same time at twice the rate, and none from 352.8 kHz on.
+fn phases_every(rate: u32) -> usize {
+    match rate {
+        ..176_400 => 1,
+        ..352_800 => 2,
+        _ => OVERSAMPLE,
+    }
 }
 
 /// `std::max(a, b)`: `b` only when `a < b` (the reference's order, kept for
@@ -80,7 +89,7 @@ fn min(a: f64, b: f64) -> f64 {
 }
 
 /// One interleaved block's true peak (linear), as the limiter measures it:
-/// always interpolated 4×, whatever the rate.
+/// always interpolated, whatever the rate.
 pub fn true_peak(input: &[f64], channels: usize, _sample_rate: u32) -> f64 {
     let taps = interpolator();
     let mut hist = [[0.0f64; TAPS_PER_PHASE]; MAX_CHANNELS];
@@ -115,14 +124,16 @@ pub struct Limiter {
     ceiling_db: f64,
     ceiling: f64,
     lookahead: usize,
-    /// 1 at rates >= 352.8 kHz: the samples are the true peak there.
-    phases: usize,
+    /// One of how many of the interpolator's phases are looked at
+    /// ([`phases_every`]).
+    every: usize,
     /// How far behind the input the interpolated peaks are (TAPS_PER_PHASE /
     /// 2, 0 with one phase): the samples are delayed by `lookahead + late`.
     late: usize,
     release_coef: f64,
-    /// The interpolator by phase: `phase_taps[p][k]` = tap `p + k * OVERSAMPLE`.
-    phase_taps: [[f64; TAPS_PER_PHASE]; OVERSAMPLE],
+    /// The interpolator by tap, all the phases of each one together (they are
+    /// added up at once): `taps[k][p]` = tap `p + k * OVERSAMPLE`.
+    taps: [[f64; OVERSAMPLE]; TAPS_PER_PHASE],
     /// Per channel, the last TAPS_PER_PHASE inputs: a ring written twice (at
     /// p and p + TAPS_PER_PHASE), so the newest-last window is always the
     /// contiguous run (p, p + TAPS_PER_PHASE].
@@ -155,10 +166,10 @@ impl Default for Limiter {
             ceiling_db: CEILING_DEFAULT_DB,
             ceiling: 1.0,
             lookahead: 0,
-            phases: OVERSAMPLE,
+            every: 1,
             late: 0,
             release_coef: 0.0,
-            phase_taps: [[0.0; TAPS_PER_PHASE]; OVERSAMPLE],
+            taps: [[0.0; OVERSAMPLE]; TAPS_PER_PHASE],
             history: [[0.0; 2 * TAPS_PER_PHASE]; MAX_CHANNELS],
             history_pos: 0,
             delay: Vec::new(),
@@ -192,14 +203,9 @@ impl Limiter {
         self.channels = channels;
         self.lookahead = 8usize.max((LOOKAHEAD_SECONDS * sample_rate as f64).round() as usize);
         self.release_coef = 1.0 - (-1.0 / (RELEASE_SECONDS * sample_rate as f64)).exp();
-        self.phases = if sample_rate >= 352_800 { 1 } else { OVERSAMPLE };
-        self.late = if self.phases > 1 { TAPS_PER_PHASE / 2 } else { 0 };
-        let taps = interpolator();
-        for (p, phase) in self.phase_taps.iter_mut().enumerate() {
-            for (k, t) in phase.iter_mut().enumerate() {
-                *t = taps[p + k * OVERSAMPLE];
-            }
-        }
+        self.every = phases_every(sample_rate);
+        self.late = if self.every < OVERSAMPLE { TAPS_PER_PHASE / 2 } else { 0 };
+        self.taps.as_flattened_mut().copy_from_slice(&interpolator());
         self.delay = vec![0.0; self.delay() * channels];
         self.boxes = vec![1.0; self.lookahead];
         // One more than the window: the new entry goes in before the oldest
@@ -280,8 +286,8 @@ impl Limiter {
         if peak > self.ceiling { self.ceiling / peak } else { 1.0 }
     }
 
-    /// The true peak `late` frames back: the samples then and the three
-    /// interpolated values the centred interpolator gives around them, then
+    /// The true peak `late` frames back: the samples then and what
+    /// the interpolator gives between them and the ones before, then
     /// the sliding minimum of the target gain over the next `lookahead` frames.
     #[inline]
     fn push_frame(&mut self, frame: &[f64]) {
@@ -295,12 +301,16 @@ impl Limiter {
             // input k frames back.
             let w: &[f64; TAPS_PER_PHASE] = hist[pos + 1..pos + 1 + TAPS_PER_PHASE].try_into().unwrap();
             peak = max(peak, w[TAPS_PER_PHASE - 1 - self.late].abs());
-            for taps in &self.phase_taps[1..self.phases] {
-                let mut acc = 0.0;
-                for k in 0..TAPS_PER_PHASE {
-                    acc += taps[k] * w[TAPS_PER_PHASE - 1 - k];
+            if self.every < OVERSAMPLE {
+                let mut between = [0.0; OVERSAMPLE];
+                for (taps, x) in self.taps.iter().zip(w.iter().rev()) {
+                    for (sum, t) in between.iter_mut().zip(taps) {
+                        *sum += t * x;
+                    }
                 }
-                peak = max(peak, acc.abs());
+                for v in between[self.every..].iter().step_by(self.every) {
+                    peak = max(peak, v.abs());
+                }
             }
         }
         self.history_pos = if pos + 1 == TAPS_PER_PHASE { 0 } else { pos + 1 };
@@ -468,7 +478,7 @@ mod tests {
         let taps = interpolator();
         let la = 8usize.max((LOOKAHEAD_SECONDS * rate as f64).round() as usize);
         let release = 1.0 - (-1.0 / (RELEASE_SECONDS * rate as f64)).exp();
-        let phases = if rate >= 352_800 { 1 } else { OVERSAMPLE };
+        let every = phases_every(rate);
         let ceiling = 10f64.powf(ceiling_db.clamp(CEILING_MIN_DB, CEILING_MAX_DB) / 20.0);
         let frames = x.len() / channels;
         let delay = la + late;
@@ -480,7 +490,7 @@ mod tests {
             let mut peak = 0.0;
             for c in 0..channels {
                 peak = max(peak, at(i, late, c).abs());
-                for phase in 1..phases {
+                for phase in (every..OVERSAMPLE).step_by(every) {
                     let mut acc = 0.0;
                     for k in 0..TAPS_PER_PHASE {
                         acc += taps[phase + k * OVERSAMPLE] * at(i, k, c);
