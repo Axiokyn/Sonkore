@@ -972,7 +972,7 @@ checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
 name = "sonkore"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "axiokyn-base",
  "axiokyn-gui",
@@ -995,32 +995,32 @@ dependencies = [
 
 [[package]]
 name = "sonkore-aac"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "sonkore-fft",
 ]
 
 [[package]]
 name = "sonkore-ac3"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "sonkore-fft",
 ]
 
 [[package]]
 name = "sonkore-core"
-version = "1.0.5"
+version = "1.0.6"
 
 [[package]]
 name = "sonkore-dsd"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "sonkore-lossless",
 ]
 
 [[package]]
 name = "sonkore-dsp"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "sonkore-core",
  "sonkore-fft",
@@ -1029,14 +1029,14 @@ dependencies = [
 
 [[package]]
 name = "sonkore-dts"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "sonkore-fft",
 ]
 
 [[package]]
 name = "sonkore-engine"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "alsa",
  "libc",
@@ -1052,7 +1052,7 @@ dependencies = [
 
 [[package]]
 name = "sonkore-eq"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "libc",
  "serde_json",
@@ -1063,18 +1063,18 @@ dependencies = [
 
 [[package]]
 name = "sonkore-fft"
-version = "1.0.5"
+version = "1.0.6"
 
 [[package]]
 name = "sonkore-hdcd"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "md-5",
 ]
 
 [[package]]
 name = "sonkore-library"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "axiokyn-base",
  "axiokyn-kit",
@@ -1088,11 +1088,11 @@ dependencies = [
 
 [[package]]
 name = "sonkore-lossless"
-version = "1.0.5"
+version = "1.0.6"
 
 [[package]]
 name = "sonkore-media"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "sonkore-aac",
  "sonkore-ac3",
@@ -1107,25 +1107,25 @@ dependencies = [
 
 [[package]]
 name = "sonkore-mp3"
-version = "1.0.5"
+version = "1.0.6"
 
 [[package]]
 name = "sonkore-musepack"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "sonkore-mp3",
 ]
 
 [[package]]
 name = "sonkore-opus"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "sonkore-fft",
 ]
 
 [[package]]
 name = "sonkore-platform"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "alsa-sys",
  "axiokyn-base",
@@ -1138,14 +1138,14 @@ dependencies = [
 
 [[package]]
 name = "sonkore-stretch"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "sonkore-fft",
 ]
 
 [[package]]
 name = "sonkore-ui"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "axiokyn-gui",
  "axiokyn-gui-build",
@@ -1153,14 +1153,14 @@ dependencies = [
 
 [[package]]
 name = "sonkore-vorbis"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "sonkore-fft",
 ]
 
 [[package]]
 name = "sonkore-wma"
-version = "1.0.5"
+version = "1.0.6"
 dependencies = [
  "sonkore-fft",
 ]

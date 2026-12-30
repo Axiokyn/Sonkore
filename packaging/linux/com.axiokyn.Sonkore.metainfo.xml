@@ -61,6 +61,18 @@
     <control>pointing</control>
   </supports>
   <releases>
+    <release version="1.0.6" date="2026-12-30">
+      <description>
+        <p>Right click on a song, in the full window and in the mini player: play it next, show it in its folder or
+        copy its path. Settings › Appearance starts with what is the same in every window, and under it what the full
+        view and the mini player have each of their own.</p>
+        <p>Sonkore is now built with the Axiokyn SDK, its own engine shared with other apps: it looks the same and
+        takes up half the space. The window and its sliders move more smoothly when the processor draws them, and
+        dragging the position no longer holds up the window.</p>
+        <p>Fixes: on KDE, a window that was moved could leave a line under it; the visualizer moves as soon as it is
+        chosen.</p>
+      </description>
+    </release>
     <release version="1.0.5" date="2026-12-27">
       <description>
         <p>Cleaner sound when the pitch or the tempo changes: voices that slide or have vibrato, and notes close
