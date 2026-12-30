@@ -115,8 +115,7 @@ pub fn retry_delay(r: &Response, attempt: u32, max: u32) -> Option<Duration> {
 
 /// sha1(key) as hex, its first 24 characters.
 pub fn hash_of(key: &str) -> String {
-    let hex = sha1_smol::Sha1::from(key.as_bytes()).digest().to_string();
-    hex[..24].to_string()
+    sonkore_core::sha1::hex(key.as_bytes())[..24].to_string()
 }
 
 /// Lucene query text: quotes and backslashes would change its meaning.
@@ -438,7 +437,8 @@ fn reason(r: &Response) -> String {
 
 /// Percent-encodes a query value.
 fn encode(v: &str) -> String {
-    percent_encoding::utf8_percent_encode(v, percent_encoding::NON_ALPHANUMERIC).to_string()
+    let one = |b: u8| if b.is_ascii_alphanumeric() { char::from(b).to_string() } else { format!("%{b:02X}") };
+    v.bytes().map(one).collect()
 }
 
 /// The lookup worker: MusicBrainz searches one at a time, paced; the

@@ -3,5 +3,9 @@
 
 fn main() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    sonkore_gui_build::build(&root.join("crates/app/ui/main.ui"), &root.join("i18n"));
+    axiokyn_gui_build::build(&axiokyn_gui_build::Sources {
+        main: root.join("crates/app/ui/main.ui"),
+        i18n: vec![root.join("i18n")],
+        ..Default::default()
+    });
 }

@@ -486,14 +486,12 @@ impl Http for FakeHttp {
         if url == "https://coverartarchive.org/release/r2/front-500" {
             // Noisy enough not to compress below 256 bytes, mostly blue.
             let mut seed = 1u32;
-            let img = image::RgbImage::from_fn(40, 40, |_, _| {
+            let mut noise = || {
                 seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
-                image::Rgb([(seed >> 24) as u8 / 8, (seed >> 16) as u8 / 8, 255])
-            });
-            let mut png = Vec::new();
-            image::DynamicImage::ImageRgb8(img)
-                .write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-                .unwrap();
+                [(seed >> 24) as u8 / 8, (seed >> 16) as u8 / 8, 255, 255]
+            };
+            let pixels: Vec<u8> = (0..40 * 40).flat_map(|_| noise()).collect();
+            let png = axiokyn_base::png::write(40, 40, &pixels);
             return Response { status: 200, retry_after: None, body: png };
         }
         Response { status: 404, retry_after: None, body: Vec::new() }
@@ -538,8 +536,8 @@ fn online_covers_with_a_fake_network() {
     // The cover loader uses it for a track without art of its own.
     sonkore_library::covers::set_online_lookup(Some(lookup.clone()));
     let cover = sonkore_library::covers::load_cover(&track, 32, 4).unwrap();
-    assert_eq!(cover.dimensions(), (32, 32));
-    assert_eq!(cover.get_pixel(16, 16)[2], 255);
+    assert_eq!((cover.width, cover.height), (32, 32));
+    assert_eq!(cover.rgba[(16 * 32 + 16) * 4..][..4][2], 255);
     sonkore_library::covers::set_online_lookup(None);
     assert!(art.cache_bytes() > 0);
     art.clear_cache();
@@ -587,8 +585,8 @@ fn corpus_tags_of_every_format() {
     assert!(metadata::read(&f("empty.flac")).is_none());
     // Covers: the front picture of a FLAC with two, and folder images.
     let front = metadata::embedded_cover(&s(&c.join("Music/Artist A/2019 - Album One/02 - Song 2.flac")));
-    let img = image::load_from_memory(&front).unwrap();
-    assert_eq!((img.width(), img.height()), (600, 400));
+    let img = axiokyn_base::picture::read(&front).unwrap();
+    assert_eq!((img.width, img.height), (600, 400));
     assert!(metadata::folder_cover(&s(&c.join("Music/Artist A/2019 - Album One"))).unwrap().ends_with("Folder.JPG"));
     assert!(sonkore_library::covers::load_cover(&f("vorbis.ogg"), 100, 0).is_some());
 }

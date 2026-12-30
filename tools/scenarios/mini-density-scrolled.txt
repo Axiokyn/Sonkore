@@ -8,8 +8,8 @@
 # the top and the bug did not show.
 prepare python3 {repo}/tools/many-tracks.py --library {rt}/p
 setting library/rescanOnStartup=true
-screen 2546 4200
-setting widgets/windows/settings=@Size(920 2700)
+screen 2546 6200
+setting widgets/windows/settings=@Size(920 3700)
 setting appearance/language=es
 setting ui/compactPlaylist=true
 setting appearanceCompact/values="{\"listDensity\":\"spacious\"}"
@@ -61,31 +61,9 @@ focus last
 wait 0.8
 click 365 67              # Appearance
 wait 0.8
-click 260 176             # Mini player
+click 260 2270            # Mini player
 wait 0.5
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wait 0.5
-click 460 2380            # List density: List
+click 460 3338            # List density: List
 saved appearanceCompact/values~listDensity\W+list\W
 state density=list
 focus main
@@ -94,7 +72,7 @@ state mini-gap=0
 state mini-scroll>700
 capture list
 focus last
-click 340 2380            # Compact
+click 340 3338            # Compact
 saved appearanceCompact/values~listDensity\W+compact\W
 state density=compact
 focus main

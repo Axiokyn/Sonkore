@@ -99,13 +99,13 @@ pub fn capture(window: &PictureWindow, path: &str) {
 }
 
 fn save(buffer: &[PicturePixel], pw: u32, ph: u32, path: &str) {
-    let mut img = image::RgbaImage::new(pw, ph);
-    for (i, p) in buffer.iter().enumerate() {
+    let mut rgba = Vec::with_capacity(buffer.len() * 4);
+    for p in buffer {
         let a = p.alpha as u32;
         let un = |c: u8| if a == 0 { 0 } else { ((c as u32 * 255 + a / 2) / a).min(255) as u8 };
-        img.put_pixel(i as u32 % pw, i as u32 / pw, image::Rgba([un(p.red), un(p.green), un(p.blue), p.alpha]));
+        rgba.extend([un(p.red), un(p.green), un(p.blue), p.alpha]);
     }
-    img.save(path).expect("png");
+    std::fs::write(path, axiokyn_base::png::write(pw, ph, &rgba)).expect("png");
 }
 
 fn pointer_events(window: &PictureWindow, events: &str) {

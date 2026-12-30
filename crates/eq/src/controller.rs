@@ -13,10 +13,9 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 
-use regex::Regex;
 use serde_json::{Map, Value, json};
+use sonkore_core::documents::granted_name;
 use sonkore_core::settings::Settings;
 
 use crate::apo;
@@ -704,15 +703,13 @@ impl EqController {
     /// granted without it: when `…/doc/<id>/<name>.<ext>` cannot be created,
     /// `…/doc/<id>/<name>` is tried.
     pub fn export_file(&self, path: &Path) -> io::Result<()> {
-        static SUFFIXED: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new(r"^(/run/(?:user/[0-9]+|flatpak)/doc/[^/]+/[^/]+)\.[^./]+$").unwrap());
         let text = self.export_text();
         match fs::write(path, &text) {
             Ok(()) => Ok(()),
             Err(e) => {
                 let p = path.to_string_lossy();
-                match SUFFIXED.captures(&p) {
-                    Some(m) => fs::write(&m[1], &text),
+                match granted_name(&p) {
+                    Some(granted) => fs::write(granted, &text),
                     None => Err(e),
                 }
             }

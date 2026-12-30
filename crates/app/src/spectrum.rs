@@ -67,12 +67,20 @@ pub struct View {
     pub meter: crate::paint::SpectrumMeter,
     pub last: Option<std::time::Instant>,
     pub timer: gui::Timer,
+    /// The engine keeps what it plays for it (set_analysis).
+    pub fed: bool,
     /// The playing bars' clock.
     pub clock: std::time::Instant,
 }
 
 impl Default for View {
     fn default() -> Self {
-        View { meter: Default::default(), last: None, timer: Default::default(), clock: std::time::Instant::now() }
+        View {
+            meter: Default::default(),
+            last: None,
+            timer: Default::default(),
+            fed: false,
+            clock: std::time::Instant::now(),
+        }
     }
 }

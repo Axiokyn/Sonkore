@@ -4,8 +4,8 @@
     tools/frame-times.py APP [OTHER...] [--scale 150] [--ui-scale 1.1] [--only NAME...] [--rounds N]
 
 Each build goes through the same movements (tools/ui-live.py, one at a time so
-they do not disturb each other) with SONKORE_FRAME_STATS on. "whole" repaints
-everything in each frame (SONKORE_FULL_REPAINT): it is the cost of the
+they do not disturb each other) with AXIOKYN_FRAME_STATS on. "whole" repaints
+everything in each frame (AXIOKYN_FULL_REPAINT): it is the cost of the
 painting itself. Always compare release builds with release builds.
 """
 import argparse, os, re, subprocess, sys, tempfile
@@ -20,9 +20,9 @@ ROWS = "".join(f"move {600 + i % 3 * 40} {113 + i * 53 % 640}\nwait 0.03\n" for 
 WAYS = {
     "still": ("wait 1\ncpu still 4\nsh python3 {repo}/tools/memory.py {pid} still > {mem}\n", {}),
     "playing": (PLAY + "cpu playing 5\nsh python3 {repo}/tools/memory.py {pid} playing > {mem}\n", {}),
-    "playing whole": (PLAY + "cpu playing 5\n", {"SONKORE_FULL_REPAINT": "1"}),
+    "playing whole": (PLAY + "cpu playing 5\n", {"AXIOKYN_FULL_REPAINT": "1"}),
     "scrolling": (SETTINGS + TURNS(460, 500, 40), {}),
-    "scrolling whole": (SETTINGS + TURNS(460, 500, 40), {"SONKORE_FULL_REPAINT": "1"}),
+    "scrolling whole": (SETTINGS + TURNS(460, 500, 40), {"AXIOKYN_FULL_REPAINT": "1"}),
     "over the rows": (ROWS, {}),
 }
 
@@ -36,7 +36,7 @@ def measure(app, way, scale, ui_scale):
         f.write_text("windows 1\n" + steps.replace("{mem}", str(told)))
         r = subprocess.run(
             [sys.executable, ROOT / "tools/ui-live.py", "--app", app, "--scales", str(scale), "--ui-scale", str(ui_scale), f],
-            capture_output=True, text=True, env={**os.environ, "SONKORE_FRAME_STATS": "1", **env})
+            capture_output=True, text=True, env={**os.environ, "AXIOKYN_FRAME_STATS": "1", **env})
         if r.returncode:
             sys.exit(r.stdout[-1500:])
         logs = sorted((ROOT / "target/ui-live").glob(f"{name}-*/app.log"), key=lambda p: p.stat().st_mtime)

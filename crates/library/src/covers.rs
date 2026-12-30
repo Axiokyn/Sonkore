@@ -4,14 +4,13 @@
 //! internet (OnlineArt, asked for when there is nothing on disk).
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::io::Cursor;
 use std::path::Path;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage};
+use axiokyn_base::picture::{self, Picture};
 
 use crate::metadata;
 
@@ -32,22 +31,19 @@ fn online_cover(path: &str) -> Option<String> {
     f(path)
 }
 
-/// Decodes an image with its EXIF orientation applied (setAutoTransform).
-fn decode(bytes: Vec<u8>) -> Option<DynamicImage> {
-    let reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?;
-    let mut decoder = reader.into_decoder().ok()?;
-    let orientation = decoder.orientation().ok();
-    let mut img = DynamicImage::from_decoder(decoder).ok()?;
-    if let Some(o) = orientation {
-        img.apply_orientation(o);
-    }
-    Some(img)
+/// The pixels a cover can have (some 7000 × 7000). They come in files from
+/// anywhere, where a few bytes can say that there are many more: one of 343
+/// took 1.4 GB.
+const MOST_PIXELS: u64 = 50_000_000;
+
+fn read(file: &[u8]) -> Option<Picture> {
+    picture::read_within(file, MOST_PIXELS)
 }
 
-fn load_source(path: &str) -> Option<DynamicImage> {
+fn load_source(path: &str) -> Option<Picture> {
     let embedded = metadata::embedded_cover(path);
     if !embedded.is_empty()
-        && let Some(img) = decode(embedded)
+        && let Some(img) = read(&embedded)
     {
         return Some(img);
     }
@@ -57,26 +53,67 @@ fn load_source(path: &str) -> Option<DynamicImage> {
         None => ".".to_string(),
     };
     let file = metadata::folder_cover(&dir).or_else(|| online_cover(path))?;
-    decode(std::fs::read(file).ok()?)
+    read(&std::fs::read(file).ok()?)
 }
 
 /// The centre square of `source` at side × side, corners rounded. Cut
 /// first, then scaled: a long thin picture is never scaled whole.
-fn square_cover(source: &DynamicImage, side: u32, radius: u32) -> RgbaImage {
-    let (w, h) = (source.width(), source.height());
-    let cut = w.min(h).max(1);
-    let centre = source.crop_imm((w - cut.min(w)) / 2, (h - cut.min(h)) / 2, cut, cut);
-    let mut square = centre.resize_exact(side, side, image::imageops::FilterType::Triangle).to_rgba8();
+fn square_cover(source: &Picture, side: u32, radius: u32) -> Picture {
+    let (w, h, side) = (source.width as usize, source.height as usize, side as usize);
+    let cut = w.min(h);
+    let (left, top) = ((w - cut) / 2, (h - cut) / 2);
+    // The same both ways: it is a square.
+    let shares = shares(cut, side);
+    let mut rgba = Vec::with_capacity(side * side * 4);
+    let mut row = vec![[0f32; 4]; cut];
+    for (from, by) in &shares {
+        row.fill([0.0; 4]);
+        for (y, by) in by.iter().enumerate() {
+            let line = &source.rgba.as_chunks::<4>().0[(top + from + y) * w + left..][..cut];
+            for (sum, pixel) in row.iter_mut().zip(line) {
+                for (sum, v) in sum.iter_mut().zip(pixel) {
+                    *sum += *v as f32 * by;
+                }
+            }
+        }
+        for (from, by) in &shares {
+            let mut sum = [0f32; 4];
+            for (pixel, by) in row[*from..].iter().zip(by) {
+                for (sum, v) in sum.iter_mut().zip(pixel) {
+                    *sum += v * by;
+                }
+            }
+            rgba.extend(sum.map(|v| v.round() as u8));
+        }
+    }
+    let mut square = Picture { width: side as u32, height: side as u32, rgba };
     if radius > 0 {
         round_corners(&mut square, radius as f32);
     }
     square
 }
 
+/// For each of `to` pixels, the first of `from` it is made of and how much of
+/// each: the nearer the more (a triangle as wide as what it covers, or as two
+/// pixels when it grows).
+fn shares(from: usize, to: usize) -> Vec<(usize, Vec<f32>)> {
+    let step = from as f32 / to as f32;
+    let wide = step.max(1.0);
+    let one = |i: usize| {
+        let middle = (i as f32 + 0.5) * step;
+        let first = ((middle - wide).floor().max(0.0) as usize).min(from - 1);
+        let last = ((middle + wide).ceil() as usize).clamp(first + 1, from);
+        let near = |k: usize| (1.0 - ((k as f32 + 0.5 - middle) / wide).abs()).max(0.0);
+        let all: f32 = (first..last).map(near).sum();
+        (first, (first..last).map(|k| near(k) / all).collect())
+    };
+    (0..to).map(one).collect()
+}
+
 /// Antialiased rounded corners: each corner pixel keeps the part of it
 /// inside the circle (4 × 4 samples).
-fn round_corners(img: &mut RgbaImage, r: f32) {
-    let (w, h) = (img.width(), img.height());
+fn round_corners(img: &mut Picture, r: f32) {
+    let (w, h) = (img.width, img.height);
     let span = r.ceil() as u32;
     for y in 0..h {
         for x in 0..w {
@@ -98,15 +135,15 @@ fn round_corners(img: &mut RgbaImage, r: f32) {
                     }
                 }
             }
-            let p = img.get_pixel_mut(x, y);
-            p[3] = ((p[3] as u32 * inside + 8) / 16) as u8;
+            let alpha = &mut img.rgba[(y * w + x) as usize * 4 + 3];
+            *alpha = ((*alpha as u32 * inside + 8) / 16) as u8;
         }
     }
 }
 
 /// A track's cover, square, `side` pixels (8–2048), corners rounded by
 /// `radius`; None when there is none. Safe from any thread.
-pub fn load_cover(path: &str, side: u32, radius: u32) -> Option<RgbaImage> {
+pub fn load_cover(path: &str, side: u32, radius: u32) -> Option<Picture> {
     let side = side.clamp(8, 2048);
     let source = load_source(path)?;
     Some(square_cover(&source, side, radius.min(side / 2)))
@@ -114,34 +151,26 @@ pub fn load_cover(path: &str, side: u32, radius: u32) -> Option<RgbaImage> {
 
 /// A cache of decoded covers bounded in bytes, by `path@<side>r<radius>`.
 struct Lru {
-    map: HashMap<String, Arc<RgbaImage>>,
+    map: HashMap<String, Arc<Picture>>,
     order: VecDeque<String>,
     bytes: usize,
     max: usize,
 }
 
 impl Lru {
-    fn get(&mut self, k: &str) -> Option<Arc<RgbaImage>> {
-        let hit = self.map.get(k)?.clone();
-        if let Some(i) = self.order.iter().position(|o| o == k) {
-            let key = self.order.remove(i).unwrap();
-            self.order.push_back(key);
-        }
-        Some(hit)
-    }
-    fn remove(&mut self, k: &str) -> Option<Arc<RgbaImage>> {
+    fn remove(&mut self, k: &str) -> Option<Arc<Picture>> {
         let v = self.map.remove(k)?;
-        self.bytes -= v.as_raw().len().max(1);
+        self.bytes -= v.rgba.len().max(1);
         self.order.retain(|o| o != k);
         Some(v)
     }
-    fn insert(&mut self, k: String, v: Arc<RgbaImage>) {
-        let cost = (v.as_raw().len()).max(1);
+    fn insert(&mut self, k: String, v: Arc<Picture>) {
+        let cost = v.rgba.len().max(1);
         if cost > self.max {
             return;
         }
         if let Some(old) = self.map.insert(k.clone(), v) {
-            self.bytes -= old.as_raw().len().max(1);
+            self.bytes -= old.rgba.len().max(1);
             self.order.retain(|o| o != &k);
         }
         self.bytes += cost;
@@ -151,7 +180,7 @@ impl Lru {
                 break;
             };
             if let Some(v) = self.map.remove(&oldest) {
-                self.bytes -= v.as_raw().len().max(1);
+                self.bytes -= v.rgba.len().max(1);
             }
         }
     }
@@ -159,7 +188,7 @@ impl Lru {
         let gone: Vec<String> = self.map.keys().filter(|k| !keep(k)).cloned().collect();
         for k in gone {
             if let Some(v) = self.map.remove(&k) {
-                self.bytes -= v.as_raw().len().max(1);
+                self.bytes -= v.rgba.len().max(1);
             }
             self.order.retain(|o| o != &k);
         }
@@ -252,7 +281,7 @@ impl CoverCache {
     /// (the interface keeps its own copy, in its own format; kept here too,
     /// every cover seen stayed in memory twice). Else None, and it is
     /// decoded (once) unless known to be missing.
-    pub fn take(&self, path: &str, side: u32, radius: u32) -> Option<Arc<RgbaImage>> {
+    pub fn take(&self, path: &str, side: u32, radius: u32) -> Option<Arc<Picture>> {
         if path.is_empty() || side == 0 {
             return None;
         }
@@ -279,36 +308,6 @@ impl CoverCache {
             thread::sleep(Duration::from_millis(1));
         }
         std::mem::take(&mut self.state.lock().unwrap().arrived)
-    }
-
-    /// The cover decoded here and now:
-    /// `id` is `r<radius>/<percent-encoded path>` (or a bare encoded path),
-    /// "?v=N" after it ignored; `requested` the larger side wanted (512
-    /// without one). A missing cover is a 1 × 1 transparent image.
-    pub fn request(&self, id: &str, requested: Option<u32>) -> Arc<RgbaImage> {
-        let mut radius = 0u32;
-        let mut encoded = id;
-        if let Some(rest) = id.strip_prefix('r')
-            && let Some(slash) = rest.find('/')
-            && let Ok(r) = rest[..slash].parse::<u32>()
-            && slash > 0
-        {
-            radius = r;
-            encoded = &rest[slash + 1..];
-        }
-        if let Some(q) = encoded.rfind('?') {
-            encoded = &encoded[..q];
-        }
-        let path = percent_encoding::percent_decode_str(encoded).decode_utf8_lossy().into_owned();
-        let side = requested.unwrap_or(512).clamp(8, 2048);
-        let radius = radius.min(side / 2);
-        let k = key(&path, side, radius);
-        if let Some(hit) = self.state.lock().unwrap().lru.get(&k) {
-            return hit;
-        }
-        let image = Arc::new(load_cover(&path, side, radius).unwrap_or_else(|| RgbaImage::new(1, 1)));
-        self.state.lock().unwrap().lru.insert(k, image.clone());
-        image
     }
 
     /// Lets go of what was kept for tracks `keep` refuses (no longer in the
@@ -339,40 +338,58 @@ impl CoverCache {
 
 /// Whether a cover file can be decoded (for tools).
 pub fn decodes(path: &Path) -> bool {
-    std::fs::read(path).ok().and_then(decode).is_some()
+    std::fs::read(path).ok().is_some_and(|file| read(&file).is_some())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// Each column of the colour `of` gives.
+    fn picture(width: u32, height: u32, of: impl Fn(u32) -> [u8; 4]) -> Picture {
+        let row: Vec<u8> = (0..width).flat_map(of).collect();
+        Picture { width, height, rgba: row.repeat(height as usize) }
+    }
+
+    #[test]
+    fn a_cover_of_too_many_pixels_is_not_read() {
+        // A GIF of 35 bytes, 7000 pixels high and as wide as it says.
+        let gif = |wide: u16| {
+            let mut file = b"GIF89a\0\0\x58\x1b\0\0\0,\0\0\0\0\x01\0\x01\0\0\x02\x02\x44\x01\0;".to_vec();
+            file[6..8].copy_from_slice(&wide.to_le_bytes());
+            file
+        };
+        assert_eq!(read(&gif(7000)).map(|p| (p.width, p.height)), Some((7000, 7000)));
+        assert!(read(&gif(7200)).is_none());
+    }
+
     #[test]
     fn centre_square_cut_before_scaling() {
         // 30 × 10: blue sides, the red centre square. Scaled whole first,
         // the blue ran into the square's edges (and a 3000 × 10 picture
         // became 153600 × 512 on the way).
-        let mut img = RgbaImage::from_pixel(30, 10, image::Rgba([0, 0, 255, 255]));
-        for y in 0..10 {
-            for x in 10..20 {
-                img.put_pixel(x, y, image::Rgba([255, 0, 0, 255]));
-            }
+        let red = [255, 0, 0, 255];
+        let img = picture(30, 10, |x| if (10..20).contains(&x) { red } else { [0, 0, 255, 255] });
+        for side in [8, 25] {
+            let sq = square_cover(&img, side, 0);
+            assert_eq!((sq.width, sq.height, sq.rgba.len()), (side, side, (side * side * 4) as usize));
+            assert!(sq.rgba.as_chunks().0.iter().all(|p| *p == red), "{side}");
         }
-        let sq = square_cover(&DynamicImage::ImageRgba8(img), 8, 0);
-        assert_eq!(sq.dimensions(), (8, 8));
-        for (x, y, p) in sq.enumerate_pixels() {
-            assert_eq!(p.0, [255, 0, 0, 255], "({x}, {y})");
-        }
-        let thin = DynamicImage::ImageRgba8(RgbaImage::from_pixel(3000, 10, image::Rgba([9, 9, 9, 255])));
-        assert_eq!(square_cover(&thin, 512, 16).dimensions(), (512, 512));
+        assert_eq!(square_cover(&picture(3000, 10, |_| [9, 9, 9, 255]), 512, 16).width, 512);
     }
 
     #[test]
     fn rounded_square() {
-        let src = DynamicImage::ImageRgba8(RgbaImage::from_pixel(60, 40, image::Rgba([255, 0, 0, 255])));
-        let sq = square_cover(&src, 32, 8);
-        assert_eq!(sq.dimensions(), (32, 32));
-        assert_eq!(sq.get_pixel(0, 0)[3], 0);
-        assert_eq!(sq.get_pixel(16, 16)[3], 255);
-        assert_eq!(sq.get_pixel(16, 0)[3], 255);
+        let sq = square_cover(&picture(60, 40, |_| [255, 0, 0, 255]), 32, 8);
+        assert_eq!((sq.width, sq.height), (32, 32));
+        let alpha = |x: usize, y: usize| sq.rgba[(y * 32 + x) * 4 + 3];
+        assert_eq!((alpha(0, 0), alpha(16, 16), alpha(16, 0)), (0, 255, 255));
+    }
+
+    #[test]
+    fn growing_blends_the_neighbours() {
+        let sq = square_cover(&picture(2, 2, |x| if x == 0 { [0, 0, 0, 255] } else { [200, 200, 200, 255] }), 4, 0);
+        let first: Vec<u8> = sq.rgba.as_chunks::<4>().0[..4].iter().map(|p| p[0]).collect();
+        assert_eq!(first, [0, 50, 150, 200]);
     }
 }

@@ -20,15 +20,11 @@ feature-depth = 1
 
 [advisories]
 # RUSTSEC advisories: vulnerabilities fail; unmaintained crates are reported
-# for the dependencies Sonkore uses directly ("workspace"), not for every
-# crate deep in winit's tree.
+# for the dependencies Sonkore uses directly ("workspace"), not for the ones
+# those bring.
 unmaintained = "workspace"
 yanked = "warn"
 ignore = [
-    # Unmaintained, not vulnerable. It only reads the fonts bundled in the
-    # binary (fonts.rs, equalizer_ui.rs: widths for the tabular digits), never
-    # a file from the user. To replace with skrifa when convenient.
-    { id = "RUSTSEC-2026-0192", reason = "ttf-parser reads only Sonkore's own bundled fonts" },
 ]
 
 [licenses]
@@ -40,13 +36,9 @@ allow = [
     "GPL-3.0-or-later",
     "MIT",
     "Apache-2.0",
-    "BSD-2-Clause",
     "BSD-3-Clause",
-    "BSL-1.0",
     "ISC",
-    "Zlib",
     "Unicode-3.0",
-    "CC0-1.0",
     "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.8
@@ -54,15 +46,14 @@ exceptions = [
 ]
 
 [licenses.private]
-# Sonkore's own crates (and the patched vendor/ copies) are path
+# Sonkore's own crates, the SDK's and the patched vendor/zbus are path
 # dependencies: their licenses are checked like any other.
 ignore = false
 registries = [
 ]
 
 [bans]
-# Two versions of one crate are common in a GUI stack (windows-sys, bitflags…):
-# reported, not fatal.
+# Two versions of one crate (windows-sys…): reported, not fatal.
 multiple-versions = "warn"
 wildcards = "allow"
 highlight = "all"
@@ -78,8 +69,8 @@ skip-tree = [
 ]
 
 [sources]
-# crates.io only; vendor/ holds the patched copies as path dependencies
-# ([patch.crates-io] in Cargo.toml), which need no entry here.
+# crates.io only; the SDK and vendor/zbus are path dependencies,
+# which need no entry here.
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]

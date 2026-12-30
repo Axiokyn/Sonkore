@@ -8,23 +8,19 @@
 //! [`Mpris::update`] (a plain struct, compared with the last one to send the
 //! desktop only what changed) and receives what the desktop asks for as
 //! [`Command`]s through a callback. Nothing on the D-Bus side runs on the
-//! caller's thread: a worker thread owns the connection, and zbus answers
-//! the desktop on its own executor thread.
+//! caller's thread: a worker thread owns the connection, and the
+//! bus answers the desktop on a thread of its own.
 
-use std::collections::HashMap;
 use std::path::Path;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use zbus::blocking::Connection;
-use zbus::fdo::{RequestNameFlags, RequestNameReply};
-use zbus::names::WellKnownName;
-use zbus::object_server::SignalEmitter;
-use zbus::zvariant::{ObjectPath, OwnedValue, Value};
+use axiokyn_base::bus::{self, Error, Interface, To, Value};
+use sonkore_core::sha1;
 
-use crate::bus::{Bus, name_has_owner};
+use crate::bus::{Bus, take_off};
 use crate::portal;
 use crate::url::{absolute, file_url, is_local_file};
 
@@ -55,36 +51,31 @@ pub use crate::media::{
 };
 
 /// The `Metadata` map for a track (`track_id` numbers `mpris:trackid`).
-pub fn build_metadata(track: Option<&TrackInfo>, track_id: u64) -> HashMap<String, OwnedValue> {
-    let mut map: HashMap<String, Value<'static>> = HashMap::new();
-    let path = |p: String| Value::from(ObjectPath::try_from(p).expect("valid object path"));
+pub fn build_metadata(track: Option<&TrackInfo>, track_id: u64) -> Value {
     let Some(t) = track else {
-        map.insert("mpris:trackid".into(), path(NO_TRACK.to_string()));
-        return owned(map);
+        return Value::map([("mpris:trackid", Value::path(NO_TRACK))]);
     };
-    map.insert("mpris:trackid".into(), path(track_id_path(track_id)));
-    map.insert("mpris:length".into(), Value::from((t.duration * 1e6) as i64));
-    map.insert("xesam:title".into(), Value::from(t.title.clone()));
-    map.insert("xesam:album".into(), Value::from(t.album.clone()));
-    map.insert("xesam:artist".into(), Value::from(vec![t.artist.clone()]));
+    let mut all = vec![
+        ("mpris:trackid", Value::path(&track_id_path(track_id))),
+        ("mpris:length", ((t.duration * 1e6) as i64).into()),
+        ("xesam:title", t.title.clone().into()),
+        ("xesam:album", t.album.clone().into()),
+        ("xesam:artist", Value::texts([&*t.artist])),
+    ];
     if !t.album_artist.is_empty() {
-        map.insert("xesam:albumArtist".into(), Value::from(vec![t.album_artist.clone()]));
+        all.push(("xesam:albumArtist", Value::texts([&*t.album_artist])));
     }
     if t.track_no > 0 {
-        map.insert("xesam:trackNumber".into(), Value::from(t.track_no as i32));
+        all.push(("xesam:trackNumber", (t.track_no as i32).into()));
     }
     if !t.genre.is_empty() {
-        map.insert("xesam:genre".into(), Value::from(vec![t.genre.clone()]));
+        all.push(("xesam:genre", Value::texts([&*t.genre])));
     }
-    map.insert("xesam:url".into(), Value::from(file_url(&t.path)));
+    all.push(("xesam:url", file_url(&t.path).into()));
     if let Some(art) = t.art_url.as_ref().filter(|a| !a.is_empty()) {
-        map.insert("mpris:artUrl".into(), Value::from(art.clone()));
+        all.push(("mpris:artUrl", art.clone().into()));
     }
-    owned(map)
-}
-
-fn owned(map: HashMap<String, Value<'static>>) -> HashMap<String, OwnedValue> {
-    map.into_iter().map(|(k, v)| (k, OwnedValue::try_from(v).expect("no file descriptors"))).collect()
+    Value::map(all)
 }
 
 /// `mpris:artUrl` for an embedded cover: written once to
@@ -97,13 +88,16 @@ pub fn cached_cover_url(image: &[u8], cache_dir: &Path) -> Option<String> {
     let dir = cache_dir.join("mpris");
     std::fs::create_dir_all(&dir).ok()?;
     let ext = if image.starts_with(b"\x89PNG") { "png" } else { "jpg" };
-    let hash = sha1_smol::Sha1::from(image).digest().to_string();
+    let hash = sha1::hex(image);
     let file = dir.join(format!("{}.{ext}", &hash[..16]));
     if !file.exists() {
         std::fs::write(&file, image).ok()?;
     }
     Some(file_url(&file))
 }
+
+const ROOT: To = To { name: SERVICE, path: PATH, interface: ROOT_INTERFACE };
+const PLAYER: To = To { name: SERVICE, path: PATH, interface: PLAYER_INTERFACE };
 
 /// Sends files to an already running instance (OpenUri each, then Raise);
 /// true if one answered.
@@ -112,25 +106,21 @@ pub fn forward_files<P: AsRef<Path>>(bus: &Bus, paths: &[P]) -> bool {
         return false;
     };
     for p in paths {
-        let uri = file_url(&absolute(p.as_ref()));
-        let _ = conn.call_method(Some(SERVICE), PATH, Some(PLAYER_INTERFACE), "OpenUri", &(uri,));
+        let _ = conn.call(PLAYER, "OpenUri", vec![file_url(&absolute(p.as_ref())).into()]);
     }
-    let _ = conn.call_method(Some(SERVICE), PATH, Some(ROOT_INTERFACE), "Raise", &());
+    let _ = conn.call(ROOT, "Raise", vec![]);
     true
 }
 
 /// Calls a Player method (PlayPause, Next…) on a running instance; true if
 /// one answered.
 pub fn send_command(bus: &Bus, method: &str) -> bool {
-    let Some(conn) = running_instance(bus) else {
-        return false;
-    };
-    conn.call_method(Some(SERVICE), PATH, Some(PLAYER_INTERFACE), method, &()).is_ok()
+    running_instance(bus).is_some_and(|conn| conn.call(PLAYER, method, vec![]).is_ok())
 }
 
-fn running_instance(bus: &Bus) -> Option<Connection> {
-    let conn = bus.connect(Duration::from_secs(5)).ok()?;
-    name_has_owner(&conn, SERVICE).then_some(conn)
+fn running_instance(bus: &Bus) -> Option<bus::Bus> {
+    let conn = bus.connect().ok()?;
+    conn.has(SERVICE).then_some(conn)
 }
 
 // --- The service -------------------------------------------------------------
@@ -157,7 +147,7 @@ impl Shared {
         pos.max(0.0)
     }
 
-    fn metadata(&self) -> HashMap<String, OwnedValue> {
+    fn metadata(&self) -> Value {
         build_metadata(self.state.track.as_ref(), self.track_id)
     }
 
@@ -218,16 +208,16 @@ pub fn changed_properties(old: &PlayerState, new: &PlayerState) -> Vec<&'static 
     out
 }
 
-fn property_value(name: &str, s: &Shared) -> Option<Value<'static>> {
+fn property_value(name: &str, s: &Shared) -> Option<Value> {
     let st = &s.state;
     Some(match name {
-        "PlaybackStatus" => Value::from(st.status.as_str()),
-        "LoopStatus" => Value::from(loop_status(st.repeat)),
-        "Shuffle" => Value::from(st.shuffle),
-        "Volume" => Value::from(st.volume),
-        "Metadata" => Value::from(s.metadata()),
-        "CanGoNext" | "CanGoPrevious" | "CanPlay" => Value::from(st.has_queue),
-        "CanSeek" => Value::from(st.duration > 0.0),
+        "PlaybackStatus" => st.status.as_str().into(),
+        "LoopStatus" => loop_status(st.repeat).into(),
+        "Shuffle" => st.shuffle.into(),
+        "Volume" => st.volume.into(),
+        "Metadata" => s.metadata(),
+        "CanGoNext" | "CanGoPrevious" | "CanPlay" => st.has_queue.into(),
+        "CanSeek" => (st.duration > 0.0).into(),
         _ => return None,
     })
 }
@@ -263,9 +253,10 @@ impl Mpris {
         let worker = {
             let ctx = Arc::clone(&ctx);
             let status = Arc::clone(&status);
+            let tx = tx.clone();
             std::thread::Builder::new()
                 .name("sonkore-mpris".into())
-                .spawn(move || Worker { bus, ctx, status, conn: None }.run(rx))
+                .spawn(move || Worker { bus, ctx, tx, status, conn: None }.run(rx))
                 .ok()
         };
         Mpris { ctx, tx, status, worker, wanted: std::sync::atomic::AtomicBool::new(false) }
@@ -334,7 +325,7 @@ impl Mpris {
     }
 
     /// The `Metadata` map as the desktop reads it now.
-    pub fn metadata(&self) -> HashMap<String, OwnedValue> {
+    pub fn metadata(&self) -> Value {
         self.ctx.shared().metadata()
     }
 
@@ -356,8 +347,11 @@ impl Drop for Mpris {
 struct Worker {
     bus: Bus,
     ctx: Arc<Ctx>,
+    /// Its own: what others change on the bus is announced from here.
+    tx: mpsc::Sender<Msg>,
     status: Arc<Mutex<Option<String>>>,
-    conn: Option<Connection>,
+    /// Open while on the bus.
+    conn: Option<bus::Bus>,
 }
 
 impl Worker {
@@ -377,347 +371,202 @@ impl Worker {
         self.unregister();
     }
 
-    fn registered(&self) -> Option<&Connection> {
-        let on = self.status.lock().unwrap_or_else(|e| e.into_inner()).is_some();
-        if on { self.conn.as_ref() } else { None }
-    }
-
     fn set_status(&self, name: Option<String>) {
         *self.status.lock().unwrap_or_else(|e| e.into_inner()) = name;
     }
 
     fn register(&mut self) {
-        if self.registered().is_some() {
+        if self.conn.is_some() {
             return;
         }
-        if self.conn.is_none() {
-            self.conn = self.bus.connect(Duration::from_secs(5)).ok();
-            // Calls arriving while off then get an error instead of no answer.
-            if let Some(conn) = &self.conn {
-                let _ = conn.object_server();
-            }
-        }
-        let Some(conn) = self.conn.as_ref() else {
-            return;
-        };
-        let server = conn.object_server();
-        let root = server.at(PATH, Root { ctx: Arc::clone(&self.ctx) });
-        let player = server.at(PATH, Player { ctx: Arc::clone(&self.ctx) });
-        if root.is_err() || player.is_err() {
-            self.remove_objects();
-            return;
-        }
-        drop(server);
-        let name = if conn.is_bus() {
-            let Ok(dbus) = zbus::blocking::fdo::DBusProxy::new(conn) else {
-                self.remove_objects();
-                return;
-            };
-            let take = |name: &str| {
-                WellKnownName::try_from(name).is_ok_and(|n| {
-                    matches!(
-                        dbus.request_name(n, RequestNameFlags::DoNotQueue.into()),
-                        Ok(RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner)
-                    )
-                })
-            };
+        let Ok(conn) = self.bus.connect() else { return };
+        conn.serve_interfaces(PATH, [root(&self.ctx), player(&self.ctx, &self.tx)]);
+        let name = if conn.name().is_some() {
             let instance = instance_name(std::process::id());
+            let take = |name: &str| conn.take(name) == Ok(true);
             if take(SERVICE) {
                 SERVICE.to_string()
             } else if take(&instance) {
                 instance
             } else {
-                self.remove_objects();
                 return;
             }
         } else {
             String::new()
         };
+        self.conn = Some(conn);
         self.set_status(Some(name));
     }
 
-    fn remove_objects(&self) {
-        if let Some(conn) = self.conn.as_ref() {
-            let server = conn.object_server();
-            let _ = server.remove::<Root, _>(PATH);
-            let _ = server.remove::<Player, _>(PATH);
-        }
-    }
-
+    /// Its name and what it serves go with the connection.
     fn unregister(&mut self) {
-        let name = self.status.lock().unwrap_or_else(|e| e.into_inner()).take();
-        let Some(name) = name else {
-            return;
-        };
-        if let Some(conn) = self.conn.as_ref()
-            && conn.is_bus()
-            && let (Ok(dbus), Ok(n)) = (zbus::blocking::fdo::DBusProxy::new(conn), WellKnownName::try_from(name))
+        self.set_status(None);
+        if let Some(conn) = self.conn.take()
+            && let Bus::Connection(_) = self.bus
         {
-            let _ = dbus.release_name(n);
+            take_off(&conn, PATH);
         }
-        self.remove_objects();
     }
 
     fn notify(&self, names: &[&'static str]) {
-        let Some(conn) = self.registered() else {
+        let Some(conn) = &self.conn else {
             return;
         };
-        let changed: HashMap<&str, Value<'static>> = {
+        let changed: Vec<(&str, Value)> = {
             let s = self.ctx.shared();
             names.iter().filter_map(|&n| property_value(n, &s).map(|v| (n, v))).collect()
         };
         if changed.is_empty() {
             return;
         }
-        let _ = conn.emit_signal(
-            None::<zbus::names::BusName<'_>>,
-            PATH,
-            "org.freedesktop.DBus.Properties",
-            "PropertiesChanged",
-            &(PLAYER_INTERFACE, changed, Vec::<&str>::new()),
-        );
+        let body = vec![PLAYER_INTERFACE.into(), Value::map(changed), Value::texts::<&str>([])];
+        let _ = conn.signal(PATH, "org.freedesktop.DBus.Properties", "PropertiesChanged", body);
     }
 
     fn emit_seeked(&self, us: i64) {
-        if let Some(conn) = self.registered() {
-            let _ = conn.emit_signal(None::<zbus::names::BusName<'_>>, PATH, PLAYER_INTERFACE, "Seeked", &(us,));
+        if let Some(conn) = &self.conn {
+            let _ = conn.signal(PATH, PLAYER_INTERFACE, "Seeked", vec![us.into()]);
         }
     }
 }
 
 // --- org.mpris.MediaPlayer2 ---------------------------------------------------
 
-struct Root {
-    ctx: Arc<Ctx>,
-}
-
-#[zbus::interface(name = "org.mpris.MediaPlayer2")]
-impl Root {
-    #[zbus(name = "Raise")]
-    fn raise(&self) {
-        self.ctx.send(Command::Raise);
-    }
-
-    #[zbus(name = "Quit")]
-    fn quit(&self) {
-        self.ctx.send(Command::Quit);
-    }
-
-    #[zbus(property, name = "CanQuit")]
-    fn can_quit(&self) -> bool {
-        true
-    }
-
-    #[zbus(property, name = "CanRaise")]
-    fn can_raise(&self) -> bool {
-        true
-    }
-
-    #[zbus(property, name = "CanSetFullscreen")]
-    fn can_set_fullscreen(&self) -> bool {
-        false
-    }
-
-    #[zbus(property, name = "Fullscreen")]
-    fn fullscreen(&self) -> bool {
-        false
-    }
-
-    #[zbus(property, name = "HasTrackList")]
-    fn has_track_list(&self) -> bool {
-        false
-    }
-
-    #[zbus(property, name = "Identity")]
-    fn identity(&self) -> &str {
-        IDENTITY
-    }
-
-    #[zbus(property, name = "DesktopEntry")]
-    fn desktop_entry(&self) -> &str {
-        DESKTOP_ENTRY
-    }
-
-    #[zbus(property, name = "SupportedUriSchemes")]
-    fn supported_uri_schemes(&self) -> Vec<&str> {
-        URI_SCHEMES.to_vec()
-    }
-
-    #[zbus(property, name = "SupportedMimeTypes")]
-    fn supported_mime_types(&self) -> Vec<&str> {
-        MIME_TYPES.to_vec()
-    }
+fn root(ctx: &Arc<Ctx>) -> Interface {
+    let command = |c: Command| {
+        let ctx = Arc::clone(ctx);
+        move |_: &bus::Message| {
+            ctx.send(c.clone());
+            Ok(vec![])
+        }
+    };
+    Interface::new(ROOT_INTERFACE)
+        .method("Raise", "", "", command(Command::Raise))
+        .method("Quit", "", "", command(Command::Quit))
+        .property("CanQuit", || true.into())
+        .property("CanRaise", || true.into())
+        .property("CanSetFullscreen", || false.into())
+        .property("Fullscreen", || false.into())
+        .property("HasTrackList", || false.into())
+        .property("Identity", || IDENTITY.into())
+        .property("DesktopEntry", || DESKTOP_ENTRY.into())
+        .property("SupportedUriSchemes", || Value::texts(URI_SCHEMES))
+        .property("SupportedMimeTypes", || Value::texts(MIME_TYPES))
 }
 
 // --- org.mpris.MediaPlayer2.Player --------------------------------------------
 
-struct Player {
-    ctx: Arc<Ctx>,
+fn player(ctx: &Arc<Ctx>, tx: &mpsc::Sender<Msg>) -> Interface {
+    type Asked = fn(&Ctx, &bus::Message) -> Result<(), Error>;
+    let with = |f: Asked| {
+        let ctx = Arc::clone(ctx);
+        move |m: &bus::Message| f(&ctx, m).map(|()| vec![])
+    };
+    // As the state has it now.
+    let now = |name: &'static str| {
+        let ctx = Arc::clone(ctx);
+        move || property_value(name, &ctx.shared()).expect("a property of the player")
+    };
+    // The writable properties take the value at once, so the answer and what
+    // is announced show it; the app's next update agrees.
+    let set = |name: &'static str, f: fn(&Ctx, &Value)| {
+        let (ctx, tx) = (Arc::clone(ctx), Mutex::new(tx.clone()));
+        move |v: &Value| {
+            f(&ctx, v);
+            let _ = tx.lock().unwrap_or_else(|e| e.into_inner()).send(Msg::Notify(vec![name]));
+        }
+    };
+    let position = {
+        let ctx = Arc::clone(ctx);
+        move || ((ctx.shared().position() * 1e6) as i64).into()
+    };
+    let command = |c: Command| {
+        let ctx = Arc::clone(ctx);
+        move |_: &bus::Message| {
+            ctx.send(c.clone());
+            Ok(vec![])
+        }
+    };
+    Interface::new(PLAYER_INTERFACE)
+        .method("Next", "", "", command(Command::Next))
+        .method("Previous", "", "", command(Command::Previous))
+        .method("Pause", "", "", command(Command::Pause))
+        .method("PlayPause", "", "", command(Command::PlayPause))
+        .method("Stop", "", "", command(Command::Stop))
+        .method("Play", "", "", command(Command::Play))
+        .method("Seek", "x", "", with(seek))
+        .method("SetPosition", "ox", "", with(set_position))
+        .method("OpenUri", "s", "", with(open_uri))
+        .signal("Seeked", "x")
+        .property("PlaybackStatus", now("PlaybackStatus"))
+        .settable(
+            "LoopStatus",
+            now("LoopStatus"),
+            set("LoopStatus", |ctx, v| {
+                let repeat = repeat_from_loop_status(v.text().unwrap_or_default());
+                ctx.shared().state.repeat = repeat;
+                ctx.send(Command::SetRepeat(repeat));
+            }),
+        )
+        .settable("Rate", || 1.0.into(), |_| {})
+        .settable(
+            "Shuffle",
+            now("Shuffle"),
+            set("Shuffle", |ctx, v| {
+                let on = v.bool() == Some(true);
+                ctx.shared().state.shuffle = on;
+                ctx.send(Command::SetShuffle(on));
+            }),
+        )
+        .property("Metadata", now("Metadata"))
+        .settable(
+            "Volume",
+            now("Volume"),
+            set("Volume", |ctx, v| {
+                let volume = v.float().filter(|v| !v.is_nan()).unwrap_or(0.0).clamp(0.0, 1.0);
+                ctx.shared().state.volume = volume;
+                ctx.send(Command::SetVolume(volume));
+            }),
+        )
+        .property("Position", position)
+        .property("MinimumRate", || 1.0.into())
+        .property("MaximumRate", || 1.0.into())
+        .property("CanGoNext", now("CanGoNext"))
+        .property("CanGoPrevious", now("CanGoPrevious"))
+        .property("CanPlay", now("CanPlay"))
+        .property("CanPause", || true.into())
+        .property("CanSeek", now("CanSeek"))
+        .property("CanControl", || true.into())
 }
 
-#[zbus::interface(name = "org.mpris.MediaPlayer2.Player")]
-impl Player {
-    #[zbus(name = "Next")]
-    fn next(&self) {
-        self.ctx.send(Command::Next);
-    }
+fn seek(ctx: &Ctx, m: &bus::Message) -> Result<(), Error> {
+    let command = {
+        let s = ctx.shared();
+        seek_command(s.position(), s.state.duration, m.int(0))
+    };
+    ctx.send(command);
+    Ok(())
+}
 
-    #[zbus(name = "Previous")]
-    fn previous(&self) {
-        self.ctx.send(Command::Previous);
-    }
-
-    #[zbus(name = "Pause")]
-    fn pause(&self) {
-        self.ctx.send(Command::Pause);
-    }
-
-    #[zbus(name = "PlayPause")]
-    fn play_pause(&self) {
-        self.ctx.send(Command::PlayPause);
-    }
-
-    #[zbus(name = "Stop")]
-    fn stop(&self) {
-        self.ctx.send(Command::Stop);
-    }
-
-    #[zbus(name = "Play")]
-    fn play(&self) {
-        self.ctx.send(Command::Play);
-    }
-
-    #[zbus(name = "Seek")]
-    fn seek(&self, offset: i64) {
-        let command = {
-            let s = self.ctx.shared();
-            seek_command(s.position(), s.state.duration, offset)
-        };
-        self.ctx.send(command);
-    }
-
-    #[zbus(name = "SetPosition")]
-    fn set_position(&self, track_id: ObjectPath<'_>, position: i64) {
-        let command = {
-            let s = self.ctx.shared();
-            if track_id.as_str() != s.current_track_id() {
-                return; // stale request for a previous track
-            }
-            set_position_command(position as f64 / 1e6, s.state.duration)
-        };
-        if let Some(command) = command {
-            self.ctx.send(command);
+fn set_position(ctx: &Ctx, m: &bus::Message) -> Result<(), Error> {
+    let command = {
+        let s = ctx.shared();
+        if m.text(0) != s.current_track_id() {
+            return Ok(()); // stale request for a previous track
         }
+        set_position_command(m.int(1) as f64 / 1e6, s.state.duration)
+    };
+    if let Some(command) = command {
+        ctx.send(command);
     }
+    Ok(())
+}
 
-    #[zbus(name = "OpenUri")]
-    fn open_uri(&self, uri: &str) {
-        let path = if is_local_file(uri) { portal::local_path(uri) } else { uri.to_string() };
-        self.ctx.send(Command::Open(path));
-    }
-
-    #[zbus(signal, name = "Seeked")]
-    async fn seeked(emitter: &SignalEmitter<'_>, position: i64) -> zbus::Result<()>;
-
-    #[zbus(property, name = "PlaybackStatus")]
-    fn playback_status(&self) -> &str {
-        self.ctx.shared().state.status.as_str()
-    }
-
-    // The writable properties take the value at once, so the answer (and
-    // the change zbus announces) shows it; the app's next update agrees.
-    #[zbus(property, name = "LoopStatus")]
-    fn loop_status(&self) -> &str {
-        loop_status(self.ctx.shared().state.repeat)
-    }
-
-    #[zbus(property, name = "LoopStatus")]
-    fn set_loop_status(&self, status: String) {
-        let repeat = repeat_from_loop_status(&status);
-        self.ctx.shared().state.repeat = repeat;
-        self.ctx.send(Command::SetRepeat(repeat));
-    }
-
-    #[zbus(property, name = "Rate")]
-    fn rate(&self) -> f64 {
-        1.0
-    }
-
-    #[zbus(property, name = "Rate")]
-    fn set_rate(&self, _rate: f64) {}
-
-    #[zbus(property, name = "Shuffle")]
-    fn shuffle(&self) -> bool {
-        self.ctx.shared().state.shuffle
-    }
-
-    #[zbus(property, name = "Shuffle")]
-    fn set_shuffle(&self, on: bool) {
-        self.ctx.shared().state.shuffle = on;
-        self.ctx.send(Command::SetShuffle(on));
-    }
-
-    #[zbus(property, name = "Metadata")]
-    fn metadata(&self) -> HashMap<String, OwnedValue> {
-        self.ctx.shared().metadata()
-    }
-
-    #[zbus(property, name = "Volume")]
-    fn volume(&self) -> f64 {
-        self.ctx.shared().state.volume
-    }
-
-    #[zbus(property, name = "Volume")]
-    fn set_volume(&self, volume: f64) {
-        let volume = if volume.is_nan() { 0.0 } else { volume.clamp(0.0, 1.0) };
-        self.ctx.shared().state.volume = volume;
-        self.ctx.send(Command::SetVolume(volume));
-    }
-
-    #[zbus(property(emits_changed_signal = "false"), name = "Position")]
-    fn position(&self) -> i64 {
-        (self.ctx.shared().position() * 1e6) as i64
-    }
-
-    #[zbus(property, name = "MinimumRate")]
-    fn minimum_rate(&self) -> f64 {
-        1.0
-    }
-
-    #[zbus(property, name = "MaximumRate")]
-    fn maximum_rate(&self) -> f64 {
-        1.0
-    }
-
-    #[zbus(property, name = "CanGoNext")]
-    fn can_go_next(&self) -> bool {
-        self.ctx.shared().state.has_queue
-    }
-
-    #[zbus(property, name = "CanGoPrevious")]
-    fn can_go_previous(&self) -> bool {
-        self.ctx.shared().state.has_queue
-    }
-
-    #[zbus(property, name = "CanPlay")]
-    fn can_play(&self) -> bool {
-        self.ctx.shared().state.has_queue
-    }
-
-    #[zbus(property, name = "CanPause")]
-    fn can_pause(&self) -> bool {
-        true
-    }
-
-    #[zbus(property, name = "CanSeek")]
-    fn can_seek(&self) -> bool {
-        self.ctx.shared().state.duration > 0.0
-    }
-
-    #[zbus(property, name = "CanControl")]
-    fn can_control(&self) -> bool {
-        true
-    }
+fn open_uri(ctx: &Ctx, m: &bus::Message) -> Result<(), Error> {
+    let uri = m.text(0);
+    let path = if is_local_file(uri) { portal::local_path(uri) } else { uri.to_string() };
+    ctx.send(Command::Open(path));
+    Ok(())
 }
 
 #[cfg(test)]
@@ -759,34 +608,30 @@ mod tests {
 
     #[test]
     fn metadata_of_a_track() {
+        let len = |m: &Value| if let Value::Map(of, all) = m { (of.clone(), all.len()) } else { panic!("{m:?}") };
         let m = build_metadata(Some(&track()), 7);
-        let get = |k: &str| m.get(k).map(|v| Value::from(v.try_clone().unwrap()));
-        assert_eq!(get("mpris:trackid"), Some(Value::from(ObjectPath::try_from("/org/sonkore/track/7").unwrap())));
-        assert_eq!(get("mpris:length"), Some(Value::from(61_500_000i64)));
-        assert_eq!(get("xesam:title"), Some(Value::from("Title")));
-        assert_eq!(get("xesam:album"), Some(Value::from("Album")));
-        assert_eq!(get("xesam:artist"), Some(Value::from(vec!["Artist".to_string()])));
-        assert_eq!(get("xesam:albumArtist"), None);
-        assert_eq!(get("xesam:trackNumber"), Some(Value::from(3i32)));
-        assert_eq!(get("xesam:genre"), Some(Value::from(vec!["Jazz".to_string()])));
-        assert_eq!(get("xesam:url"), Some(Value::from("file:///music/A%20B/01%20x.flac")));
-        assert_eq!(get("mpris:artUrl"), Some(Value::from("file:///c/a.jpg")));
-        assert_eq!(m.len(), 9);
+        assert_eq!(m.get("mpris:trackid"), Some(&Value::path("/org/sonkore/track/7")));
+        assert_eq!(m.get("mpris:length"), Some(&61_500_000i64.into()));
+        assert_eq!(m.get("xesam:title"), Some(&"Title".into()));
+        assert_eq!(m.get("xesam:album"), Some(&"Album".into()));
+        assert_eq!(m.get("xesam:artist"), Some(&Value::texts(["Artist"])));
+        assert_eq!(m.get("xesam:albumArtist"), None);
+        assert_eq!(m.get("xesam:trackNumber"), Some(&3i32.into()));
+        assert_eq!(m.get("xesam:genre"), Some(&Value::texts(["Jazz"])));
+        assert_eq!(m.get("xesam:url"), Some(&"file:///music/A%20B/01%20x.flac".into()));
+        assert_eq!(m.get("mpris:artUrl"), Some(&"file:///c/a.jpg".into()));
+        assert_eq!(len(&m), ("sv".to_string(), 9));
 
         let mut bare = TrackInfo { path: "/a.mp3".into(), ..Default::default() };
         bare.album_artist = "VA".into();
         let m = build_metadata(Some(&bare), 1);
-        assert!(
-            !m.contains_key("xesam:trackNumber") && !m.contains_key("xesam:genre") && !m.contains_key("mpris:artUrl")
-        );
-        assert!(m.contains_key("xesam:albumArtist"));
+        for without in ["xesam:trackNumber", "xesam:genre", "mpris:artUrl"] {
+            assert_eq!(m.get(without), None);
+        }
+        assert!(m.get("xesam:albumArtist").is_some());
 
         let none = build_metadata(None, 9);
-        assert_eq!(none.len(), 1);
-        assert_eq!(
-            Value::from(none["mpris:trackid"].try_clone().unwrap()),
-            Value::from(ObjectPath::try_from(NO_TRACK).unwrap())
-        );
+        assert_eq!(none, Value::map([("mpris:trackid", Value::path(NO_TRACK))]));
     }
 
     #[test]
@@ -852,7 +697,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("sonkore-platform-test-{}", std::process::id()));
         let png = b"\x89PNG\r\n\x1a\nrest";
         let url = cached_cover_url(png, &dir).unwrap();
-        let hash = &sha1_smol::Sha1::from(&png[..]).digest().to_string()[..16];
+        let hash = &sha1::hex(png)[..16];
         assert!(url.ends_with(&format!("/mpris/{hash}.png")), "{url}");
         assert!(cached_cover_url(b"\xff\xd8jpeg", &dir).unwrap().ends_with(".jpg"));
         assert_eq!(cached_cover_url(b"", &dir), None);

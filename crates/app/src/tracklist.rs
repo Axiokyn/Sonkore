@@ -318,8 +318,9 @@ pub fn min_width_of(key: &str, widest_badge: f64) -> f64 {
         return 40.0;
     }
     let Some(c) = column(key) else { return 48.0 };
-    let header =
-        (crate::metrics::width(&tr("TrackColumns", c.title), 11.0, 500, 0.0) as f64).ceil() + 2.0 * CELL_PADDING + 15.0;
+    let header = (axiokyn_kit::metrics::width(&tr("TrackColumns", c.title), 11.0, 500, 0.0) as f64).ceil()
+        + 2.0 * CELL_PADDING
+        + 15.0;
     let badge = if c.badge { widest_badge.ceil() + 12.0 + 2.0 * CELL_PADDING } else { 0.0 };
     48f64.max(header).max(badge)
 }

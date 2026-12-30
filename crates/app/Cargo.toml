@@ -3,6 +3,7 @@ name = "sonkore"
 description = "Sonkore music player"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 
 [lints]
@@ -11,7 +12,9 @@ workspace = true
 [dependencies]
 sonkore-ui = { path = "../ui" }
 sonkore-engine = { path = "../engine" }
-sonkore-gui = { path = "../gui" }
+axiokyn-base.workspace = true
+axiokyn-gui.workspace = true
+axiokyn-kit.workspace = true
 sonkore-core = { path = "../core" }
 sonkore-platform = { path = "../platform" }
 sonkore-eq = { path = "../eq" }
@@ -20,23 +23,7 @@ sonkore-dsd = { path = "../dsd" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sonkore-library = { path = "../library" }
-ttf-parser = "0.25"
 sonkore-fft = { path = "../fft" }
-tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
-
-# The document portal's file dialogs, on D-Bus.
-[target.'cfg(target_os = "linux")'.dependencies]
-# mallopt: memory freed goes back to the system (main.rs, keep_freed_memory_out).
-libc = "0.2"
-zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
-# Sound devices plugged in or out: a watch on /dev/snd (hotplug.rs).
-notify = { version = "8", default-features = false }
-# Files dropped on the window under Wayland, where winit has no drag and
-# drop: a data device on the window's own connection (dropped.rs). The
-# versions winit already uses.
-wayland-client = "0.31"
-wayland-backend = { version = "0.3", default-features = false, features = ["client_system"] }
 
 [target.'cfg(windows)'.dependencies]
 # #[implement] (the endpoint volume's change callback) names it.

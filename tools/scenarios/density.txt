@@ -1,70 +1,26 @@
 # The list's covers go with the density: Compact (rows of 30 px) has no covers
 # (rows >= 40). Bug of 2026-11-22: when the density changed in Settings the
 # covers' column stayed and they piled up.
+screen 2546 6200
+setting widgets/windows/settings=@Size(920 3700)
+setting appearance/language=es
 state covers=52
 wait 1
-click 1074 795             # Settings
+key ctrl+comma
 windows 2 5
 wait 1
 focus last
-click 363 67              # Appearance tab
+click 365 67              # Appearance tab
 wait 0.6
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
+click 116 2270            # Full view
 wait 0.6
-click 339 433             # List density: Compact
+click 340 3294            # List density: Compact
 state density=compact
 state covers=0
 focus main
 wait 0.5
 capture list-compact
 focus last
-click 76 433              # Spacious
+click 100 3294            # Spacious
 state density=spacious
 state covers=62

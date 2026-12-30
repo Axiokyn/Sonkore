@@ -3,7 +3,7 @@
 # its size: Sonkore repainted only what had changed on top of the old image read
 # with another width, and in KWin, with one monitor at 100 % and another at
 # 150 %, Settings was left striped and with copies piled up (2026-11-25).
-env SONKORE_FRAME_DUMP={rt}/frames
+env AXIOKYN_FRAME_DUMP={rt}/frames
 setting appearance/language=es
 windows 1
 key ctrl+comma

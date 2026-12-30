@@ -4,34 +4,19 @@
 
 #![cfg(target_os = "linux")]
 
+mod pair;
+
 use std::collections::HashMap;
-use std::os::unix::net::UnixStream;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
+use pair::pair;
 use sonkore_platform::Bus;
 use sonkore_platform::tray::{self, Tray, TrayCommand, TrayLabels, item};
 use zbus::blocking::Connection;
-use zbus::blocking::connection::Builder;
 use zbus::names::BusName;
 use zbus::zvariant::{ObjectPath, OwnedValue, Value};
-
-/// (server, client)
-#[allow(deprecated)] // unix_stream: fine without the tokio feature
-fn pair() -> (Connection, Connection) {
-    let (a, b) = UnixStream::pair().unwrap();
-    let server = std::thread::spawn(move || {
-        Builder::unix_stream(a).server(zbus::Guid::generate()).unwrap().p2p().build().unwrap()
-    });
-    let client = Builder::unix_stream(b).p2p().method_timeout(Duration::from_secs(5)).build().unwrap();
-    let server = server.join().unwrap();
-    // Both sides serve objects: listening before any call comes.
-    let _ = server.object_server();
-    let _ = client.object_server();
-    std::thread::sleep(Duration::from_millis(100));
-    (server, client)
-}
 
 struct FakeWatcher {
     registrations: Mutex<mpsc::Sender<String>>,
@@ -336,7 +321,7 @@ fn tray_end_to_end() {
     std::thread::sleep(Duration::from_millis(150));
     assert!(registrations.try_recv().is_err());
 
-    // The names zbus derived are the protocol's.
+    // The names it says it has are the protocol's.
     let xml: String = call(&client, tray::MENU_PATH, "org.freedesktop.DBus.Introspectable", "Introspect", &()).unwrap();
     for name in ["GetLayout", "GetGroupProperties", "AboutToShowGroup", "ItemsPropertiesUpdated", "LayoutUpdated"] {
         assert!(xml.contains(&format!("name=\"{name}\"")), "{name} not in the menu's introspection");

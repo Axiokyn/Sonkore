@@ -3,8 +3,8 @@
 // Windows: a window application, no console of its own (see attach_console).
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
-// What draws the interface (docs/gui.md).
-extern crate sonkore_gui as gui;
+// What draws the interface (the Axiokyn SDK, docs/gui.md).
+extern crate axiokyn_gui as gui;
 
 // The interface, in a crate of its own (crates/ui).
 pub use sonkore_ui::*;
@@ -17,16 +17,13 @@ mod dropped;
 mod equalizer_model;
 mod equalizer_ui;
 mod extras;
-mod file_dialog;
 mod filters;
 mod fonts;
 mod geometry;
-mod hinted_advances;
 mod hotplug;
 mod i18n;
 mod icons;
 mod lib_shim;
-mod metrics;
 mod mini_ui;
 mod paint;
 mod pitch_ui;
@@ -45,82 +42,38 @@ mod volume;
 mod waveform;
 #[cfg(windows)]
 mod win_volume;
-mod window_drag;
 
 use std::rc::Rc;
 
+use axiokyn_kit::window_drag::{self, Happened};
+use axiokyn_kit::{AppInfo, startup};
 use gui::Handle;
-use gui::native::winit;
 use sonkore_core::settings::Settings;
 
-/// The desktop file's name (Wayland app_id), so the dock shows our icon.
-#[cfg(target_os = "linux")]
-fn desktop_identity(attributes: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
-    winit::platform::wayland::WindowAttributesExtWayland::with_name(attributes, "com.axiokyn.Sonkore", "sonkore")
-}
-
-/// The window's and the taskbar's icon (Windows takes it from the window).
-/// Opaque, with the system's shadow and rounded corners: the software
-/// renderer draws through GDI, which does not carry the see-through corners
-/// the Linux build draws itself, so Windows 11 rounds the window (DWM) and
-/// the theme's window radius is 0 there (theme.rs).
-#[cfg(windows)]
-fn desktop_identity(attributes: winit::window::WindowAttributes) -> winit::window::WindowAttributes {
-    use winit::platform::windows::{CornerPreference, WindowAttributesExtWindows};
-    let icon = |png: &[u8]| {
-        let image = image::load_from_memory_with_format(png, image::ImageFormat::Png).ok()?.to_rgba8();
-        let (w, h) = image.dimensions();
-        winit::window::Icon::from_rgba(image.into_raw(), w, h).ok()
-    };
-    attributes
-        .with_transparent(false)
-        .with_undecorated_shadow(true)
-        .with_corner_preference(CornerPreference::Round)
-        .with_window_icon(icon(include_bytes!("../../../packaging/icons/png/32.png")))
-        .with_taskbar_icon(icon(include_bytes!("../../../packaging/icons/png/256.png")))
-}
-
-/// Windows: started from a terminal, its messages (errors, the CI's logs)
-/// go to that console; a window application has none of its own.
-#[cfg(windows)]
-fn attach_console() {
-    use windows::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
-    // SAFETY: no arguments to get wrong; fails harmlessly without a parent console.
-    let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
-}
-
-/// glibc serves blocks of 128 KB or more with their own mmap, given back
-/// when freed, but raises that threshold each time one is freed (up to
-/// 32 MB): from then on, the big pictures a cover is decoded and scaled
-/// through (36 MB for a 3000 x 3000 one) come from each decoding thread's
-/// arena, which keeps the memory after they are freed. Browsing the albums
-/// left 108 MB that never came back (141 MB of its own, 35 with the threshold
-/// fixed; scenarios/memory-covers.txt). Setting it fixes it.
-fn keep_freed_memory_out() {
-    #[cfg(all(target_os = "linux", target_env = "gnu"))]
-    // SAFETY: mallopt only changes the allocator's settings; called first
-    // thing in main, before any thread is started.
-    unsafe {
-        libc::mallopt(libc::M_MMAP_THRESHOLD, 128 * 1024);
-    }
-}
+/// Who the app is, for the window and its part of the desktop (axiokyn-kit).
+static APP: AppInfo = AppInfo {
+    id: "com.axiokyn.Sonkore",
+    name: "Sonkore",
+    binary: "sonkore",
+    version: env!("CARGO_PKG_VERSION"),
+    icons: axiokyn_kit::app_icons!("../../../packaging/icons/png"),
+    clean_edges: true,
+    ..AppInfo::NONE
+};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    keep_freed_memory_out();
+    startup::begin(&APP);
     // A panic where a file is read (a damaged file) is caught there and is an
     // error; any other panic is a bug and ends the app, rather than leaving
     // it running with a dead thread (sonkore_core::panic_guard).
-    let default_hook = std::panic::take_hook();
+    let ends = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         if sonkore_core::panic_guard::catching() {
             eprintln!("sonkore: damaged file: {info}");
         } else {
-            default_hook(info);
-            std::process::abort();
+            ends(info);
         }
     }));
-    #[cfg(windows)]
-    attach_console();
     // Files to play, and the desktop entry's quick actions: an instance
     // already running gets them and this one ends.
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -151,13 +104,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // now) inherits this run's environment, and back at 100 % the new run
     // kept the old multiplier (and asked to restart again).
     let scale = settings.number("appearance/uiScale", 1.0).clamp(0.5, 3.0);
-    if std::env::var_os("SONKORE_SCALE_FACTOR").is_none() {
+    if std::env::var_os("AXIOKYN_SCALE_FACTOR").is_none() {
         // SAFETY: before any other thread starts.
         unsafe {
             if (scale - 1.0).abs() > 1e-6 {
-                std::env::set_var("SONKORE_SCALE_FACTOR_MULTIPLIER", format!("{scale}"));
+                std::env::set_var("AXIOKYN_SCALE_FACTOR_MULTIPLIER", format!("{scale}"));
             } else {
-                std::env::remove_var("SONKORE_SCALE_FACTOR_MULTIPLIER");
+                std::env::remove_var("AXIOKYN_SCALE_FACTOR_MULTIPLIER");
             }
         }
     }
@@ -167,12 +120,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let offscreen = shot.as_ref().map(|_| screenshot::install());
     // A see-through, frameless window: rounded corners, our own title bar.
     if offscreen.is_none() {
-        gui::OnDesktop::new()
-            .with_attributes(|attributes| {
-                let attributes = attributes.with_transparent(true).with_decorations(false).with_title("Sonkore");
-                desktop_identity(attributes)
-            })
-            .select()?;
+        gui::OnDesktop::new().with_attributes(|a| startup::window_attributes(a, &APP)).select()?;
     }
 
     // The language: Settings › Appearance › Language, else the system's.
@@ -283,8 +231,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let extras = extras::Extras::new(&window, controller.clone(), &mini);
     connect_window_actions(&window, &controller, &mini, &extras);
     window.show()?;
-    // Files dropped on the window, on Wayland (winit has no drops there).
-    dropped::watch_wayland(window.weak());
     if !start_compact && restored.is_some_and(|g| g.maximized) {
         window.window().set_maximized(true);
         window.global::<WindowActions>().set_maximized(true);
@@ -321,7 +267,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 use gui::Model;
 
-/// The title bar's buttons and edges, through winit.
+/// The title bar's buttons and edges, through the desktop.
 fn connect_window_actions(
     window: &MainWindow,
     controller: &Rc<controller::Controller>,
@@ -332,7 +278,7 @@ fn connect_window_actions(
     let weak = window.weak();
     actions.on_minimize(move || {
         if let Some(w) = weak.upgrade() {
-            crate::window_drag::minimize(&w);
+            window_drag::minimize(&w);
         }
     });
     let weak = window.weak();
@@ -385,7 +331,7 @@ fn connect_window_actions(
     let weak = window.weak();
     actions.on_start_move(move || {
         if let Some(w) = weak.upgrade() {
-            if crate::window_drag::start_move(&w) {
+            if window_drag::start_move(&w) {
                 w.global::<WindowActions>().invoke_toggle_maximize();
             }
         }
@@ -393,17 +339,17 @@ fn connect_window_actions(
     let weak = window.weak();
     actions.on_start_resize(move |edge| {
         if let Some(w) = weak.upgrade() {
-            crate::window_drag::start_resize(&w, edge.as_str());
+            window_drag::start_resize(&w, edge.as_str());
         }
     });
-    crate::window_drag::follow_window(
-        window,
-        |w, on| w.global::<WindowActions>().set_maximized(on),
-        |w, x, y| {
+    window_drag::follow(window, |w, what| match what {
+        Happened::Resized { maximized } => w.global::<WindowActions>().set_maximized(maximized),
+        Happened::Pressed(x, y) => {
             let pointer = w.global::<crate::Pointer>();
             pointer.set_x(x);
             pointer.set_y(y);
             pointer.set_presses(pointer.get_presses() + 1);
-        },
-    );
+        }
+        _ => {}
+    });
 }

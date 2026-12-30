@@ -37,7 +37,7 @@ T = {
 "Search bar": ("Barra de búsqueda", "Barra de pesquisa", "Barre de recherche", "Suchleiste", "Barra di ricerca"),
 "Ctrl + F shows it even when it is off.": ("Ctrl + F la muestra aunque esté desactivada.", "Ctrl + F a mostra mesmo desativada.", "Ctrl + F l'affiche même désactivée.", "Strg + F zeigt sie auch ausgeschaltet.", "Ctrl + F la mostra anche se disattivata."),
 "Favorite": ("Favorito", "Favorito", "Favori", "Favorit", "Preferito"),
-"Add to favorites": ("Añadir a favoritos", "Adicionar aos favoritos", "Ajouter aux favoris", "Zu Favoriten hinzufügen", "Aggiungi ai preferiti"),
+"Add to favorites": ("Agregar a favoritos", "Adicionar aos favoritos", "Ajouter aux favoris", "Zu Favoriten hinzufügen", "Aggiungi ai preferiti"),
 "Remove from favorites": ("Quitar de favoritos", "Remover dos favoritos", "Retirer des favoris", "Aus Favoriten entfernen", "Rimuovi dai preferiti"),
 "Favorites": ("Favoritos", "Favoritos", "Favoris", "Favoriten", "Preferiti"),
 "No favorites yet": ("Aún no hay favoritos", "Ainda não há favoritos", "Pas encore de favoris", "Noch keine Favoriten", "Ancora nessun preferito"),

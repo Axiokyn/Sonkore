@@ -4,6 +4,8 @@
 
 #![cfg_attr(not(windows), allow(dead_code))]
 
+use axiokyn_base::png;
+
 use crate::media::{Command, PlaybackStatus, PlayerState, TrayCommand, TrayLabels};
 
 // --- The single instance's pipe ---------------------------------------------------
@@ -149,15 +151,16 @@ pub fn icon_source(sizes: &[u32], want: u32) -> Option<usize> {
 /// A PNG as CreateIcon's 32-bit colour bits: `size`×`size`, BGRA, top row
 /// first, straight alpha.
 pub fn icon_bgra(png: &[u8], size: u32) -> Option<Vec<u8>> {
-    let image = image::load_from_memory_with_format(png, image::ImageFormat::Png).ok()?.to_rgba8();
-    let image = if image.dimensions() == (size, size) {
-        image
-    } else {
-        image::imageops::resize(&image, size, size, image::imageops::FilterType::CatmullRom)
-    };
-    let mut out = image.into_raw();
-    for px in out.as_chunks_mut::<4>().0 {
-        px.swap(0, 2);
+    let image = png::read(png)?.fitted([size, size]);
+    let pixels = image.rgba.as_chunks::<4>().0;
+    // One too small for it repeats its pixels.
+    let from = |at: u32, has: u32| (at * has / size) as usize;
+    let mut out = Vec::with_capacity(size as usize * size as usize * 4);
+    for y in 0..size {
+        for x in 0..size {
+            let [r, g, b, a] = pixels[from(y, image.height) * image.width as usize + from(x, image.width)];
+            out.extend([b, g, r, a]);
+        }
     }
     Some(out)
 }
@@ -278,7 +281,7 @@ mod tests {
         let png = include_bytes!("../../../../packaging/icons/png/16.png");
         let bgra = icon_bgra(png, 16).unwrap();
         assert_eq!(bgra.len(), 16 * 16 * 4);
-        let rgba = image::load_from_memory(png).unwrap().to_rgba8().into_raw();
+        let rgba = png::read(png).unwrap().rgba;
         assert_eq!(&bgra[..4], &[rgba[2], rgba[1], rgba[0], rgba[3]]);
         assert_eq!(icon_bgra(png, 20).unwrap().len(), 20 * 20 * 4);
         assert!(icon_bgra(b"not a png", 16).is_none());

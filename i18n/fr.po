@@ -3642,3 +3642,51 @@ msgctxt "DspController"
 msgid "Sonkore does not know how to play this kind of file: {0}"
 msgstr "Sonkore ne sait pas lire ce type de fichier : {0}"
 
+msgctxt "TrackMenu"
+msgid "Play next"
+msgstr "Lire ensuite"
+
+msgctxt "TrackMenu"
+msgid "It plays next"
+msgstr "Lecture juste après"
+
+msgctxt "TrackMenu"
+msgid "Remove from favorites"
+msgstr "Retirer des favoris"
+
+msgctxt "TrackMenu"
+msgid "Add to favorites"
+msgstr "Ajouter aux favoris"
+
+msgctxt "TrackMenu"
+msgid "Open folder"
+msgstr "Ouvrir le dossier"
+
+msgctxt "TrackMenu"
+msgid "Show in folder"
+msgstr "Afficher dans le dossier"
+
+msgctxt "TrackMenu"
+msgid "Copy path"
+msgstr "Copier le chemin"
+
+msgctxt "TrackMenu"
+msgid "Copied: {0}"
+msgstr "Copié : {0}"
+
+msgctxt "SettingsPage"
+msgid "Player"
+msgstr "Lecteur"
+
+msgctxt "SettingsPage"
+msgid "Only for the full view: the mini player keeps its own."
+msgstr "Seulement pour la vue complète : le mini-lecteur garde les siens."
+
+msgctxt "SettingsPage"
+msgid "Only for the mini player: the full view keeps its own."
+msgstr "Seulement pour le mini-lecteur : la vue complète garde les siens."
+
+msgctxt "SettingsPage"
+msgid "Copy the full view's"
+msgstr "Copier ceux de la vue complète"
+

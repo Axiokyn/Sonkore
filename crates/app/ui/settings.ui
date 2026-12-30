@@ -2,14 +2,6 @@
 // stored settings earlier Sonkore versions wrote. Filled and answered from
 // src/settings_ui.rs.
 
-import "../../../fonts/inter/400.ttf";
-import "../../../fonts/inter/500.ttf";
-import "../../../fonts/inter/600.ttf";
-import "../../../fonts/inter/700.ttf";
-import "../../../fonts/inter/tnum-400.ttf";
-import "../../../fonts/inter/tnum-500.ttf";
-import "../../../fonts/inter/tnum-600.ttf";
-
 import { Theme } from "theme.ui";
 import { Icons } from "icons.ui";
 import { Badge } from "controls.ui";

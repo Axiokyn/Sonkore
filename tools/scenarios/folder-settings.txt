@@ -10,7 +10,7 @@ state rows=12
 rclick 126 485
 wait 0.6
 capture menu
-click 177 644
+click 177 717
 wait 0.6
 click 791 459
 state tracks=9 5

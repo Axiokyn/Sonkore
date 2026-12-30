@@ -32,7 +32,17 @@ Scenario lines (coordinates in the app's logical pixels at Interface scale
                                 (any line of the file; e.g. appearance/backdrop=aurora)
     wait S                      sleep
     move X Y | click X Y | dclick X Y | rclick X Y | wheel X Y DY
-    drag-window X Y             a press there must ask to move the window
+    drag-window X Y [TIMES]     dragging from there must ask to move the window
+                                (and only pressing there must not); TIMES in a
+                                row, quickly, each must (and none maximize it)
+    slide X0 Y0 X1 Y1 S [FPS]   press, go to and fro for S seconds as a fast
+                                mouse does (500 times a second), let go; says
+                                how many of the screen's refreshes had a frame
+                                of their own (REFRESH=165 before ui-live), and
+                                fails below FPS per cent
+    grow W0 H0 W1 H1 S [FPS]    the same with the size of the window, a step at
+                                each refresh, said twice; fails too if one is
+                                answered with a frame of another (it jumps)
     drag X0 Y0 X1 Y1            press, move, let go (sliders, the EQ's points)
     key [ctrl+][shift+]NAME     a key (names in wl-headless/headless.c)
     drag-over X Y PATH…         files dragged over the window from a pretend file
@@ -235,8 +245,8 @@ class Session:
         }
         if tap:
             app_env["SONKORE_OUTPUT_TAP"] = str(self.rt / "tap")
-        # SONKORE_* from the caller reach the app (SONKORE_FRAME_STATS=1…).
-        app_env.update({k: v for k, v in os.environ.items() if k.startswith("SONKORE_") and k not in app_env})
+        # SONKORE_* and AXIOKYN_* from the caller reach the app (AXIOKYN_FRAME_STATS=1…).
+        app_env.update({k: v for k, v in os.environ.items() if k.startswith(("SONKORE_", "AXIOKYN_")) and k not in app_env})
         for spec in app_vars:
             key, value = spec.split("=", 1)
             app_env[key] = self.expand(value)
@@ -685,13 +695,64 @@ def run_scenario(path, app, scale, ui_scale, audio, tag):
                     # mini player's empty space): the compositor must get
                     # xdg_toplevel.move.
                     before = sess.result_file.read_text() if sess.result_file.exists() else ""
-                    sess.input(f"move {float(a[0]) * ui_scale} {float(a[1]) * ui_scale}", "button 1")
-                    time.sleep(0.3)
-                    sess.input("button 0")
+                    x, y = float(a[0]) * ui_scale, float(a[1]) * ui_scale
+                    said = lambda: (sess.result_file.read_text() if sess.result_file.exists() else "")[len(before):]
+                    time.sleep(0.45)  # not the second press of a double click
+                    sess.input(f"move {x} {y}", "button 1")
+                    time.sleep(0.2)
+                    if "moved toplevel" in said():
+                        raise Fail("drag-window: the window asked to move with only a press")
+                    times = int(a[2]) if len(a) > 2 else 1
+                    for n in range(times):
+                        if n:
+                            sess.input(f"move {x} {y}", "button 1")
+                            time.sleep(0.03)
+                        for i in range(1, 9):
+                            sess.input(f"move {x} {y + i}")
+                            time.sleep(0.01)
+                        time.sleep(0.05)
+                        sess.input("button 0")
+                        time.sleep(0.03)
                     time.sleep(0.15)
-                    now = sess.result_file.read_text() if sess.result_file.exists() else ""
-                    if "moved toplevel" not in now[len(before):]:
-                        raise Fail("drag-window: the window did not ask to move")
+                    if "asked to maximize" in said():
+                        raise Fail("drag-window: it was maximized, as if by a double click")
+                    if said().count("moved toplevel") != times:
+                        raise Fail(f"drag-window: the window asked to move {said().count('moved toplevel')} times of {times}")
+                elif cmd in ("slide", "grow"):
+                    x0, y0, x1, y1, seconds = (float(v) for v in a[:5])
+                    before = sess.result_file.read_text() if sess.result_file.exists() else ""
+                    k = ui_scale if cmd == "slide" else 1
+                    if cmd == "slide":
+                        sess.input(f"move {x0 * k} {y0 * k}", "button 1")
+                        time.sleep(0.1)
+                    sess.send(f"pace {cmd}")
+                    step = 0.002 if cmd == "slide" else 1 / float(os.environ.get("REFRESH", 60))
+                    start, n, last = time.monotonic(), 0, None
+                    while n * step < seconds:
+                        # There and back once a second.
+                        way = 1 - abs(n * step * 2 % 2 - 1)
+                        at = [(p + (q - p) * way) * k for p, q in ((x0, x1), (y0, y1))]
+                        if cmd == "grow":
+                            at = [round(v) for v in at]
+                        step_to = f"{'move' if cmd == 'slide' else 'resize'} {at[0]} {at[1]}"
+                        # (A desktop says a size again before it is painted: the
+                        # window was given the focus, another state…)
+                        sess.send(step_to if cmd == "slide" else f"{step_to}\n{step_to}")
+                        n += 1
+                        time.sleep(max(0.0, start + n * step - time.monotonic()))
+                    sess.send("pace-end")
+                    time.sleep(0.1)
+                    if cmd == "slide":
+                        sess.input("button 0")
+                    time.sleep(0.3)
+                    now = (sess.result_file.read_text() if sess.result_file.exists() else "")[len(before):]
+                    frames, ticks, longest = map(int, re.search(rf"^pace {cmd} (\d+) (\d+) (\d+)", now, re.M).groups())
+                    torn = re.findall(r"^torn (\S+)", now, re.M)
+                    say(f"    {cmd}: {frames} frames in {ticks} refreshes ({100 * frames / max(ticks, 1):.0f} %), the longest wait {longest}")
+                    if cmd == "grow" and torn:
+                        raise Fail(f"grow: {len(torn)} sizes answered with a frame of another one ({torn[0]})")
+                    if len(a) > 5 and 100 * frames / max(ticks, 1) < float(a[5]):
+                        raise Fail(f"{cmd}: a frame in {100 * frames / max(ticks, 1):.0f} % of the refreshes, under {a[5]} %")
                 elif cmd == "drag":
                     # Press at X0 Y0, move to X1 Y1 in steps, let go (a slider,
                     # a point of the equalizer's graph).

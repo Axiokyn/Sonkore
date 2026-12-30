@@ -101,6 +101,31 @@ impl Queue {
         was_empty && !self.paths.is_empty()
     }
 
+    /// Adds right after the current one, shuffled too; true when the queue was
+    /// empty (the caller plays it).
+    pub fn enqueue_next(&mut self, paths: Vec<String>) -> bool {
+        let Some(at) = self.current.map(|c| c + 1) else { return self.enqueue(paths) };
+        let new = at..at + paths.len();
+        let place = self.order_position().map_or(self.order.len(), |p| p + 1);
+        self.order.iter_mut().filter(|i| **i >= at).for_each(|i| *i += new.len());
+        self.order.splice(place..place, new);
+        self.paths.splice(at..at, paths);
+        false
+    }
+
+    /// Moves entries right after the current one, which stays where it is.
+    pub fn move_next(&mut self, indices: &[usize]) -> bool {
+        let moved: Vec<usize> =
+            indices.iter().copied().filter(|&i| i < self.paths.len() && Some(i) != self.current).collect();
+        if moved.is_empty() || self.current.is_none() {
+            return false;
+        }
+        let paths = moved.iter().map(|&i| self.paths[i].clone()).collect();
+        self.remove(&moved);
+        self.enqueue_next(paths);
+        true
+    }
+
     pub fn set_current(&mut self, index: Option<usize>) {
         self.current = index.filter(|&i| i < self.paths.len());
     }
@@ -353,6 +378,31 @@ mod tests {
         assert_eq!(q.previous_index(), Some(0));
         q.set_repeat(Repeat::All);
         assert_eq!(q.previous_index(), Some(2));
+    }
+
+    #[test]
+    fn what_plays_next_goes_after_the_current_track() {
+        for shuffle in [false, true] {
+            let mut q = Queue::new();
+            let list = |s: &str| s.chars().map(String::from).collect::<Vec<_>>();
+            assert!(q.enqueue_next(list("a")), "the first one plays");
+            q.set(list("abcd"), 1);
+            q.set_shuffle(shuffle);
+            assert!(!q.enqueue_next(list("xy")));
+            assert_eq!((q.paths().concat(), q.current_path()), ("abxycd".into(), Some("b")));
+            let mut order = q.order().to_vec();
+            let heard = |q: &mut Queue| {
+                let next = q.upcoming().unwrap();
+                q.set_current(Some(next));
+                q.current_path().unwrap().to_owned()
+            };
+            order.sort_unstable();
+            assert_eq!(order, [0, 1, 2, 3, 4, 5]);
+            // One that was there: moved, not twice. The current one stays.
+            assert!(q.move_next(&[5, 1]) && !q.move_next(&[1]));
+            assert_eq!(q.paths().concat(), "abdxyc");
+            assert_eq!([heard(&mut q), heard(&mut q), heard(&mut q)].concat(), "dxy");
+        }
     }
 
     #[test]

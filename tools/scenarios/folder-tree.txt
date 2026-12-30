@@ -7,7 +7,7 @@ state tracks=12 8
 rclick 70 390
 wait 0.6
 capture menu
-click 177 549
+click 177 621
 wait 0.6
 capture dialog
 click 791 459

@@ -756,6 +756,9 @@ export component EqualizerWindow is Window {
     own <string> name-text;
 
     WindowGround {
+        // The window's size, by its name: DEVELOPMENT.md, "A window's own size".
+        width: root.width;
+        height: root.height;
         corner: root.corner;
         clip: true;
         // Escape closes the window.

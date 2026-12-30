@@ -28,6 +28,10 @@ env:
   # A cached target/ without incremental caches (they never help a CI build).
   CARGO_INCREMENTAL: 0
 
+# Sonkore is built with the Axiokyn SDK, which has to be beside its folder
+# (../Axiokyn-SDK): each job that builds takes it from its own repository, at
+# its main branch. checkout only writes inside the workspace, hence the mv.
+
 # Only actions from GitHub (actions/*) and the repository's allowed list run
 # here (Settings › Actions): Rust and cargo-deny are installed by hand.
 
@@ -36,6 +40,13 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Axiokyn/Axiokyn-SDK
+          path: Axiokyn-SDK
+          persist-credentials: false
+      - name: The SDK beside Sonkore
+        run: mv Axiokyn-SDK ..
       - name: Rust
         run: |
           rustup toolchain install stable --profile minimal --component rustfmt
@@ -52,7 +63,7 @@ jobs:
       - name: Tools and libraries
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q pkg-config libasound2-dev libxkbcommon-dev libwayland-dev libfontconfig-dev ffmpeg flac lame wavpack
+          sudo apt-get install -y -q pkg-config libasound2-dev ffmpeg flac lame wavpack
       - name: Formatting
         run: cargo fmt --all --check
       - name: Dependencies (licenses, advisories, sources)
@@ -88,10 +99,17 @@ jobs:
     steps:
       - name: Build environment
         run: |
-          dnf -y install gcc pkgconf-pkg-config alsa-lib-devel fontconfig-devel findutils diffutils
+          dnf -y install gcc pkgconf-pkg-config alsa-lib-devel findutils diffutils
           curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Axiokyn/Axiokyn-SDK
+          path: Axiokyn-SDK
+          persist-credentials: false
+      - name: The SDK beside Sonkore
+        run: mv Axiokyn-SDK ..
       - name: AppImage
         run: |
           # The type 2 runtime the squashfs is appended to (tools/mkappimage).
@@ -174,6 +192,13 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Axiokyn/Axiokyn-SDK
+          path: Axiokyn-SDK
+          persist-credentials: false
+      - name: The SDK beside Sonkore
+        run: mv Axiokyn-SDK ..
       - name: Tools
         run: |
           sudo apt-get update -q
@@ -219,6 +244,13 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: Axiokyn/Axiokyn-SDK
+          path: Axiokyn-SDK
+          persist-credentials: false
+      - name: The SDK beside Sonkore
+        run: mv Axiokyn-SDK ..
       - name: Rust
         run: |
           rustup toolchain install stable --profile minimal
@@ -289,6 +321,12 @@ jobs:
           Copy-Item "$PWD\target\release\sonkore.exe" "$stage\Sonkore.exe"
           Copy-Item "$PWD\LICENSE" "$stage\LICENSE.txt"
           Copy-Item "$PWD\THIRD-PARTY.md" "$stage\THIRD-PARTY.md"
+          $sdk = "$PWD\..\Axiokyn-SDK"
+          Copy-Item "$sdk\THIRD-PARTY.md" "$stage\THIRD-PARTY-SDK.md"
+          foreach ($font in Get-ChildItem -Directory "$sdk\crates\kit\fonts") {
+            $to = New-Item -ItemType Directory -Force -Path "$stage\fonts\$($font.Name)"
+            Copy-Item "$($font.FullName)\OFL.txt" "$to\OFL.txt"
+          }
           Copy-Item -Recurse "$PWD\licenses" "$stage\licenses"
           Compress-Archive -Path "$PWD\dist\Sonkore" -DestinationPath "$PWD\dist\Sonkore-windows-x64.zip" -Force
           $hash = (Get-FileHash "$PWD\dist\Sonkore-windows-x64.zip" -Algorithm SHA256).Hash.ToLower()

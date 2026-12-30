@@ -2,7 +2,7 @@
 //!
 //! On Linux: MPRIS and the single instance, the tray icon, the ALSA mixer,
 //! the device reservation, rtkit and the document portal. Everything on
-//! D-Bus goes through zbus. Without a bus (or with the service missing)
+//! D-Bus goes through the SDK's (axiokyn_base::bus). Without a bus (or with the service missing)
 //! every call degrades quietly: MPRIS stays off, the
 //! reservation is a successful no-op, rtkit grants nothing.
 //!
@@ -56,7 +56,3 @@ pub use media::{Command, PlaybackStatus, PlayerState, Repeat, TrackInfo, TrayCom
 pub use mpris::Mpris;
 pub use reservation::{Busy, DeviceReservation};
 pub use tray::Tray;
-
-/// zbus, for callers that build their own [`Bus::Connection`].
-#[cfg(target_os = "linux")]
-pub use zbus;

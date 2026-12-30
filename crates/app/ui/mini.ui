@@ -85,6 +85,7 @@ export global Mini {
     given <float> progress;             // 0..1, the seek bars
     given <bool> live-seek: true;       // ui/liveSeek: the music follows a drag
     callback seek(float);                     // 0..1
+    callback seek-drag(float);                // while the bar is dragged
     shared <bool> remaining;         // the clock counts down
     given <bool> queue-empty: true;
 
@@ -127,8 +128,7 @@ export global Mini {
     callback list-resized(length, length);    // the rows' viewport
     callback list-look-changed();             // covers or density changed: the columns again
     callback play-row(int);
-    callback remove-row(int);
-    callback enqueue-row(int);
+    callback row-menu(int, length, length);   // row, x, y in the window
     callback toggle-favorite(int);
     callback head-clicked(string);
     callback sort-by(string);
@@ -997,7 +997,7 @@ component MiniListRow is Box {
     }
     area := Touch {
         mouse(e) => {
-            if (e.kind == MouseKind.down && e.button == MouseButton.right) {
+            if (e.kind == MouseKind.up && e.button == MouseButton.right) {
                 root.menu(root.index, self.window-position.x + self.mouse-x, self.window-position.y + self.mouse-y);
             }
         }
@@ -1470,6 +1470,9 @@ export component MiniPlayer is Box {
             if (e.kind == MouseKind.down && e.button == MouseButton.left) {
                 WindowActions.start-move();
             }
+            if (e.kind == MouseKind.up && e.button == MouseButton.right) {
+                App.playing-menu(self.window-position.x + self.mouse-x, self.window-position.y + self.mouse-y);
+            }
         }
         wheeled(e) => {
             if (e.delta-y != 0) {
@@ -1681,14 +1684,10 @@ export component MiniPlayer is Box {
         moved(v) => { root.live-seek(v); }
         released(v) => { root.scrubbing = false; Mini.seek(v); }
     }
-    own <duration> last-scrub;
     function live-seek(v: float) {
         root.scrubbing = true;
         root.scrub = v;
-        if (Mini.live-seek && time-now() - root.last-scrub > 45ms) {
-            root.last-scrub = time-now();
-            Mini.seek(v);
-        }
+        if (Mini.live-seek) { Mini.seek-drag(v); }
     }
 
     // --- The controls' row.
@@ -1919,7 +1918,7 @@ export component MiniPlayer is Box {
         source-menu(x, y) => { root.open-source(self.x + x, self.y + y); }
         sort-menu(x, y) => { root.open-sort(self.x + x, self.y + y); }
         columns-menu(x, y) => { root.open-columns(self.x + x, self.y + y); }
-        row-menu(index, x, y) => { root.open-row-menu(index, x, y); }
+        row-menu(index, x, y) => { Mini.row-menu(index, x, y); }
     }
 
     // --- The window's buttons, in the corner.
@@ -1934,7 +1933,6 @@ export component MiniPlayer is Box {
     // --- Menus: cards inside the window, kept in it.
     own <length> menu-x;
     own <length> menu-y;
-    own <int> menu-row;
     pure function fit-x(x: length, w: length) -> length {
         return clamp(x, 4px, max(4px, root.width - w - 4px));
     }
@@ -1969,12 +1967,6 @@ export component MiniPlayer is Box {
         root.menu-x = x;
         root.menu-y = y;
         columns-menu.show();
-    }
-    function open-row-menu(row: int, x: length, y: length) {
-        root.menu-row = row;
-        root.menu-x = x;
-        root.menu-y = y;
-        row-menu.show();
     }
 
     options-menu := Popup {
@@ -2198,39 +2190,6 @@ export component MiniPlayer is Box {
                     MenuRow {
                         text: @say("TrackColumns" => "Reset columns");
                         activated => { Mini.reset-columns(); columns-menu.close(); }
-                    }
-                }
-            }
-        }
-    }
-
-    row-menu := Popup {
-        own <length> w: max(220px, row-col.wanted-width + 10px);
-        own <length> h: row-col.wanted-height;
-        x: root.fit-x(root.menu-x, self.w);
-        y: root.fit-y(root.menu-y, root.fit-h(self.h));
-        width: self.w;
-        height: root.fit-h(self.h);
-        MenuCard {
-            row-col := Down {
-                x: -2px;
-                y: -2px;
-                width: parent.width;
-                height: parent.height;
-                padding: 5px;
-                MenuRow {
-                    text: @say("MiniPlayer" => "Play");
-                    activated => { Mini.play-row(root.menu-row); row-menu.close(); }
-                }
-                MenuRow {
-                    text: Mini.showing-queue ? @say("MiniPlayer" => "Remove from queue") : @say("MiniPlayer" => "Add to queue");
-                    activated => {
-                        if (Mini.showing-queue) {
-                            Mini.remove-row(root.menu-row);
-                        } else {
-                            Mini.enqueue-row(root.menu-row);
-                        }
-                        row-menu.close();
                     }
                 }
             }

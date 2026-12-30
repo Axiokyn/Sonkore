@@ -156,20 +156,29 @@ component MenuCard is Box {
     }
     // Clicks on the padding stay in the menu.
     Touch { }
-    Down {
-        padding: 5px;
-        spacing: 0;
-        for e in root.entries: MenuRow {
-            entry: e;
-            sub-shown: !root.is-sub && e.submenu && Menus.sub-open;
-            hovered => {
-                if (!root.is-sub) { Menus.sub-open = e.submenu && e.enabled; }
-            }
-            picked => {
-                if (e.submenu) {
-                    Menus.sub-open = true;
-                } else {
-                    Menus.activated(e.id);
+    // (Under the two outlines, which stay where they are.)
+    Mover {
+        x: 2px;
+        y: 2px;
+        width: parent.width - 4px;
+        height: parent.height - 4px;
+        content-width: self.width;
+        content-height: rows.wanted-height;
+        rows := Down {
+            padding: 3px;
+            spacing: 0;
+            for e in root.entries: MenuRow {
+                entry: e;
+                sub-shown: !root.is-sub && e.submenu && Menus.sub-open;
+                hovered => {
+                    if (!root.is-sub) { Menus.sub-open = e.submenu && e.enabled; }
+                }
+                picked => {
+                    if (e.submenu) {
+                        Menus.sub-open = true;
+                    } else {
+                        Menus.activated(e.id);
+                    }
                 }
             }
         }
@@ -198,14 +207,14 @@ export component MenuLayer is Box {
             x: Menus.x;
             y: Menus.y;
             width: Menus.width;
-            height: self.wanted-height;
+            height: Menus.height;
             entries: Menus.items;
         }
         if Menus.sub-open && Menus.sub-items.length > 0: MenuCard {
             x: Menus.sub-x;
             y: Menus.sub-y;
             width: Menus.sub-width;
-            height: self.wanted-height;
+            height: Menus.sub-height;
             entries: Menus.sub-items;
             is-sub: true;
         }

@@ -2,11 +2,9 @@
 //! positions), shown as images at the window's device pixels: the
 //! visualizer (SpectrumMeter), the window backdrop and the waveform seek bar.
 
+use axiokyn_base::path::{self, Builder, Transform};
+use axiokyn_base::raster::{self, Cap, Join, Rule, Stroke, Style};
 use gui::{Color, Image, PixelBuffer, PixelRgba};
-use tiny_skia::{
-    FillRule, GradientStop, LinearGradient, Paint, PathBuilder, Pixmap, Point, Rect, Shader, SpreadMode, Stroke,
-    Transform,
-};
 
 // --- Colours ------------------------------------------------------------------------------
 
@@ -31,11 +29,10 @@ impl Rgba {
     pub fn with_opacity(self, alpha: f64) -> Rgba {
         Rgba { a: (alpha.clamp(0.0, 1.0) as f32) * self.a, ..self }
     }
-    fn skia(self) -> tiny_skia::Color {
-        // 8 bits a channel are enough to paint.
+    /// As it is painted: 8 bits a channel are enough.
+    fn shown(self) -> Rgba {
         let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() / 255.0;
-        tiny_skia::Color::from_rgba(q(self.r), q(self.g), q(self.b), self.a.clamp(0.0, 1.0))
-            .unwrap_or(tiny_skia::Color::BLACK)
+        Rgba { r: q(self.r), g: q(self.g), b: q(self.b), a: self.a.clamp(0.0, 1.0) }
     }
     fn hsv(self) -> (f64, f64, f64) {
         let (r, g, b) = (self.r as f64, self.g as f64, self.b as f64);
@@ -112,89 +109,96 @@ impl Rgba {
     }
 }
 
-pub fn solid(c: Rgba) -> Paint<'static> {
-    let mut p = Paint::default();
-    p.set_color(c.skia());
-    p.anti_alias = true;
-    p
+/// What a shape is filled with, at each height.
+pub enum Paint {
+    Solid(Rgba),
+    /// From one height to another: (0 to 1, colour).
+    Vertical(f32, f32, Vec<(f32, Rgba)>),
+}
+
+pub fn solid(c: Rgba) -> Paint {
+    Paint::Solid(c.shown())
 }
 
 /// A vertical gradient from y0 to y1.
-pub fn vertical(y0: f32, y1: f32, stops: &[(f32, Rgba)]) -> Paint<'static> {
-    let first = stops.first().map_or(tiny_skia::Color::TRANSPARENT, |s| s.1.skia());
-    let stops = stops.iter().map(|(t, c)| GradientStop::new(*t, c.skia())).collect();
-    let mut p = Paint::default();
-    p.anti_alias = true;
-    p.shader = LinearGradient::new(
-        Point::from_xy(0.0, y0),
-        Point::from_xy(0.0, y1.max(y0 + 0.001)),
-        stops,
-        SpreadMode::Pad,
-        Transform::identity(),
-    )
-    .unwrap_or(Shader::SolidColor(first));
-    p
+pub fn vertical(y0: f32, y1: f32, stops: &[(f32, Rgba)]) -> Paint {
+    Paint::Vertical(y0, y1.max(y0 + 0.001), stops.iter().map(|(t, c)| (*t, c.shown())).collect())
 }
 
-/// A rounded rectangle: the corners as quarter ellipses (Béziers).
-pub fn rounded_rect(pb: &mut PathBuilder, x: f32, y: f32, w: f32, h: f32, r: f32) {
-    if w <= 0.0 || h <= 0.0 {
-        return;
+impl Paint {
+    /// The colour at a height, its alpha already in it.
+    fn at(&self, y: f32) -> [f32; 4] {
+        let c = match self {
+            Paint::Solid(c) => *c,
+            Paint::Vertical(y0, y1, stops) => {
+                let t = ((y - y0) / (y1 - y0)).clamp(0.0, 1.0);
+                let after = stops.iter().position(|s| s.0 >= t).unwrap_or(stops.len().saturating_sub(1));
+                let (Some(a), Some(b)) = (stops.get(after.saturating_sub(1)), stops.get(after)) else {
+                    return [0.0; 4];
+                };
+                let u = if b.0 > a.0 { (t - a.0) / (b.0 - a.0) } else { 1.0 };
+                let mix = |a: f32, b: f32| a + (b - a) * u;
+                Rgba { r: mix(a.1.r, b.1.r), g: mix(a.1.g, b.1.g), b: mix(a.1.b, b.1.b), a: mix(a.1.a, b.1.a) }
+            }
+        };
+        [c.r * c.a, c.g * c.a, c.b * c.a, c.a]
     }
-    let rx = r.min(w / 2.0).max(0.0);
-    let ry = r.min(h / 2.0).max(0.0);
-    if rx <= 0.0 || ry <= 0.0 {
-        if let Some(rect) = Rect::from_xywh(x, y, w, h) {
-            pb.push_rect(rect);
-        }
-        return;
-    }
-    const K: f32 = 0.552_284_8;
-    let (kx, ky) = (rx * K, ry * K);
-    let (r_, b_) = (x + w, y + h);
-    pb.move_to(x + rx, y);
-    pb.line_to(r_ - rx, y);
-    pb.cubic_to(r_ - rx + kx, y, r_, y + ry - ky, r_, y + ry);
-    pb.line_to(r_, b_ - ry);
-    pb.cubic_to(r_, b_ - ry + ky, r_ - rx + kx, b_, r_ - rx, b_);
-    pb.line_to(x + rx, b_);
-    pb.cubic_to(x + rx - kx, b_, x, b_ - ry + ky, x, b_ - ry);
-    pb.line_to(x, y + ry);
-    pb.cubic_to(x, y + ry - ky, x + rx - kx, y, x + rx, y);
-    pb.close();
 }
 
 /// A painting surface of `w` x `h` logical pixels at `dpr` device pixels each.
 pub struct Canvas {
-    pub pixmap: Pixmap,
+    /// Red, green, blue and alpha, which the others already have in them.
+    pixels: Vec<u8>,
+    width: u32,
+    height: u32,
     pub dpr: f32,
 }
 
 impl Canvas {
     pub fn new(w: f32, h: f32, dpr: f32) -> Option<Canvas> {
-        let pw = (w * dpr).round().max(1.0) as u32;
-        let ph = (h * dpr).round().max(1.0) as u32;
-        Some(Canvas { pixmap: Pixmap::new(pw, ph)?, dpr })
+        let side = |v: f32| (v * dpr).round().max(1.0) as u32;
+        let (width, height) = (side(w), side(h));
+        let bytes = (width as usize).checked_mul(height as usize)?.checked_mul(4)?;
+        Some(Canvas { pixels: vec![0; bytes], width, height, dpr })
     }
-    fn transform(&self) -> Transform {
-        Transform::from_scale(self.dpr, self.dpr)
+    pub fn fill(&mut self, shape: Builder, paint: &Paint) {
+        self.paint(shape, Style::Fill(Rule::NonZero), 0.0, paint);
     }
-    pub fn fill(&mut self, pb: PathBuilder, paint: &Paint) {
-        if let Some(path) = pb.finish() {
-            let t = self.transform();
-            self.pixmap.fill_path(&path, paint, FillRule::Winding, t, None);
-        }
+    pub fn stroke(&mut self, shape: Builder, paint: &Paint, stroke: &Stroke) {
+        self.paint(shape, Style::Stroke(*stroke), stroke.width * stroke.miter, paint);
     }
-    pub fn stroke(&mut self, pb: PathBuilder, paint: &Paint, stroke: &Stroke) {
-        if let Some(path) = pb.finish() {
-            let t = self.transform();
-            self.pixmap.stroke_path(&path, paint, stroke, t, None);
+    /// Only where the shape is: many small ones cost what they take.
+    fn paint(&mut self, shape: Builder, style: Style, around: f32, paint: &Paint) {
+        let steps = shape.build();
+        let Some([x0, y0, x1, y1]) = path::bounds(&steps) else { return };
+        let from = |v: f32| ((v - around) * self.dpr).floor().max(0.0);
+        let to = |v: f32, most: u32| ((v + around) * self.dpr).ceil().clamp(0.0, most as f32) as usize;
+        let (left, top) = (from(x0), from(y0));
+        let (right, bottom) = (to(x1, self.width), to(y1, self.height));
+        let (Some(w @ 1..), Some(h @ 1..)) = (right.checked_sub(left as usize), bottom.checked_sub(top as usize))
+        else {
+            return;
+        };
+        let place = Transform::sized(self.dpr, self.dpr).then(&Transform::moved(-left, -top));
+        let mask = raster::mask(&steps, style, &place, w as u32, h as u32);
+        for (row, covered) in mask.chunks_exact(w).enumerate() {
+            let y = top as usize + row;
+            let ink = paint.at((y as f32 + 0.5) / self.dpr);
+            let line = &mut self.pixels[(y * self.width as usize + left as usize) * 4..][..w * 4];
+            for (pixel, &c) in line.chunks_exact_mut(4).zip(covered) {
+                if c == 0 {
+                    continue;
+                }
+                let c = c as f32 / 255.0;
+                let under = 1.0 - ink[3] * c;
+                for (channel, ink) in pixel.iter_mut().zip(ink) {
+                    *channel = (ink * c * 255.0 + *channel as f32 * under + 0.5) as u8;
+                }
+            }
         }
     }
     pub fn image(&self) -> Image {
-        let buf =
-            PixelBuffer::<PixelRgba>::clone_from_slice(self.pixmap.data(), self.pixmap.width(), self.pixmap.height());
-        Image::from_premultiplied(buf)
+        Image::from_premultiplied(PixelBuffer::<PixelRgba>::clone_from_slice(&self.pixels, self.width, self.height))
     }
 }
 
@@ -262,6 +266,10 @@ impl SpectrumMeter {
     pub fn resting(&self) -> bool {
         self.resting
     }
+    /// The highest level now (0–1).
+    pub fn highest(&self) -> f64 {
+        self.levels.iter().copied().fold(0.0, f64::max)
+    }
 
     /// Paints `style` bars, mirror, dots or line, in `color`.
     pub fn paint(&self, c: &mut Canvas, w: f32, h: f32, style: &str, color: Rgba, peaks_on: bool, bar_fraction: f64) {
@@ -283,8 +291,8 @@ impl SpectrumMeter {
             // Béziers, kept inside), over a fill that fades downwards.
             let pts: Vec<(f64, f64)> =
                 (0..n).map(|i| ((i as f64 + 0.5) * step, h - 1.0 - self.levels[i] * (h - 2.0))).collect();
-            let curve = |pb: &mut PathBuilder| {
-                pb.move_to(pts[0].0 as f32, pts[0].1 as f32);
+            let curve = |pb: &mut Builder| {
+                pb.start(pts[0].0 as f32, pts[0].1 as f32);
                 for i in 0..n.saturating_sub(1) {
                     let p0 = pts[i.saturating_sub(1)];
                     let p1 = pts[i];
@@ -292,23 +300,18 @@ impl SpectrumMeter {
                     let p3 = pts[(i + 2).min(n - 1)];
                     let c1 = (p1.0 + (p2.0 - p0.0) / 6.0, (p1.1 + (p2.1 - p0.1) / 6.0).clamp(0.5, h - 0.5));
                     let c2 = (p2.0 - (p3.0 - p1.0) / 6.0, (p2.1 - (p3.1 - p1.1) / 6.0).clamp(0.5, h - 0.5));
-                    pb.cubic_to(c1.0 as f32, c1.1 as f32, c2.0 as f32, c2.1 as f32, p2.0 as f32, p2.1 as f32);
+                    pb.cubic([c1.0, c1.1, c2.0, c2.1, p2.0, p2.1].map(|v| v as f32));
                 }
             };
-            let mut area = PathBuilder::new();
+            let mut area = Builder::default();
             curve(&mut area);
-            area.line_to(pts[n - 1].0 as f32, h as f32);
-            area.line_to(pts[0].0 as f32, h as f32);
+            area.line(pts[n - 1].0 as f32, h as f32);
+            area.line(pts[0].0 as f32, h as f32);
             area.close();
             c.fill(area, &vertical(0.0, h as f32, &[(0.0, color.with_opacity(0.32)), (1.0, color.with_opacity(0.04))]));
-            let mut line = PathBuilder::new();
+            let mut line = Builder::default();
             curve(&mut line);
-            let stroke = Stroke {
-                width: 1.6,
-                line_cap: tiny_skia::LineCap::Round,
-                line_join: tiny_skia::LineJoin::Round,
-                ..Stroke::default()
-            };
+            let stroke = Stroke { width: 1.6, cap: Cap::Round, join: Join::Round, ..Stroke::default() };
             c.stroke(line, &solid(color), &stroke);
             return;
         }
@@ -323,12 +326,9 @@ impl SpectrumMeter {
                 for r in 0..DOT_ROWS {
                     let lit = (self.levels[i] * rows - r as f64).clamp(0.0, 1.0);
                     let tone = if r == DOT_ROWS - 1 && lit > 0.0 { top } else { color };
-                    let mut pb = PathBuilder::new();
-                    if let Some(rect) =
-                        Rect::from_xywh(x as f32, snap(h - d - r as f64 * (d + gap)) as f32, d as f32, d as f32)
-                    {
-                        pb.push_oval(rect);
-                    }
+                    let mut pb = Builder::default();
+                    let (y, half) = (snap(h - d - r as f64 * (d + gap)), d / 2.0);
+                    pb.ellipse((x + half) as f32, (y + half) as f32, half as f32, half as f32);
                     c.fill(pb, &solid(tone.with_opacity(0.14 + 0.86 * lit)));
                 }
             }
@@ -340,17 +340,17 @@ impl SpectrumMeter {
         let cap_h = if caps { 1.5f64.max(bar_w * 0.32) } else { 0.0 };
         let cap_gap = if caps { 1.5 } else { 0.0 };
         let room = h - cap_h - cap_gap; // the bars leave room for their caps
-        let mut bars = PathBuilder::new();
-        let mut peaks = PathBuilder::new();
+        let mut bars = Builder::default();
+        let mut peaks = Builder::default();
         for i in 0..n {
             let x = bar_x(i);
             let bh = (self.levels[i] * room).clamp(2.0f64.min(room), room);
             let y = if mirror { (h - bh) / 2.0 } else { h - bh };
             let r = bar_w.min(bh) / 2.0;
-            rounded_rect(&mut bars, x as f32, y as f32, bar_w as f32, bh as f32, r as f32);
+            bars.rect([x, y, bar_w, bh].map(|v| v as f32), [r as f32; 2]);
             if caps && self.peaks[i] > REST {
                 let py = (h - (self.peaks[i] * room).max(bh) - cap_gap - cap_h).max(0.0);
-                rounded_rect(&mut peaks, x as f32, py as f32, bar_w as f32, cap_h as f32, (cap_h / 2.0) as f32);
+                peaks.rect([x, py, bar_w, cap_h].map(|v| v as f32), [(cap_h / 2.0) as f32; 2]);
             }
         }
         // Brighter towards the top (from the middle for the mirror).
@@ -599,7 +599,7 @@ pub fn wave(peaks: &[f32], w: f32, h: f32, dpr: f32, color: Rgba) -> Option<Imag
     let mut c = Canvas::new(w, h, dpr)?;
     let n = peaks.len();
     let mid = h / 2.0;
-    let mut pb = PathBuilder::new();
+    let mut pb = Builder::default();
     let mut x = 0.0f32;
     while x + 1.0 <= w {
         let mut v = 0.0f32;
@@ -611,9 +611,7 @@ pub fn wave(peaks: &[f32], w: f32, h: f32, dpr: f32, color: Rgba) -> Option<Imag
             }
         }
         let half = (v * mid).max(0.5);
-        if let Some(r) = Rect::from_xywh(x, mid - half, 1.0, half * 2.0) {
-            pb.push_rect(r);
-        }
+        pb.rect([x, mid - half, 1.0, half * 2.0], [0.0; 2]);
         x += 2.0;
     }
     c.fill(pb, &solid(color));
@@ -631,6 +629,22 @@ mod tests {
         let q = |v: f32| (v * 255.0).round() as i32;
         assert_eq!(q(c.g), 213);
         assert!((q(c.r) - 33).abs() <= 1 && (q(c.b) - 97).abs() <= 1);
+    }
+
+    #[test]
+    fn a_canvas_is_painted_where_the_shape_is() {
+        let mut c = Canvas::new(8.0, 4.0, 2.0).unwrap();
+        let mut shape = Builder::default();
+        shape.rect([1.0, 1.0, 2.25, 2.0], [0.0; 2]);
+        let red = Rgba { r: 1.0, g: 0.0, b: 0.0, a: 0.5 };
+        c.fill(shape, &vertical(0.0, 4.0, &[(0.0, red), (1.0, red)]));
+        let at = |x: usize, y: usize| &c.pixels[(y * 16 + x) * 4..][..4];
+        assert_eq!(at(1, 2), [0; 4]);
+        assert_eq!(at(2, 1), [0; 4]);
+        assert_eq!(at(2, 2), [128, 0, 0, 128]);
+        assert_eq!(at(6, 5), [64, 0, 0, 64], "half a pixel");
+        assert_eq!(at(7, 5), [0; 4]);
+        assert_eq!(at(2, 6), [0; 4]);
     }
 
     #[test]

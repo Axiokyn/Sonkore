@@ -129,7 +129,7 @@ impl Model for RowsModel {
                 };
                 let special = k == "format"
                     && track.is_some_and(|t| t.bits > 16 || t.sample_rate > 48000 || t.codec.contains("DSD"));
-                let badge_width = if k == "format" { crate::metrics::badge_width(&text) } else { 0.0 };
+                let badge_width = if k == "format" { crate::fonts::badge_width(&text) } else { 0.0 };
                 MiniCell { text: text.into(), special, badge_width }
             })
             .collect();
@@ -334,6 +334,8 @@ fn compare(
 
 // --- The mini player ----------------------------------------------------------------------
 
+type SongMenu = Box<dyn Fn(&str, Option<usize>, f32, f32)>;
+
 pub struct MiniUi {
     window: gui::Weak<MainWindow>,
     ctx: Rc<Ctx>,
@@ -344,6 +346,9 @@ pub struct MiniUi {
     /// Folder add / remove, once the library can (a dialog, a confirmation).
     pub add_folder: RefCell<Option<Box<dyn Fn()>>>,
     pub remove_folder: RefCell<Option<Box<dyn Fn(String)>>>,
+    /// The menu of a song: its path, where it is in the queue if the row is
+    /// one of its, and where the menu goes.
+    pub song_menu: RefCell<Option<SongMenu>>,
     on: Cell<bool>,
     /// The size asked for has been applied (m_compactReady): resizes from
     /// now on are the user's and are kept.
@@ -379,6 +384,7 @@ impl MiniUi {
             after: RefCell::new(None),
             add_folder: RefCell::new(None),
             remove_folder: RefCell::new(None),
+            song_menu: RefCell::new(None),
             on: Cell::new(false),
             ready: Cell::new(false),
             settle: Timer::default(),
@@ -547,6 +553,10 @@ impl MiniUi {
             m.ctx.player.borrow_mut().seek(v as f64 * d);
             m.refresh_display();
         });
+        on!(on_seek_drag, |m, v: f32| {
+            let d = m.ctx.duration();
+            m.ctx.player.borrow_mut().scrub(v as f64 * d);
+        });
 
         on!(on_list_resized, |m, w: f32, h: f32| {
             if (w, h) != m.viewport.get() {
@@ -572,18 +582,13 @@ impl MiniUi {
         on!(on_play_row, |m, row: i32| {
             m.play_row(row);
         });
-        on!(on_remove_row, |m, row: i32| {
-            let index = m.rows.data.borrow().entries.get(row.max(0) as usize).map(|e| e.index);
-            if let Some(i) = index {
-                let ch = m.ctx.player.borrow_mut().remove(&[i]);
-                m.after_changes(ch);
-            }
-        });
-        on!(on_enqueue_row, |m, row: i32| {
-            let path = m.rows.data.borrow().entries.get(row.max(0) as usize).map(|e| e.path.clone());
-            if let Some(p) = path {
-                let ch = m.ctx.player.borrow_mut().enqueue(vec![p]);
-                m.after_changes(ch);
+        on!(on_row_menu, |m, row: i32, x: f32, y: f32| {
+            let song = {
+                let d = m.rows.data.borrow();
+                d.entries.get(row.max(0) as usize).map(|e| (e.path.clone(), d.queue.then_some(e.index)))
+            };
+            if let (Some((path, queued)), Some(f)) = (song, m.song_menu.borrow().as_ref()) {
+                f(&path, queued, x, y);
             }
         });
         on!(on_toggle_favorite, |m, row: i32| {
@@ -1212,7 +1217,7 @@ impl MiniUi {
         let longest = count.max(if self.showing_queue() { queue_len } else { 0 });
         let digits = longest.to_string().len();
         let number_w =
-            22f32.max((crate::metrics::width(&format!("{}.", "8".repeat(digits)), 11.0, 400, 0.0)).ceil() + 2.0);
+            22f32.max((axiokyn_kit::metrics::width(&format!("{}.", "8".repeat(digits)), 11.0, 400, 0.0)).ceil() + 2.0);
         let cover = if w.global::<Theme>().get_list_covers() { rh - 8.0 } else { 0.0 };
         mini.set_number_width(number_w);
         // With a scroll bar the rows' ground stops 10 px sooner (mini.ui).

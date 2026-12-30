@@ -1,14 +1,23 @@
 # Sonkore: a hi-fi music player for the desktop. Its interface (crates/app/ui)
-# is drawn by an engine of its own (crates/gui, docs/gui.md).
+# is drawn by the Axiokyn SDK, which has to be beside this folder
+# (../Axiokyn-SDK, docs/gui.md).
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/engine", "crates/stretch", "crates/fft", "crates/opus", "crates/aac", "crates/mp3", "crates/vorbis", "crates/musepack", "crates/ac3", "crates/dts", "crates/wma", "crates/media", "crates/eq", "crates/dsp", "crates/dsd", "crates/hdcd", "crates/lossless", "crates/platform", "crates/library", "crates/ui", "crates/gui", "crates/gui-build", "crates/app"]
+members = ["crates/core", "crates/engine", "crates/stretch", "crates/fft", "crates/opus", "crates/aac", "crates/mp3", "crates/vorbis", "crates/musepack", "crates/ac3", "crates/dts", "crates/wma", "crates/media", "crates/eq", "crates/dsp", "crates/dsd", "crates/hdcd", "crates/lossless", "crates/platform", "crates/library", "crates/ui", "crates/app"]
 
 [workspace.package]
 version = "1.0.5"
 edition = "2024"
 license = "GPL-3.0-or-later"
-rust-version = "1.88"
+rust-version = "1.91"
+
+# The Axiokyn SDK: the interface's engine and its compiler, what it stands on
+# (fonts, pictures, shapes, D-Bus) and the kit's part of the desktop.
+[workspace.dependencies]
+axiokyn-base = { path = "../Axiokyn-SDK/crates/base" }
+axiokyn-gui = { path = "../Axiokyn-SDK/crates/gui" }
+axiokyn-gui-build = { path = "../Axiokyn-SDK/crates/gui-build" }
+axiokyn-kit = { path = "../Axiokyn-SDK/crates/kit" }
 
 # Clippy's correctness, suspicious and perf lints fail tools/check.sh; style
 # and complexity are opinions, not bugs. Every crate has [lints] workspace = true,
@@ -46,7 +55,10 @@ opt-level = 1
 debug = "line-tables-only"
 
 # It draws every frame, and it seldom changes.
-[profile.dev.package.sonkore-gui]
+[profile.dev.package.axiokyn-gui]
+opt-level = 3
+
+[profile.dev.package.axiokyn-base]
 opt-level = 3
 
 # Decoding: APE's filters, for one, are thousands of products per sample.
@@ -100,13 +112,8 @@ opt-level = 3
 # and is almost never needed; Sonkore's own crates keep theirs.
 debug = false
 
-# Dependencies patched for Sonkore (see the "Sonkore:" comments):
-# softbuffer hands Wayland ARGB buffers, so the rounded corners are see-through;
-# parley lays text out with full-hinting vertical metrics (ascent / descent
-# rounded to whole logical pixels);
-# zbus ignores the header fields and flags it does not know, as version 6.9
-# does (RUSTSEC-2026-0724): drop it once accesskit_unix and atspi take zbus 6.
+# Only the tests use it (crates/platform): zbus ignoring the header fields and
+# flags it does not know, as version 6.9 does (RUSTSEC-2026-0724; see its
+# "Sonkore:" comments). Drop it when the tests take zbus 6.
 [patch.crates-io]
 zbus = { path = "vendor/zbus" }
-softbuffer = { path = "vendor/softbuffer" }
-parley = { path = "vendor/parley" }

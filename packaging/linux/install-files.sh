@@ -23,7 +23,9 @@ docs="$prefix/share/doc/sonkore"
 install -Dm644 "$root/LICENSE" "$docs/LICENSE"
 install -Dm644 "$root/THIRD-PARTY.md" "$docs/THIRD-PARTY.md"
 for lic in "$root"/licenses/*; do install -Dm644 "$lic" "$docs/licenses/$(basename "$lic")"; done
-for font in "$root"/fonts/*/; do
-    [ -f "$font/OFL.txt" ] && install -Dm644 "$font/OFL.txt" "$docs/fonts/$(basename "$font")/OFL.txt"
+# What comes with the SDK: its credits and its fonts' licenses.
+sdk="$root/../Axiokyn-SDK"
+install -Dm644 "$sdk/THIRD-PARTY.md" "$docs/THIRD-PARTY-SDK.md"
+for lic in "$sdk"/crates/kit/fonts/*/OFL.txt; do
+    install -Dm644 "$lic" "$docs/fonts/$(basename "$(dirname "$lic")")/OFL.txt"
 done
-true

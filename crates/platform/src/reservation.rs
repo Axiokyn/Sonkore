@@ -12,11 +12,9 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use zbus::blocking::Connection;
-use zbus::fdo::{RequestNameFlags, RequestNameReply};
-use zbus::names::WellKnownName;
+use axiokyn_base::bus::{self, Interface, To};
 
-use crate::bus::{Bus, get_property};
+use crate::bus::{Bus, take_off};
 
 pub const INTERFACE: &str = "org.freedesktop.ReserveDevice1";
 /// Sonkore's own name in `ApplicationName`.
@@ -89,17 +87,14 @@ thread_local! {
 
 /// What the exported object and the owner share.
 struct Shared {
-    held: Mutex<Option<u32>>,
+    /// The card, and where its name is (None: no bus).
+    held: Mutex<Option<(u32, Option<bus::Bus>)>>,
     on_release: Mutex<Option<Callback>>,
 }
 
-/// The app's side: the connection and the object exported.
-#[derive(Default)]
-struct Local {
-    /// None: not tried yet; Some(None): no bus.
-    conn: Option<Option<Connection>>,
-    exported: Option<u32>,
-}
+/// The app's side: the connection the card was asked for on, which goes (and
+/// with it the name and what is served there) when the card is given back.
+type Local = Option<(u32, bus::Bus)>;
 
 /// One reserved card at a time. Every method takes `&self`; acquiring and
 /// releasing block for the D-Bus round trips (call them where the device is
@@ -117,7 +112,7 @@ impl DeviceReservation {
     pub fn new(bus: Bus) -> Self {
         DeviceReservation {
             bus,
-            local: Mutex::new(Local::default()),
+            local: Mutex::new(None),
             shared: Arc::new(Shared { held: Mutex::new(None), on_release: Mutex::new(None) }),
         }
     }
@@ -132,7 +127,7 @@ impl DeviceReservation {
     }
 
     pub fn card(&self) -> Option<u32> {
-        *lock(&self.shared.held)
+        lock(&self.shared.held).as_ref().map(|(card, _)| *card)
     }
 
     pub fn held(&self) -> bool {
@@ -150,31 +145,18 @@ impl DeviceReservation {
         let Some(card) = card else {
             return Ok(());
         };
-        let bus = &self.bus;
-        let conn = local.conn.get_or_insert_with(|| bus.connect(Duration::from_secs(3)).ok()).clone();
-        let Some(conn) = conn else {
-            *lock(&self.shared.held) = Some(card);
-            return Ok(());
-        };
-
-        let path = object_path(card);
-        let _ = conn.object_server().remove::<ReserveObject, _>(path.as_str());
-        let object = ReserveObject { card, shared: Arc::clone(&self.shared) };
-        if conn.object_server().at(path.as_str(), object).is_ok() {
-            local.exported = Some(card);
-        }
-
-        match take_name(&conn, card) {
-            Ok(()) => {
-                *lock(&self.shared.held) = Some(card);
-                Ok(())
-            }
-            Err(busy) => {
-                let _ = conn.object_server().remove::<ReserveObject, _>(path.as_str());
-                local.exported = None;
-                Err(busy)
+        // Without a bus nobody else can want it.
+        if let Ok(conn) = self.bus.connect() {
+            conn.serve_interface(&object_path(card), reserved(card, &self.shared));
+            let taken = take_name(&conn, card);
+            *local = Some((card, conn));
+            if taken.is_err() {
+                self.release_locked(&mut local);
+                return taken;
             }
         }
+        *lock(&self.shared.held) = Some((card, local.as_ref().map(|(_, conn)| conn.clone())));
+        Ok(())
     }
 
     /// [`Self::acquire`] as the player does it: held by an earlier Sonkore
@@ -198,25 +180,18 @@ impl DeviceReservation {
     /// Gives the card back (the sound server picks it up again by itself).
     pub fn release(&self) {
         if IN_RELEASE_REQUEST.with(|f| f.get()) {
-            return; // already given up; the object goes on the next acquire/release
+            return; // already given up; the connection goes on the next acquire/release
         }
         let mut local = lock(&self.local);
         self.release_locked(&mut local);
     }
 
     fn release_locked(&self, local: &mut Local) {
-        let card = lock(&self.shared.held).take();
-        let conn = local.conn.clone().flatten();
-        if let (Some(card), Some(conn)) = (card, &conn)
-            && conn.is_bus()
-            && let (Ok(dbus), Ok(name)) =
-                (zbus::blocking::fdo::DBusProxy::new(conn), WellKnownName::try_from(service_name(card)))
-        {
-            let _ = dbus.release_name(name);
-        }
-        // Also an object left behind by a release the other side asked for.
-        if let (Some(card), Some(conn)) = (local.exported.take(), &conn) {
-            let _ = conn.object_server().remove::<ReserveObject, _>(object_path(card).as_str());
+        *lock(&self.shared.held) = None;
+        // Also one left behind by a release the other side asked for.
+        if let Some((card, conn)) = local.take() {
+            leave(&conn, card);
+            take_off(&conn, &object_path(card));
         }
     }
 }
@@ -231,105 +206,79 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// How long a program is waited for.
+const PATIENCE: Duration = Duration::from_secs(3);
+
 /// Requests the card's name, asking its holder to release it when taken.
-fn take_name(conn: &Connection, card: u32) -> Result<(), Busy> {
-    if !conn.is_bus() {
+fn take_name(conn: &bus::Bus, card: u32) -> Result<(), Busy> {
+    if conn.name().is_none() {
         return Ok(()); // a peer-to-peer connection has no names
     }
+    const ALLOW_REPLACEMENT: u32 = 1;
+    const REPLACE_EXISTING: u32 = 2;
+    const DO_NOT_QUEUE: u32 = 4;
     let name = service_name(card);
-    let path = object_path(card);
-    let busy =
-        |holder: String| Busy { holder: if holder.is_empty() { "another application".to_string() } else { holder } };
-    let Ok(dbus) = zbus::blocking::fdo::DBusProxy::new(conn) else {
-        return Err(busy(String::new()));
+    let request = |flags: u32| {
+        let bus = To { name: "org.freedesktop.DBus", path: "/org/freedesktop/DBus", interface: "org.freedesktop.DBus" };
+        let answer = conn.call_within(PATIENCE, bus, "RequestName", vec![(&*name).into(), flags.into()]);
+        // The first one to have it, or it had it already.
+        matches!(answer.ok().and_then(|a| a.first()?.int()), Some(1 | 4))
     };
-    let Ok(well_known) = WellKnownName::try_from(name.as_str()) else {
-        return Err(busy(String::new()));
-    };
-    let request = |flags| {
-        matches!(
-            dbus.request_name(well_known.clone(), flags),
-            Ok(RequestNameReply::PrimaryOwner | RequestNameReply::AlreadyOwner)
-        )
-    };
-    if request(RequestNameFlags::DoNotQueue | RequestNameFlags::AllowReplacement) {
+    if request(DO_NOT_QUEUE | ALLOW_REPLACEMENT) {
         return Ok(());
     }
-    let holder = get_property(conn, &name, &path, INTERFACE, "ApplicationName")
-        .ok()
-        .and_then(|v| String::try_from(v).ok())
-        .unwrap_or_default();
-    let agreed = conn
-        .call_method(
-            Some(name.as_str()),
-            path.as_str(),
-            Some(INTERFACE),
-            "RequestRelease",
-            &(DeviceReservation::PRIORITY,),
-        )
-        .ok()
-        .and_then(|reply| reply.body().deserialize::<bool>().ok())
-        .unwrap_or(false);
-    if agreed {
+    let holder = To { name: &name, path: &object_path(card), interface: INTERFACE };
+    let who = conn.property_within(PATIENCE, holder, "ApplicationName").ok();
+    let who = who.as_ref().and_then(|v| v.text()).filter(|t| !t.is_empty()).unwrap_or("another application");
+    let agreed = conn.call_within(PATIENCE, holder, "RequestRelease", vec![DeviceReservation::PRIORITY.into()]);
+    if agreed.ok().and_then(|a| a.first()?.bool()) == Some(true) {
         // The holder may drop the name a moment after answering.
-        let flags =
-            RequestNameFlags::DoNotQueue | RequestNameFlags::ReplaceExisting | RequestNameFlags::AllowReplacement;
         for _ in 0..20 {
-            if request(flags) {
+            if request(DO_NOT_QUEUE | REPLACE_EXISTING | ALLOW_REPLACEMENT) {
                 return Ok(());
             }
             std::thread::sleep(Duration::from_millis(25));
         }
     }
-    Err(busy(holder))
+    Err(Busy { holder: who.to_string() })
 }
 
 /// The object other programs talk to while Sonkore holds a card.
-struct ReserveObject {
-    card: u32,
-    shared: Arc<Shared>,
+fn reserved(card: u32, shared: &Arc<Shared>) -> Interface {
+    let shared = Arc::clone(shared);
+    Interface::new(INTERFACE)
+        .method("RequestRelease", "i", "b", move |m| Ok(vec![asked_for(card, &shared, m.int(0)).into()]))
+        .property("Priority", || DeviceReservation::PRIORITY.into())
+        .property("ApplicationName", || APPLICATION_NAME.into())
+        .property("ApplicationDeviceName", move || format!("hw:{card}").into())
 }
 
-#[zbus::interface(name = "org.freedesktop.ReserveDevice1")]
-impl ReserveObject {
-    #[zbus(name = "RequestRelease")]
-    async fn request_release(&self, priority: i32, #[zbus(connection)] conn: &zbus::Connection) -> bool {
-        {
-            let mut held = lock(&self.shared.held);
-            if *held != Some(self.card) || priority <= DeviceReservation::PRIORITY {
-                return false;
-            }
-            *held = None;
-        }
-        let callback = lock(&self.shared.on_release).clone();
-        if let Some(f) = callback {
-            IN_RELEASE_REQUEST.with(|flag| flag.set(true));
-            f(); // the receiver closes the device
-            IN_RELEASE_REQUEST.with(|flag| flag.set(false));
-        }
-        if conn.is_bus()
-            && let (Ok(dbus), Ok(name)) =
-                (zbus::fdo::DBusProxy::new(conn).await, WellKnownName::try_from(service_name(self.card)))
-        {
-            let _ = dbus.release_name(name).await;
-        }
-        true
+fn leave(conn: &bus::Bus, card: u32) {
+    if conn.name().is_some() {
+        conn.leave(&service_name(card));
     }
+}
 
-    #[zbus(property, name = "Priority")]
-    fn priority(&self) -> i32 {
-        DeviceReservation::PRIORITY
+/// Another program wants the card; whether it can have it. The name is let go
+/// before it is answered, for it to find it free.
+fn asked_for(card: u32, shared: &Shared, priority: i64) -> bool {
+    let conn = {
+        let mut held = lock(&shared.held);
+        if held.as_ref().is_none_or(|h| h.0 != card) || priority <= i64::from(DeviceReservation::PRIORITY) {
+            return false;
+        }
+        held.take().and_then(|(_, conn)| conn)
+    };
+    let callback = lock(&shared.on_release).clone();
+    if let Some(f) = callback {
+        IN_RELEASE_REQUEST.with(|flag| flag.set(true));
+        f(); // the receiver closes the device
+        IN_RELEASE_REQUEST.with(|flag| flag.set(false));
     }
-
-    #[zbus(property, name = "ApplicationName")]
-    fn application_name(&self) -> String {
-        APPLICATION_NAME.to_string()
+    if let Some(conn) = conn {
+        leave(&conn, card);
     }
-
-    #[zbus(property, name = "ApplicationDeviceName")]
-    fn application_device_name(&self) -> String {
-        format!("hw:{}", self.card)
-    }
+    true
 }
 
 #[cfg(test)]

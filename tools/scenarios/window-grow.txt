@@ -1,0 +1,3 @@
+# Dragged by an edge, each size the desktop gives the window is answered with
+# a frame of that size (or it jumps when the edge is the top or the left one).
+grow 1320 840 1000 640 2

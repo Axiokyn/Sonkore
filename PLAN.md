@@ -1,6 +1,6 @@
 # Sonkore: status and pending work
 
-A hi-fi player in Rust with an interface engine of its own
+A hi-fi player in Rust with the interface of the Axiokyn SDK
 (`docs/gui.md`), for Linux and Windows. The
 engine (threads, signal chain, constants, configuration keys) is described
 in `docs/engine.md`; the features, in `docs/features.md`; how to build and
@@ -39,9 +39,8 @@ test, in `docs/building.md`.
 - **Interface:** main window, every page, mini player, Settings, equalizer,
   pitch and tempo, menus, themes, visualizer, backdrops and interface scale;
   5 languages (`i18n/<language>.po`). Genre → Artist → Album filters above
-  Tracks (`ui/trackBrowser`). Files and folders dropped on the window (X11,
-  Windows and macOS through winit; Wayland with a `wl_data_device` of its
-  own, `dropped.rs`).
+  Tracks (`ui/trackBrowser`). Files and folders dropped on the window
+  (`dropped.rs`).
 - **Delivery:** AppImage (`packaging/appimage.sh`, without appimagetool: the
   runtime is `target/appimage-runtime-x86_64` and the squashfs is written by
   `tools/mkappimage`), Flatpak (`packaging/flatpak`, freedesktop runtime
@@ -84,7 +83,5 @@ test, in `docs/building.md`.
 
 ## Patched dependencies
 
-`vendor/` (`[patch.crates-io]`; the changes carry "Sonkore:" comments):
-`softbuffer` (ARGB buffers on Wayland: transparent corners) and `parley`
-(vertical metrics rounded to logical pixels). They have to be applied again
-when those are updated; the details are in each patch's "Sonkore:" comments.
+`vendor/zbus` (`[patch.crates-io]`; the changes carry "Sonkore:" comments),
+which only the tests of `crates/platform` use.

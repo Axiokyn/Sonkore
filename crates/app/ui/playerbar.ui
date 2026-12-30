@@ -169,6 +169,17 @@ export component PlayerBar is Box {
         : max(right-min, right-base - (need - from-transport - from-info));
     own <length> transport-w: max(transport-min, room - info-w - right-w);
 
+    // The song's menu, anywhere over it.
+    Touch {
+        x: 16px;
+        width: root.info-w;
+        mouse(e) => {
+            if (e.kind == MouseKind.up && e.button == MouseButton.right) {
+                App.playing-menu(self.window-position.x + self.mouse-x, self.window-position.y + self.mouse-y);
+            }
+        }
+    }
+
     Across {
         x: 0;
         y: 0;
@@ -205,6 +216,11 @@ export component PlayerBar is Box {
                 Touch {
                     cursor: pointer;
                     clicked => { App.navigate("playing", ""); }
+                    mouse(e) => {
+                        if (e.kind == MouseKind.up && e.button == MouseButton.right) {
+                            App.playing-menu(self.window-position.x + self.mouse-x, self.window-position.y + self.mouse-y);
+                        }
+                    }
                 }
             }
             // The names: between two stretches (the odd pixel goes
@@ -223,6 +239,11 @@ export component PlayerBar is Box {
                     Touch {
                         cursor: App.loaded ? pointer : default;
                         clicked => { if (App.loaded) { App.navigate("playing", ""); } }
+                        mouse(e) => {
+                            if (e.kind == MouseKind.up && e.button == MouseButton.right) {
+                                App.playing-menu(self.window-position.x + self.mouse-x, self.window-position.y + self.mouse-y);
+                            }
+                        }
                     }
                 }
                 Text {

@@ -6,25 +6,123 @@
 //! Filter 2: ON LSC 10.8 dB Fc 105 Hz Gain 5.6 dB
 //! ```
 
-use std::sync::LazyLock;
-
-use regex::Regex;
-
 use crate::biquad::{clamp, pow10};
 use crate::controller::Band;
 use crate::numfmt::{number_f, number_g, parse_double};
 use crate::super_eq::MAX_BANDS;
 
-// The original patterns, with the ASCII meaning of \s and \d.
-const S: &str = r"[\t\n\x0B\f\r ]";
-static PREAMP: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(&format!(r"(?i)^{S}*Preamp{S}*:{S}*([-+]?[0-9.]+){S}*dB")).unwrap());
-static FILTER: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(
-        r"(?i)^{S}*Filter{S}*[0-9]*{S}*:{S}*(ON|OFF){S}+([A-Z]+)(?:{S}+([0-9.]+){S}*dB)?{S}+Fc{S}+([0-9.]+){S}*Hz(?:{S}+Gain{S}+([-+]?[0-9.]+){S}*dB)?(?:{S}+Q{S}+([0-9.]+)|{S}+BW{S}+Oct{S}+([0-9.]+))?"
-    ))
-    .unwrap()
-});
+/// What is left to read of a line. Capitals or not, it is the same; blanks
+/// are ASCII's.
+#[derive(Clone, Copy)]
+struct Words<'a>(&'a str);
+
+impl<'a> Words<'a> {
+    /// All of these that come next.
+    fn all(&mut self, is: impl Fn(char) -> bool) -> &'a str {
+        let (own, rest) = self.0.split_at(self.0.find(|c| !is(c)).unwrap_or(self.0.len()));
+        self.0 = rest;
+        own
+    }
+    /// The blanks that come next, if there are any.
+    fn blanks(&mut self) -> bool {
+        !self.all(|c| matches!(c, '\t'..='\r' | ' ')).is_empty()
+    }
+    fn is(&mut self, word: &str) -> Option<()> {
+        let (own, rest) = self.0.split_at_checked(word.len())?;
+        own.eq_ignore_ascii_case(word).then(|| self.0 = rest)
+    }
+    /// A word after blanks.
+    fn then(&mut self, word: &str) -> Option<()> {
+        self.blanks().then_some(())?;
+        self.is(word)
+    }
+    /// Figures and points, as they are written.
+    fn number(&mut self) -> Option<&'a str> {
+        Some(self.all(|c| c.is_ascii_digit() || c == '.')).filter(|n| !n.is_empty())
+    }
+    /// The same with a sign, if it has one.
+    fn signed(&mut self) -> Option<&'a str> {
+        let from = self.0;
+        self.0 = from.strip_prefix(['-', '+']).unwrap_or(from);
+        self.number()?;
+        Some(&from[..from.len() - self.0.len()])
+    }
+    /// What `read` finds; if it does not, nothing has been read.
+    fn maybe<T>(&mut self, read: impl FnOnce(&mut Self) -> Option<T>) -> Option<T> {
+        let mut next = *self;
+        let found = read(&mut next)?;
+        *self = next;
+        Some(found)
+    }
+    /// A number after blanks, with its unit.
+    fn amount(&mut self, unit: &str) -> Option<&'a str> {
+        self.blanks().then_some(())?;
+        let n = self.signed()?;
+        self.blanks();
+        self.is(unit)?;
+        Some(n)
+    }
+}
+
+/// The number of `Preamp: -6.2 dB`.
+fn preamp_line(line: &str) -> Option<&str> {
+    let mut w = Words(line);
+    w.blanks();
+    w.is("Preamp")?;
+    w.blanks();
+    w.is(":")?;
+    w.blanks();
+    let n = w.signed()?;
+    w.blanks();
+    w.is("dB")?;
+    Some(n)
+}
+
+/// What a filter line says, as it is written; what it does not say is empty.
+#[derive(PartialEq, Debug)]
+struct FilterLine<'a> {
+    on: bool,
+    kind: &'a str,
+    slope: &'a str,
+    freq: &'a str,
+    gain: &'a str,
+    q: &'a str,
+    octaves: &'a str,
+}
+
+/// `Filter 1: ON PK Fc 105 Hz Gain 5.6 dB Q 0.70`. The number of the filter,
+/// the slope ("LSC 10.8 dB"), the gain and the Q (or "BW Oct 1.5") may be
+/// missing; what comes after is not looked at.
+fn filter_line(line: &str) -> Option<FilterLine<'_>> {
+    let mut w = Words(line);
+    w.blanks();
+    w.is("Filter")?;
+    w.blanks();
+    w.all(|c| c.is_ascii_digit());
+    w.blanks();
+    w.is(":")?;
+    w.blanks();
+    let on = w.maybe(|w| w.is("ON")).is_some();
+    if !on {
+        w.is("OFF")?;
+    }
+    w.blanks().then_some(())?;
+    let kind = Some(w.all(|c| c.is_ascii_alphabetic())).filter(|k| !k.is_empty())?;
+    let slope = w.maybe(|w| w.amount("dB").filter(|n| !n.starts_with(['-', '+']))).unwrap_or("");
+    w.then("Fc")?;
+    let freq = w.amount("Hz").filter(|n| !n.starts_with(['-', '+']))?;
+    let gain = w.maybe(|w| w.then("Gain").and_then(|_| w.amount("dB"))).unwrap_or("");
+    let after = |w: &mut Words<'_>, words: &[&str]| {
+        words.iter().try_for_each(|word| w.then(word))?;
+        w.blanks().then_some(())
+    };
+    let q = w.maybe(|w| after(w, &["Q"]).and_then(|_| w.number())).unwrap_or("");
+    let octaves = match q {
+        "" => w.maybe(|w| after(w, &["BW", "Oct"]).and_then(|_| w.number())).unwrap_or(""),
+        _ => "",
+    };
+    Some(FilterLine { on, kind, slope, freq, gain, q, octaves })
+}
 
 /// The preamp and bands of a parametric EQ text, or None when it has no
 /// filter line. At most [`MAX_BANDS`] bands are kept.
@@ -42,15 +140,14 @@ pub fn parse(text: &str) -> Option<(f64, Vec<Band>)> {
     let mut preamp = 0.0;
     let mut bands = Vec::new();
     for line in text.split('\n') {
-        if let Some(m) = PREAMP.captures(line) {
-            preamp = parse_double(&m[1]);
+        if let Some(n) = preamp_line(line) {
+            preamp = parse_double(n);
             continue;
         }
-        let Some(m) = FILTER.captures(line) else {
+        let Some(f) = filter_line(line) else {
             continue;
         };
-        let group = |i: usize| m.get(i).map_or("", |g| g.as_str());
-        let given = group(2).to_uppercase();
+        let given = f.kind.to_ascii_uppercase();
         let kind = match given.as_str() {
             "PEQ" => "PK",
             "LS" | "LSQ" => "LSC",
@@ -61,14 +158,14 @@ pub fn parse(text: &str) -> Option<(f64, Vec<Band>)> {
         }
         .to_owned();
         let mut b = Band {
-            enabled: group(1).eq_ignore_ascii_case("ON"),
-            freq: parse_double(group(4)),
-            gain: if group(5).is_empty() { 0.0 } else { parse_double(group(5)) },
-            q: if !group(6).is_empty() {
-                parse_double(group(6))
-            } else if !group(7).is_empty() {
+            enabled: f.on,
+            freq: parse_double(f.freq),
+            gain: if f.gain.is_empty() { 0.0 } else { parse_double(f.gain) },
+            q: if !f.q.is_empty() {
+                parse_double(f.q)
+            } else if !f.octaves.is_empty() {
                 // "BW Oct 0" (or less) has no Q: the default.
-                let width = 2f64.powf(parse_double(group(7)));
+                let width = 2f64.powf(parse_double(f.octaves));
                 let q = width.sqrt() / (width - 1.0);
                 if q.is_finite() && q > 0.0 { q } else { 0.7071 }
             } else {
@@ -76,9 +173,9 @@ pub fn parse(text: &str) -> Option<(f64, Vec<Band>)> {
             },
             kind,
         };
-        if (b.kind == "LSC" || b.kind == "HSC") && group(6).is_empty() && group(7).is_empty() {
-            let slope = if !group(3).is_empty() {
-                clamp(parse_double(group(3)) / 12.0, 0.05, 1.0)
+        if (b.kind == "LSC" || b.kind == "HSC") && f.q.is_empty() && f.octaves.is_empty() {
+            let slope = if !f.slope.is_empty() {
+                clamp(parse_double(f.slope) / 12.0, 0.05, 1.0)
             } else if given == "LS" || given == "HS" {
                 0.9
             } else {

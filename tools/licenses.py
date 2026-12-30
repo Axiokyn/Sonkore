@@ -12,7 +12,8 @@
 The crates are the ones `cargo tree -e normal` gives for the app: what the
 build compiles. `cargo metadata` also counted crates that only tests and
 dev-dependencies enable (Skia, wgpu, OpenSSL…). Proc-macros run while
-compiling and leave no code in the binary: they are left out.
+compiling and leave no code in the binary: they are left out. So is the SDK,
+which has its own THIRD-PARTY.md.
 
 The texts come from the crates' own files in cargo's registry (the Windows
 crates are there after tools/check-windows.sh). Where a crate has several
@@ -85,7 +86,7 @@ def tree_crates():
                              cwd=ROOT, capture_output=True, text=True, check=True).stdout
         for line in out.splitlines():
             m = re.match(r"(\S+) v(\S+)", line)
-            if m and not line.rstrip().endswith("(proc-macro)") and not m[1].startswith("sonkore"):
+            if m and not line.rstrip().endswith("(proc-macro)") and not m[1].startswith(("sonkore", "axiokyn-")):
                 found.add((m[1], m[2]))
     return found
 

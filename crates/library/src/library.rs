@@ -248,12 +248,32 @@ pub(crate) fn path_root(path: &str) -> &str {
     if path.starts_with('/') { "/" } else { "" }
 }
 
+/// A URL's text with its "%2f" as what they are.
+fn percent_decoded(text: &str) -> String {
+    let hex = |b: u8| char::from(b).to_digit(16);
+    let mut bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    while let Some((&first, rest)) = bytes.split_first() {
+        bytes = rest;
+        if first == b'%'
+            && let [a, b, after @ ..] = rest
+            && let (Some(a), Some(b)) = (hex(*a), hex(*b))
+        {
+            out.push((a * 16 + b) as u8);
+            bytes = after;
+        } else {
+            out.push(first);
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// A local path from a path or a file:// URL. On Windows, file:///C:/x is
 /// C:/x.
 pub fn local_path(url_or_path: &str) -> String {
     if let Some(rest) = url_or_path.strip_prefix("file://") {
         let rest = rest.strip_prefix("localhost").unwrap_or(rest);
-        let path = percent_encoding::percent_decode_str(rest).decode_utf8_lossy().into_owned();
+        let path = percent_decoded(rest);
         let b = path.as_bytes();
         if cfg!(windows) && b.len() >= 3 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' {
             return path[1..].to_owned();

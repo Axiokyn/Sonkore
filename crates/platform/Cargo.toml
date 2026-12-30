@@ -9,24 +9,20 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-# The tray icon's pixmaps, decoded from the PNGs in packaging/icons.
-image = { version = "0.25", default-features = false, features = ["png"] }
+# The bus, and the tray icon's pixmaps from the PNGs in packaging/icons.
+axiokyn-base.workspace = true
+sonkore-core = { path = "../core" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-sha1_smol = "1"
-# The same zbus the interface already pulls in (one copy in the binary).
-zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 alsa-sys = "0.6"
 libc = "0.2"
-# Awaiting the watcher's NameOwnerChanged (already in the tree through zbus).
-futures-lite = { version = "2.6", default-features = false, features = ["std"] }
 
 # Single instance (a named pipe), media keys and the tray icon.
 [target.'cfg(windows)'.dependencies]
-sonkore-core = { path = "../core" }
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_IO", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_Input_KeyboardAndMouse", "Win32_Graphics_Gdi", "Win32_System_LibraryLoader", "Win32_System_Com", "Win32_System_WinRT", "Foundation", "Media"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-# Peer-to-peer connections: the D-Bus objects are tested without a bus daemon.
+# The desktop's side of the tests, over peer-to-peer connections (no bus
+# daemon): another implementation than the one the app talks with.
 zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api", "p2p"] }
 serde = "1"

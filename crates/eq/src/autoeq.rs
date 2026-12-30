@@ -8,10 +8,7 @@
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
 use std::time::{Duration, SystemTime};
-
-use regex::Regex;
 
 /// Where the results live (raw files of the repository's master branch).
 pub const RAW_BASE: &str = "https://raw.githubusercontent.com/jaakkopasanen/AutoEq/master/results/";
@@ -53,9 +50,26 @@ pub struct SearchResult {
     pub rig: String,
 }
 
-// "- [<Model>](./<source>/<type>/<Model, URL-encoded>) by <source> on <rig>"
-static LINE: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^- \[(.+)\]\(\./(.+)\) by ([^\t\n\x0B\f\r ]+)(?: on (.+))?$").unwrap());
+/// The name, path, source and rig of a line of the index:
+/// `- [<Model>](./<source>/<type>/<Model, URL-encoded>) by <source> on <rig>`
+/// (some say no rig). A name can have brackets of its own: the last marks that
+/// leave a line as it should be are the ones.
+fn line(text: &str) -> Option<[&str; 4]> {
+    const TO: &str = "](./";
+    const BY: &str = ") by ";
+    let text = text.strip_prefix("- [")?;
+    let (end, source, rig) = text.rmatch_indices(BY).find_map(|(at, _)| {
+        let rest = &text[at + BY.len()..];
+        let source = &rest[..rest.find(|c: char| c.is_ascii_whitespace() || c == '\x0b').unwrap_or(rest.len())];
+        let rig = match &rest[source.len()..] {
+            "" => "",
+            on => on.strip_prefix(" on ").filter(|rig| !rig.is_empty())?,
+        };
+        (!source.is_empty()).then_some((at, source, rig))
+    })?;
+    let (at, _) = text[..end].rmatch_indices(TO).find(|(at, _)| at + TO.len() < end)?;
+    (at > 0).then(|| [&text[..at], &text[at + TO.len()..end], source, rig])
+}
 
 /// The index (INDEX.md), parsed.
 #[derive(Clone, Debug, Default)]
@@ -68,9 +82,7 @@ impl Index {
         let entries = markdown
             .split('\n')
             .filter_map(|raw| {
-                let m = LINE.captures(raw.trim())?;
-                let group = |i: usize| m.get(i).map_or(String::new(), |g| g.as_str().to_owned());
-                let (name, path, source, rig) = (group(1), group(2), group(3), group(4));
+                let [name, path, source, rig] = line(raw.trim())?.map(str::to_owned);
                 let search_text = format!("{name} {source} {rig}").to_lowercase();
                 Some(Entry { name, path, source, rig, search_text })
             })
@@ -260,6 +272,17 @@ mod tests {
         - [Sennheiser HD 600](./crinacle/GRAS%2043AG-7%20over-ear/Sennheiser%20HD%20600) by crinacle on GRAS 43AG-7\n  \
         - [Moondrop Blessing 2](./crinacle/711%20in-ear/Moondrop%20Blessing%202) by crinacle on 711\r\n\
         * not an entry\n";
+
+    #[test]
+    fn lines_with_marks_of_their_own() {
+        assert_eq!(line("- [A [b](./x)](./s/A) by me on a on b"), Some(["A [b](./x)", "s/A", "me", "a on b"]));
+        assert_eq!(line("- [A](./s/A) by one) by two"), Some(["A", "s/A) by one", "two", ""]));
+        // The last "by" says nothing of who: the one before does.
+        assert_eq!(line("- [A](./s/A) by one on x) by "), Some(["A", "s/A", "one", "x) by "]));
+        for wrong in ["[](./s) by me", "[A](./) by me", "[A](./s) by ", "[A](./s) by me on ", "[A](./s) by me x"] {
+            assert_eq!(line(&format!("- {wrong}")), None, "{wrong}");
+        }
+    }
 
     #[test]
     fn parses_and_searches() {

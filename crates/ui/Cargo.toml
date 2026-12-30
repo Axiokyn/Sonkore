@@ -12,7 +12,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-sonkore-gui = { path = "../gui" }
+axiokyn-gui.workspace = true
 
 [build-dependencies]
-sonkore-gui-build = { path = "../gui-build" }
+axiokyn-gui-build.workspace = true

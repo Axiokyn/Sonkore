@@ -4,35 +4,22 @@
 
 #![cfg(target_os = "linux")]
 
+mod pair;
+
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
+use axiokyn_base::bus::{self, Signals};
+use pair::pair;
 use sonkore_platform::Bus;
 use sonkore_platform::mpris::{self, Command, Mpris, PlaybackStatus, PlayerState, Repeat, TrackInfo};
 use sonkore_platform::reservation::{self, DeviceReservation};
 use zbus::blocking::Connection;
-use zbus::blocking::connection::Builder;
 use zbus::names::BusName;
 use zbus::zvariant::{ObjectPath, OwnedValue, Value};
-
-/// (server, client)
-#[allow(deprecated)] // unix_stream: fine without the tokio feature
-fn pair() -> (Connection, Connection) {
-    let (a, b) = UnixStream::pair().unwrap();
-    let server = std::thread::spawn(move || {
-        Builder::unix_stream(a).server(zbus::Guid::generate()).unwrap().p2p().build().unwrap()
-    });
-    let client = Builder::unix_stream(b).p2p().method_timeout(Duration::from_secs(5)).build().unwrap();
-    let server = server.join().unwrap();
-    // As Bus::connect does: the object server listens before any call comes
-    // (zbus drops calls that arrive while its dispatch task is starting).
-    let _ = server.object_server();
-    std::thread::sleep(Duration::from_millis(100));
-    (server, client)
-}
 
 fn call<B, R>(conn: &Connection, path: &str, iface: &str, method: &str, body: &B) -> zbus::Result<R>
 where
@@ -214,15 +201,6 @@ fn mpris_end_to_end() {
     assert_eq!(f64::try_from(player(&client, "Rate")).unwrap(), 1.0);
     assert!(rx.try_recv().is_err(), "Rate is fixed: no command");
 
-    // The single instance: files and quick actions from a second launch.
-    let client_bus = Bus::Connection(client.clone());
-    assert!(mpris::forward_files(&client_bus, &["rel/song.flac"]));
-    let expected = std::env::current_dir().unwrap().join("rel/song.flac");
-    assert_eq!(next_command(&rx), Command::Open(expected.to_string_lossy().into_owned()));
-    assert_eq!(next_command(&rx), Command::Raise);
-    assert!(mpris::send_command(&client_bus, "PlayPause"));
-    assert_eq!(next_command(&rx), Command::PlayPause);
-
     // Seeked, and the position carried forward while playing.
     while sig.try_recv().is_ok() {}
     service.seeked(42.0);
@@ -242,7 +220,7 @@ fn mpris_end_to_end() {
     let pos = i64::try_from(player(&client, "Position")).unwrap();
     assert!((10_100_000..11_000_000).contains(&pos), "{pos}");
 
-    // The names zbus derived are the MPRIS ones.
+    // The names it says it has are the MPRIS ones.
     let xml: String = call(&client, mpris::PATH, "org.freedesktop.DBus.Introspectable", "Introspect", &()).unwrap();
     for name in ["PlayPause", "SetPosition", "OpenUri", "Seeked", "CanGoPrevious", "LoopStatus", "SupportedMimeTypes"] {
         assert!(xml.contains(&format!("name=\"{name}\"")), "{name} not in the introspection");
@@ -253,6 +231,23 @@ fn mpris_end_to_end() {
     service.flush();
     assert!(!service.is_registered());
     assert!(get(&client, mpris::PATH, mpris::ROOT_INTERFACE, "Identity").is_err());
+}
+
+/// The single instance: files and quick actions from a second launch.
+#[test]
+fn a_second_launch_hands_its_files() {
+    let (a, b) = UnixStream::pair().unwrap();
+    let (tx, rx) = mpsc::channel();
+    let service = Mpris::new(Bus::Connection(bus::Bus::over(a).unwrap()), move |c| drop(tx.send(c)));
+    service.set_enabled(true);
+    service.flush();
+    let second = Bus::Connection(bus::Bus::over(b).unwrap());
+    assert!(mpris::forward_files(&second, &["rel/song.flac"]));
+    let expected = std::env::current_dir().unwrap().join("rel/song.flac");
+    assert_eq!(next_command(&rx), Command::Open(expected.to_string_lossy().into_owned()));
+    assert_eq!(next_command(&rx), Command::Raise);
+    assert!(mpris::send_command(&second, "PlayPause"));
+    assert_eq!(next_command(&rx), Command::PlayPause);
 }
 
 #[test]
@@ -331,33 +326,17 @@ fn raw_signal(member: &str, flags: u8, more: &[&[u8]]) -> Vec<u8> {
     out
 }
 
-/// Header fields and flags that zbus does not know are ignored: one message
-/// with them used to end the connection, and with it the media keys and the
-/// tray (RUSTSEC-2026-0724, corrected in `vendor/zbus`).
+/// Header fields and flags that are not known are ignored: with another
+/// implementation, one message with them ended the connection, and with it the
+/// media keys and the tray (RUSTSEC-2026-0724).
 #[test]
-#[allow(deprecated)] // unix_stream: fine without the tokio feature
 fn unknown_header_fields_do_not_cut_the_connection() {
-    use std::io::{BufRead, BufReader, Write};
-    let (ours, theirs) = UnixStream::pair().unwrap();
-    let server = std::thread::spawn(move || {
-        Builder::unix_stream(ours).server(zbus::Guid::generate()).unwrap().p2p().build().unwrap()
-    });
+    use std::io::Write;
     // The other side, by hand: what any program can write.
-    let mut write = theirs.try_clone().unwrap();
-    let mut read = BufReader::new(theirs);
-    let uid: String = unsafe { libc::getuid() }.to_string().bytes().map(|b| format!("{b:02x}")).collect();
-    write.write_all(format!("\0AUTH EXTERNAL {uid}\r\n").as_bytes()).unwrap();
-    let mut line = String::new();
-    read.read_line(&mut line).unwrap();
-    assert!(line.starts_with("OK "), "{line}");
-    write.write_all(b"BEGIN\r\n").unwrap();
-    let server = server.join().unwrap();
-
+    let (ours, mut write) = UnixStream::pair().unwrap();
+    let server = bus::Bus::over(ours).unwrap();
     let (tx, rx) = mpsc::channel();
-    let messages = zbus::blocking::MessageIterator::from(&server);
-    std::thread::spawn(move || {
-        messages.for_each(|m| drop(tx.send(m.map(|m| m.header().member().map(|m| m.to_string())))));
-    });
+    server.listen(Signals::default(), move |_, m| drop(tx.send(m.member.clone()))).unwrap();
     let number: &[u8] = &[10, 1, b'u', 0, 7, 0, 0, 0];
     // A file descriptor that did not come, bytes, and a{sv} in a structure.
     let descriptor: &[u8] = &[200, 1, b'h', 0, 9, 0, 0, 0];
@@ -377,10 +356,10 @@ fn unknown_header_fields_do_not_cut_the_connection() {
     ] {
         write.write_all(&raw_signal(member, flags, more)).unwrap();
         let got = rx.recv_timeout(Duration::from_secs(5)).unwrap_or_else(|e| panic!("{member}: {e}"));
-        assert_eq!(got.unwrap_or_else(|e| panic!("{member}: {e}")).as_deref(), Some(member));
+        assert_eq!(got, member);
     }
     // A field that says to be longer than the message is still an error.
     let long: &[u8] = &[10, 1, b's', 0, 0xFF, 0xFF, 0, 0];
     write.write_all(&raw_signal("Long", 0, &[long])).unwrap();
-    assert!(!matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(Ok(_))));
+    assert!(rx.recv_timeout(Duration::from_millis(300)).is_err());
 }

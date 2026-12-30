@@ -153,7 +153,7 @@ impl Controller {
             height += row;
             let text = e.text.split('\t').next().unwrap_or("");
             let weight = if e.checkable && e.checked { 600 } else { 400 };
-            let mut w = SIDE + crate::metrics::width(text, 13.0, weight, 0.0).round() + SIDE;
+            let mut w = SIDE + axiokyn_kit::metrics::width(text, 13.0, weight, 0.0).round() + SIDE;
             if e.levels.is_some() {
                 w += 100.0; // − N + and the switch
             }
@@ -209,8 +209,10 @@ impl Controller {
         if menu.entries.is_empty() {
             return;
         }
-        let (w, h) = self.menu_size(&menu.entries, menu.min_width);
         let (win_w, win_h) = self.window_size();
+        let (w, h) = self.menu_size(&menu.entries, menu.min_width);
+        // (Taller than the window, the mini's, it scrolls.)
+        let h = h.min(win_h);
         let (mut x, mut y) = match place {
             Place::Pointer(x, y) | Place::At(x, y) => (x, y),
             Place::RightAt(right, y) => (right - w, y),
@@ -231,6 +233,7 @@ impl Controller {
         m.set_x(x);
         m.set_y(y);
         m.set_width(w);
+        m.set_height(h);
         m.set_items(items);
         m.set_sub_items(sub);
         m.set_sub_open(false);
@@ -241,6 +244,7 @@ impl Controller {
             let top: f32 =
                 PADDING + menu.entries[..at].iter().map(|e| if e.separator { SEPARATOR } else { row }).sum::<f32>();
             let (sw, sh) = self.menu_size(&menu.sub, 0.0);
+            let sh = sh.min(win_h);
             let mut sx = x + w - 2.0 * PADDING;
             if sx + sw > win_w {
                 sx = x - sw + 2.0 * PADDING;
@@ -249,6 +253,7 @@ impl Controller {
             m.set_sub_x(sx.max(0.0));
             m.set_sub_y(sy);
             m.set_sub_width(sw);
+            m.set_sub_height(sh);
         }
         self.ui.borrow_mut().pending.menu = pending;
         m.set_open(true);

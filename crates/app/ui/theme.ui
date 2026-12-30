@@ -61,9 +61,8 @@ export global Theme {
     shown <color> pane-shown: decorated ? pane.with-opacity(0.55) : pane;
     given <string> visualizer: "bars";
     given <string> font-family: "Inter";
-    // The "tnum" feature (times, counts, list cells): Inter with its tabular
-    // figures built in (fonts/inter/tnum-*.ttf, tools/tnum-fonts.py).
-    shown <string> tnum-family: font-family == "Inter" ? "Inter Tnum" : font-family;
+    // Figures all as wide (times, counts, list cells), if the font has them.
+    shown <string> tnum-family: font-family + ":tnum";
 
     // Sizes that follow the density (compact / comfortable / spacious).
     shown <length> top-bar-height: compact ? 42px : spacious ? 54px : 48px;

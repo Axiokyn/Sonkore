@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks a SONKORE_FRAME_DUMP log: the first frame a window draws at a new
+"""Checks a AXIOKYN_FRAME_DUMP log: the first frame a window draws at a new
 size (another monitor's scale, a resize) has to be drawn whole, the whole
 window as damage. (Its buffer's age may be 2: the other buffer can already
 hold a frame of that size from before.)

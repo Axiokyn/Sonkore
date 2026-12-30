@@ -99,6 +99,7 @@ export global App {
     callback toggle-favorite(int);
     callback sort-by(string);
     callback row-menu(int, length, length);   // row, x, y in the window
+    callback playing-menu(length, length);    // of the song that plays
     callback sort-menu();                     // the ≡ button (Menus.anchor-* set)
     callback columns-menu();                  // right-click on the header (Menus.anchor-x/y)
 

@@ -101,7 +101,7 @@ pub fn get(path: &str, side: f32, radius: f32) -> Option<Image> {
             return Some(img);
         }
         let picture = c.cache.take(path, px, r)?;
-        let buffer = PixelBuffer::<PixelRgba>::clone_from_slice(picture.as_raw(), picture.width(), picture.height());
+        let buffer = PixelBuffer::<PixelRgba>::clone_from_slice(&picture.rgba, picture.width, picture.height);
         let image = Image::from_premultiplied(premultiply(buffer));
         c.images.borrow_mut().insert(key, image.clone());
         Some(image)

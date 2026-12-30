@@ -1,7 +1,6 @@
-//! The look: the appearance settings — the mini player's own values over
-//! the full view's while it is the mini player — resolved into the colours
-//! and sizes the
-//! `Theme` global shows.
+//! The look: the appearance settings (those every window has alike, and those
+//! the full view and the mini player have each of their own) resolved into the
+//! colours and sizes the `Theme` global shows.
 
 use gui::{Color, Handle, Model};
 use serde_json::Value as Json;
@@ -32,9 +31,24 @@ pub struct Look {
     pub font: String,
 }
 
+/// The settings each view has of its own; the others (the theme, the window's
+/// buttons, corners and outline…) are the same in every window.
+pub const OF_A_VIEW: [&str; 9] = [
+    "transportStyle",
+    "sliderStyle",
+    "volumeStyle",
+    "backdrop",
+    "visualizer",
+    "density",
+    "listDensity",
+    "listCovers",
+    "alternateRows",
+];
+
 /// The mini player's own appearance values (appearanceCompact/values, JSON).
 /// Until they are first written the list goes as "List" (as requested on
-/// 2026-12-04): its rows small, whatever the full view's are.
+/// 2026-12-04): its rows small, whatever the full view's are. One that is not
+/// there is still the full view's (Settings writes it before that changes).
 pub fn compact_values(settings: &Settings) -> serde_json::Map<String, Json> {
     if settings.value("appearanceCompact/values").is_none() {
         let mut m = serde_json::Map::new();
@@ -42,19 +56,27 @@ pub fn compact_values(settings: &Settings) -> serde_json::Map<String, Json> {
         return m;
     }
     match serde_json::from_str::<Json>(&settings.text("appearanceCompact/values", "")) {
-        Ok(Json::Object(m)) => m,
+        Ok(Json::Object(mut m)) => {
+            // (The theme and the window's buttons were the mini's own once.)
+            m.retain(|key, _| OF_A_VIEW.contains(&key.as_str()));
+            m
+        }
         _ => serde_json::Map::new(),
     }
 }
 
-/// A setting: the mini player's own value while
-/// compact, else appearance/<key> (ui/visualizer for the visualizer).
+/// Where a setting of everybody's or the full view's is kept: appearance/<key>
+/// (ui/visualizer for the visualizer).
+pub fn full_key(key: &str) -> String {
+    if key == "visualizer" { "ui/visualizer".to_owned() } else { format!("appearance/{key}") }
+}
+
+/// A setting: the mini player's own value while compact, else the full view's.
 fn setting(settings: &Settings, compact_values: &Option<serde_json::Map<String, Json>>, key: &str) -> Option<Json> {
     if let Some(own) = compact_values.as_ref().and_then(|m| m.get(key)) {
         return Some(own.clone());
     }
-    let full = if key == "visualizer" { "ui/visualizer".to_owned() } else { format!("appearance/{key}") };
-    settings.value(&full).map(|v| Json::String(v.as_text()))
+    settings.value(&full_key(key)).map(|v| Json::String(v.as_text()))
 }
 
 fn text_of(v: Option<Json>, fallback: &str) -> String {

@@ -11,6 +11,10 @@ use sonkore_engine::output::DeviceInfo;
 #[cfg(target_os = "linux")]
 const SETTLE: std::time::Duration = std::time::Duration::from_millis(1500);
 
+/// The names in the folder.
+#[cfg(target_os = "linux")]
+type Nodes = std::collections::BTreeSet<std::ffi::OsString>;
+
 type Report = Box<dyn Fn(&[String], &[String])>;
 
 thread_local! {
@@ -19,7 +23,7 @@ thread_local! {
     #[cfg(target_os = "linux")]
     static SETTLE_TIMER: gui::Timer = gui::Timer::default();
     #[cfg(target_os = "linux")]
-    static WATCHER: RefCell<Option<notify::RecommendedWatcher>> = const { RefCell::new(None) };
+    static WATCHER: RefCell<Option<axiokyn_kit::watch::Watch>> = const { RefCell::new(None) };
 }
 
 /// The outputs `after` has and `before` had not, and the other way round, by
@@ -46,21 +50,24 @@ pub fn watch(report: impl Fn(&[String], &[String]) + 'static) {
     REPORT.with(|r| *r.borrow_mut() = Some(Box::new(report)));
     #[cfg(target_os = "linux")]
     {
-        use notify::Watcher;
         let dir = std::env::var_os("SONKORE_DEV_SND").map_or_else(|| std::path::PathBuf::from("/dev/snd"), Into::into);
         if !dir.is_dir() {
             return;
         }
-        let watcher = notify::recommended_watcher(|event: notify::Result<notify::Event>| {
-            if event.is_ok_and(|e| plugged(&e.kind)) {
+        let nodes = std::sync::Mutex::new(nodes(&dir));
+        let folder = dir.clone();
+        let watcher = axiokyn_kit::watch::Watch::new(&dir, false, move |_| {
+            if plugged(&mut nodes.lock().unwrap_or_else(|e| e.into_inner()), &folder) {
                 let _ = gui::on_main_thread(changed);
             }
         });
-        let Ok(mut watcher) = watcher else { return };
-        if watcher.watch(&dir, notify::RecursiveMode::NonRecursive).is_ok() {
-            WATCHER.with(|w| *w.borrow_mut() = Some(watcher));
-        }
+        WATCHER.with(|w| *w.borrow_mut() = watcher.ok());
     }
+}
+
+#[cfg(target_os = "linux")]
+fn nodes(dir: &std::path::Path) -> Nodes {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name()).collect()
 }
 
 /// A node made, removed or renamed: a card plugged in or out. Opening and
@@ -68,10 +75,11 @@ pub fn watch(report: impl Fn(&[String], &[String]) + 'static) {
 /// a DAC played to directly, PipeWire lets go of the card and its sink leaves
 /// the list, and the first track said "Sound device disconnected".
 #[cfg(target_os = "linux")]
-fn plugged(kind: &notify::EventKind) -> bool {
-    use notify::EventKind;
-    use notify::event::ModifyKind;
-    matches!(kind, EventKind::Create(_) | EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)))
+fn plugged(known: &mut Nodes, dir: &std::path::Path) -> bool {
+    let now = nodes(dir);
+    let other = *known != now;
+    *known = now;
+    other
 }
 
 /// Something moved in the folder: list the outputs once it settles.

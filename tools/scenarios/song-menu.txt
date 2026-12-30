@@ -1,0 +1,59 @@
+# The menu of a song (right click), the same in the large window and in the
+# mini: what it does to the queue and the favourites, the file manager at its
+# folder (without a bus here: xdg-open, a pretend one), on the song that plays
+# too, and in a mini as low as it gets.
+prepare mkdir -p {rt}/bin; printf '#!/bin/sh\necho "$1" >> {rt}/opened\n' > {rt}/bin/xdg-open; chmod 755 {rt}/bin/xdg-open
+env PATH={rt}/bin:/usr/bin
+dclick 900 113
+state playing=true
+key space
+state queue=12
+rclick 900 177
+wait 0.4
+capture list
+# Add to the queue; play next
+click 950 262
+state queue=13
+rclick 900 177
+wait 0.4
+click 950 230
+state queue=14
+# Its folder, and its path
+rclick 900 177
+wait 0.4
+click 950 367
+wait 0.5
+sh test "$(basename "$(cat {rt}/opened)")" = "City Noise" || { cat {rt}/opened; exit 1; }
+# A favourite, and no more
+rclick 900 177
+wait 0.4
+click 950 326
+wait 0.3
+sh grep -rq flac $(find {rt} -name favorites.json) || { find {rt} -name "*.json"; exit 1; }
+# The song that plays, in the bar
+rclick 300 795
+wait 0.4
+capture playing
+key escape
+key ctrl+m
+state mini-on=true
+wait 0.8
+rclick 200 280
+wait 0.4
+move 300 261
+wait 0.3
+capture mini
+centered mini 261 202.67 417.33
+# Out of the queue
+click 260 440
+state queue=13
+# The keys are still the window's
+key ctrl+f
+wait 0.4
+key escape
+rclick 40 50
+wait 0.4
+capture mini-playing
+click 100 144
+wait 0.5
+sh test "$(wc -l < {rt}/opened)" = 2

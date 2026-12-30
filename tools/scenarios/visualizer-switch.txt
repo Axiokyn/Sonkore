@@ -1,0 +1,31 @@
+# The visualizer moves as soon as it is chosen, in the view that shows it. With
+# it off at start-up the engine kept nothing for it until the next start, and
+# with it only in the mini it never moved (found on 2026-12-30). `spectrum`: its
+# highest level.
+screen 2546 6200
+setting widgets/windows/settings=@Size(920 3700)
+setting appearance/language=es
+setting ui/visualizer=off
+setting ui/compactWidth=700
+setting appearanceCompact/values="{\"listDensity\":\"list\",\"visualizer\":\"off\"}"
+windows 1
+dclick 900 113
+state playing=true
+wait 0.5
+state spectrum=0.000
+key ctrl+m
+state mini-on=true
+key ctrl+comma
+windows 2
+focus last
+wait 0.8
+click 365 67              # Appearance
+wait 0.8
+# (The mini is on screen: its tab comes chosen.)
+click 220 3067            # Visualizer: Bars
+saved appearanceCompact/values~visualizer\W+bars
+saved ui/visualizer=off
+state look~visualizer=bars
+state spectrum>0.02
+focus main
+capture mini

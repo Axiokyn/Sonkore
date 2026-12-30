@@ -31,8 +31,8 @@ export global SettingsOverlay {
 // Text on a whole-pixel line height (ascent and descent each rounded to
 // the pixel), so stacked labels land on whole pixels.
 export component UiText is Text {
-    // The line height with full hinting; the vendored parley lays
-    // every text out with these metrics already (Cargo.toml).
+    // The line height with full hinting: the engine lays every text out with
+    // these metrics already.
     shown <length> font-line: round(self.letter-sizes.ascent / 1px) * 1px + round(-self.letter-sizes.descent / 1px) * 1px;
     color: Theme.text;
 }
@@ -424,7 +424,8 @@ export component InfoTip is Box {
 }
 
 // A rounded surface, the icon and the title
-// (and a subtitle) at the top, the settings under it, 6 px apart.
+// (and a subtitle) at the top, the settings under it, 6 px apart. Without a
+// title, the settings alone.
 export component Card is Box {
     given <string> title;
     given <image> icon;
@@ -436,7 +437,7 @@ export component Card is Box {
     Down {
         padding: 16px;
         spacing: 12px;
-        Across {
+        if root.title != "": Across {
             spacing: 10px;
             Down {
                 align: center;

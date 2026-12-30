@@ -4,9 +4,10 @@
 //! directly, rtkit grants it within safe limits.
 
 use std::path::Path;
-use std::time::Duration;
 
-use crate::bus::{Bus, get_property, value_to_i64};
+use axiokyn_base::bus::To;
+
+use crate::bus::Bus;
 
 /// Where rtkit is reached: rtkit itself on the system bus, or inside a
 /// Flatpak sandbox (which cannot reach it) the Realtime portal on the
@@ -79,11 +80,11 @@ pub fn make_realtime(tid: i64) -> i32 {
 
 /// [`make_realtime`] through the given bus and service.
 pub fn make_realtime_on(bus: &Bus, rt: Service, tid: i64) -> i32 {
-    let Ok(conn) = bus.connect(Duration::from_secs(5)) else {
+    let Ok(conn) = bus.connect() else {
         return 0;
     };
-    let property =
-        |name: &str| get_property(&conn, rt.name, rt.path, rt.interface, name).ok().and_then(|v| value_to_i64(&v));
+    let to = To { name: rt.name, path: rt.path, interface: rt.interface };
+    let property = |name: &str| conn.property(to, name).ok().and_then(|v| v.int());
     let priority = property("MaxRealtimePriority").unwrap_or(0);
     let rt_time = property("RTTimeUSecMax").unwrap_or(0);
     if priority <= 0 || rt_time <= 0 {
@@ -96,13 +97,8 @@ pub fn make_realtime_on(bus: &Bus, rt: Service, tid: i64) -> i32 {
     let Ok(tid_u) = u64::try_from(tid) else {
         return 0;
     };
-    let call = conn.call_method(
-        Some(rt.name),
-        rt.path,
-        Some(rt.interface),
-        "MakeThreadRealtimeWithPID",
-        &(pid, tid_u, priority as u32),
-    );
+    let thread = vec![pid.into(), tid_u.into(), (priority as u32).into()];
+    let call = conn.call(to, "MakeThreadRealtimeWithPID", thread);
     if call.is_err() {
         return 0;
     }

@@ -1,6 +1,7 @@
-// Settings › Appearance: the view being
-// edited, the skins, the accent and every setting chosen from pictures, each
-// picture drawn as the interface draws it.
+// Settings › Appearance: the skins, the accent and the window, the same
+// everywhere; under them, what the full view and the mini player have each of
+// their own. Every setting is chosen from pictures, each picture drawn as the
+// interface draws it.
 
 import { Theme } from "theme.ui";
 import { Icons } from "icons.ui";
@@ -22,10 +23,11 @@ export struct SkinTile {
     inverted: bool,
 }
 
-// What the Appearance tab shows: the values of the view being edited
-// and whether the mini player has its own.
+// What the Appearance tab shows: what every window has alike, and the values
+// of the view being edited.
 export global Appearance {
-    given <bool> editing-compact: false;
+    // The view being edited: "full" or "mini".
+    given <string> scope: "full";
     given <[SkinTile]> skins;
     given <int> skin: 0;
     given <color> skin-accent: #1ed760;
@@ -45,20 +47,16 @@ export global Appearance {
     given <string> list-density: "comfortable";
     given <bool> list-covers: true;
     given <bool> alternate-rows: false;
-    // The density the window shows now (the covers lock follows it).
-    given <string> shown-list-density: "comfortable";
     given <bool> restart-for-corners: false;
-    // The keys the mini player sets apart.
-    given <[string]> own;
     // The backdrop's two other colours (the accent's hue turned).
     given <color> backdrop-a2: #1ed760;
     given <color> backdrop-a3: #1ed760;
     // The waveform preview: half heights of its 1 px lines, every 2 px.
     given <[float]> wave: [];
 
-    callback set-compact(bool);
+    callback set-scope(string);
     callback edit(string, string);      // key, value
-    callback inherit(string);           // key
+    callback copy-full();               // the mini player as the full view
     callback pick-skin(int);
     callback invert-skin(int);
     callback restart();
@@ -709,30 +707,6 @@ export component Preview is Box {
 
 // --- The pickers -------------------------------------------------------------------
 
-// Under a setting while the mini player is edited (InheritNote): "Same as
-// the full view", or a link back to it when the mini player has its own.
-export component InheritNote is UiText {
-    given <string> key;
-    own <bool> own: root.is-own(root.key);
-    font-size: 11px;
-    text: root.own ? @say("SettingsPage" => "Use the full view's") : @say("SettingsPage" => "Same as the full view");
-    color: root.own ? Theme.accent : Theme.text-faint;
-    Touch {
-        enabled: root.own;
-        cursor: root.own ? pointer : default;
-        clicked => { Appearance.inherit(root.key); }
-    }
-    pure function is-own(key: string) -> bool {
-        // Up to 15 keys.
-        return Appearance.own.length > 0 && (Appearance.own[0] == key || root.at(1, key) || root.at(2, key) || root.at(3, key) || root.at(4, key)
-            || root.at(5, key) || root.at(6, key) || root.at(7, key) || root.at(8, key) || root.at(9, key) || root.at(10, key)
-            || root.at(11, key) || root.at(12, key) || root.at(13, key) || root.at(14, key));
-    }
-    pure function at(i: int, key: string) -> bool {
-        return Appearance.own.length > i && Appearance.own[i] == key;
-    }
-}
-
 // One tile of a picker (PickerTile): the drawing centred above the name.
 component PickerTile is Box {
     given <string> text;
@@ -789,7 +763,6 @@ export component Picker is Down {
     given <string> title;
     given <string> description;
     given <string> kind;
-    given <string> key;           // the inherit note's, while the mini player is edited
     given <[Opt]> options;
     given <string> current;
     given <length> preview-w: 84px;
@@ -806,7 +779,6 @@ export component Picker is Down {
             font-weight: 500;
             opacity: root.enabled ? 1 : 0.5;
         }
-        if root.key != "" && Appearance.editing-compact: InheritNote { key: root.key; }
         if root.description != "": Label {
             text: root.description;
             font-size: 12px;
@@ -1057,7 +1029,7 @@ component ScopeButton is Box {
     }
 }
 
-// Which view the settings below change: the full view or the mini player.
+// The view the settings below change: the full one or the mini player.
 component ScopeSwitch is Box {
     height: 34px;
     width: ceil((b1.x + b1.width + 3px) / 1px) * 1px;
@@ -1067,20 +1039,19 @@ component ScopeSwitch is Box {
     border-color: Theme.border;
     b0 := ScopeButton {
         x: 3px;
-        on: !Appearance.editing-compact;
+        on: Appearance.scope != "mini";
         text: @say("SettingsPage" => "Full view");
         icon: Icons.expand;
-        clicked => { Appearance.set-compact(false); }
+        clicked => { Appearance.set-scope("full"); }
     }
     b1 := ScopeButton {
         x: b0.x + b0.width + 2px;
-        on: Appearance.editing-compact;
+        on: Appearance.scope == "mini";
         text: @say("SettingsPage" => "Mini player");
         icon: Icons.mini-player;
-        clicked => { Appearance.set-compact(true); }
+        clicked => { Appearance.set-scope("mini"); }
     }
 }
-
 
 // A section's label, 8 px of air above it.
 component SectionHead is Down {
@@ -1089,253 +1060,258 @@ component SectionHead is Down {
     Section { text: root.text.in-capitals(); }
 }
 
-// The tab.
+// What every window has alike.
+component GeneralLook is Down {
+    spacing: 6px;
+    SectionHead { text: @say("SettingsPage" => "Theme"); }
+    SkinGrid { }
+    Row {
+        title: @say("SettingsPage" => "Accent colour");
+        AccentSwatches { }
+    }
+    Picker {
+        title: @say("SettingsPage" => "Icon style");
+        kind: "iconStyle";
+        preview-w: 92px;
+        preview-h: 50px;
+        options: [
+            { text: @say("SettingsPage" => "Solid"), value: "solid" },
+            { text: @say("SettingsPage" => "Line"), value: "line" },
+            { text: @say("SettingsPage" => "Tile"), value: "tile" },
+        ];
+        current: Appearance.icon-style == "line" || Appearance.icon-style == "tile" ? Appearance.icon-style : "solid";
+        picked(v) => { Appearance.edit("iconStyle", v); }
+    }
+    SectionHead { text: @say("SettingsPage" => "Window"); }
+    Picker {
+        title: @say("SettingsPage" => "Window buttons");
+        kind: "windowButtons";
+        preview-w: 92px;
+        preview-h: 44px;
+        options: [
+            { text: "Windows", value: "windows" },
+            { text: "macOS", value: "mac" },
+            { text: "GNOME", value: "gnome" },
+            { text: "KDE Breeze", value: "breeze" },
+            { text: "Cinnamon", value: "cinnamon" },
+            { text: @say("SettingsPage" => "Minimal"), value: "minimal" },
+        ];
+        current: Appearance.window-buttons;
+        picked(v) => { Appearance.edit("windowButtons", v); }
+    }
+    Picker {
+        title: @say("SettingsPage" => "Window corners");
+        kind: "windowRadius";
+        preview-w: 64px;
+        preview-h: 44px;
+        options: [
+            { text: @say("SettingsPage" => "Square"), value: "0" },
+            { text: @say("SettingsPage" => "Small"), value: "4" },
+            { text: @say("SettingsPage" => "Rounded"), value: "8" },
+            { text: @say("SettingsPage" => "Large"), value: "12" },
+            { text: @say("SettingsPage" => "Extra large"), value: "16" },
+        ];
+        current: Appearance.window-radius;
+        picked(v) => { Appearance.edit("windowRadius", v); }
+    }
+    // The restart a window made square needs (its holder takes a line
+    // even when the button is hidden).
+    Across {
+        align: start;
+        if Appearance.restart-for-corners: Pill {
+            has-icon: true;
+            icon: Icons.refresh;
+            text: @say("SettingsPage" => "Restart");
+            primary: true;
+            clicked => { Appearance.restart(); }
+        }
+    }
+    Picker {
+        title: @say("SettingsPage" => "Window outline");
+        kind: "windowOutline";
+        preview-w: 88px;
+        preview-h: 54px;
+        options: [
+            { text: @say("SettingsPage" => "Off"), value: "off" },
+            { text: @say("SettingsPage" => "Line"), value: "line" },
+            { text: @say("SettingsPage" => "Bold"), value: "bold" },
+            { text: @say("SettingsPage" => "Highlight"), value: "highlight" },
+            { text: @say("SettingsPage" => "Accent"), value: "accent" },
+            { text: @say("SettingsPage" => "Glow"), value: "glow" },
+        ];
+        current: Appearance.window-outline;
+        picked(v) => { Appearance.edit("windowOutline", v); }
+    }
+}
+
+// What the full view and the mini player have each of their own.
+component ViewLook is Down {
+    spacing: 6px;
+    SectionHead { text: @say("SettingsPage" => "Player"); }
+    Picker {
+        title: @say("SettingsPage" => "Player buttons");
+        kind: "transportStyle";
+        preview-w: 92px;
+        preview-h: 44px;
+        options: [
+            { text: "Sonkore", value: "sonkore" },
+            { text: @say("SettingsPage" => "Round"), value: "round" },
+            { text: @say("SettingsPage" => "Outline"), value: "outline" },
+        ];
+        current: Appearance.transport-style == "round" || Appearance.transport-style == "outline" ? Appearance.transport-style : "sonkore";
+        picked(v) => { Appearance.edit("transportStyle", v); }
+    }
+    Picker {
+        title: @say("SettingsPage" => "Progress bar");
+        kind: "sliderStyle";
+        preview-w: 92px;
+        preview-h: 44px;
+        options: [
+            { text: @say("SettingsPage" => "Line"), value: "line" },
+            { text: @say("SettingsPage" => "Pill"), value: "pill" },
+            { text: @say("SettingsPage" => "Thick"), value: "thick" },
+            { text: @say("SettingsPage" => "Classic"), value: "classic" },
+            { text: @say("SettingsPage" => "Glow"), value: "glow" },
+            { text: "LED", value: "led" },
+            { text: @say("SettingsPage" => "Ring"), value: "ring" },
+            { text: @say("SettingsPage" => "Waveform"), value: "wave" },
+        ];
+        current: Appearance.slider-style;
+        picked(v) => { Appearance.edit("sliderStyle", v); }
+    }
+    Picker {
+        title: @say("SettingsPage" => "Volume bar");
+        kind: "volumeStyle";
+        preview-w: 92px;
+        preview-h: 44px;
+        options: [
+            { text: @say("SettingsPage" => "Line"), value: "line" },
+            { text: @say("SettingsPage" => "Pill"), value: "pill" },
+            { text: @say("SettingsPage" => "Thick"), value: "thick" },
+            { text: @say("SettingsPage" => "Classic"), value: "classic" },
+            { text: @say("SettingsPage" => "Glow"), value: "glow" },
+            { text: "LED", value: "led" },
+            { text: @say("SettingsPage" => "Ring"), value: "ring" },
+        ];
+        current: Appearance.volume-style;
+        picked(v) => { Appearance.edit("volumeStyle", v); }
+    }
+    SectionHead { text: @say("SettingsPage" => "Background and visualizer"); }
+    Picker {
+        title: @say("SettingsPage" => "Background");
+        kind: "backdrop";
+        preview-w: 84px;
+        preview-h: 48px;
+        options: [
+            { text: @say("SettingsPage" => "Plain"), value: "plain" },
+            { text: @say("SettingsPage" => "Aurora"), value: "aurora" },
+            { text: @say("SettingsPage" => "Gradient"), value: "gradient" },
+            { text: @say("SettingsPage" => "Glow"), value: "glow" },
+        ];
+        current: Appearance.backdrop;
+        picked(v) => { Appearance.edit("backdrop", v); }
+    }
+    Picker {
+        title: @say("SettingsPage" => "Visualizer");
+        kind: "visualizer";
+        preview-w: 70px;
+        preview-h: 30px;
+        animated: true;
+        options: [
+            { text: @say("SettingsPage" => "Off"), value: "off" },
+            { text: @say("SettingsPage" => "Bars"), value: "bars" },
+            { text: @say("SettingsPage" => "Mirror"), value: "mirror" },
+            { text: @say("SettingsPage" => "Line"), value: "line" },
+            { text: @say("SettingsPage" => "Dots"), value: "dots" },
+        ];
+        current: Appearance.visualizer;
+        picked(v) => { Appearance.edit("visualizer", v); }
+    }
+    SectionHead { text: @say("SettingsPage" => "Layout"); }
+    Picker {
+        title: @say("SettingsPage" => "Interface density");
+        kind: "density";
+        preview-w: 84px;
+        preview-h: 44px;
+        options: [
+            { text: @say("SettingsPage" => "Spacious"), value: "spacious" },
+            { text: @say("SettingsPage" => "Comfortable"), value: "comfortable" },
+            { text: @say("SettingsPage" => "Compact"), value: "compact" },
+        ];
+        current: Appearance.density;
+        picked(v) => { Appearance.edit("density", v); }
+    }
+    Picker {
+        title: @say("SettingsPage" => "List density");
+        kind: "listDensity";
+        preview-w: 84px;
+        preview-h: 48px;
+        options: [
+            { text: @say("SettingsPage" => "Spacious"), value: "spacious" },
+            { text: @say("SettingsPage" => "Comfortable"), value: "comfortable" },
+            { text: @say("SettingsPage" => "Compact"), value: "compact" },
+            { text: @say("SettingsPage" => "List"), value: "list" },
+        ];
+        current: Appearance.list-density;
+        picked(v) => { Appearance.edit("listDensity", v); }
+    }
+    Picker {
+        own <bool> locked: Appearance.list-density == "compact" || Appearance.list-density == "list";
+        title: @say("SettingsPage" => "Cover art in track lists");
+        description: self.locked ? @say("SettingsPage" => "Only with the Spacious or Comfortable list density.") : "";
+        enabled: !self.locked;
+        kind: "listCovers";
+        preview-w: 84px;
+        preview-h: 48px;
+        options: [
+            { text: @say("SettingsPage" => "Without covers"), value: "false" },
+            { text: @say("SettingsPage" => "With covers"), value: "true" },
+        ];
+        current: Appearance.list-covers ? "true" : "false";
+        picked(v) => { Appearance.edit("listCovers", v); }
+    }
+    Picker {
+        title: @say("SettingsPage" => "Alternating row colours");
+        kind: "alternateRows";
+        preview-w: 84px;
+        preview-h: 48px;
+        options: [
+            { text: @say("SettingsPage" => "Uniform"), value: "false" },
+            { text: @say("SettingsPage" => "Alternating"), value: "true" },
+        ];
+        current: Appearance.alternate-rows ? "true" : "false";
+        picked(v) => { Appearance.edit("alternateRows", v); }
+    }
+}
+
+// The tab: what is the same everywhere, then each view's own.
 export component AppearanceTab is Down {
     spacing: 16px;
     Card {
         title: @say("SettingsPage" => "Appearance");
         icon: Icons.palette;
-        Down {
-            spacing: 6px;
-            Across {
-                align: start;
-                ScopeSwitch { }
-            }
-            Label {
-                font-size: 12px;
-                color: Theme.text-dim;
-                text: Appearance.editing-compact
-                    ? @say("SettingsPage" => "The mini player uses the full view's appearance, except what you change here for it.")
-                    : @say("SettingsPage" => "Changes here apply to the full view, and to the mini player where it has no setting of its own.");
-            }
-        }
-        SectionHead { text: @say("SettingsPage" => "Theme"); }
-        if Appearance.editing-compact: InheritNote { key: "skinIndex"; }
-        SkinGrid { }
-        if Appearance.editing-compact: InheritNote { key: "accentOverride"; }
-        Row {
-            title: @say("SettingsPage" => "Accent colour");
-            AccentSwatches { }
-        }
-        Picker {
-            title: @say("SettingsPage" => "Icon style");
-            kind: "iconStyle";
-            key: "iconStyle";
-            preview-w: 92px;
-            preview-h: 50px;
-            options: [
-                { text: @say("SettingsPage" => "Solid"), value: "solid" },
-                { text: @say("SettingsPage" => "Line"), value: "line" },
-                { text: @say("SettingsPage" => "Tile"), value: "tile" },
-            ];
-            current: Appearance.icon-style == "line" || Appearance.icon-style == "tile" ? Appearance.icon-style : "solid";
-            picked(v) => { Appearance.edit("iconStyle", v); }
-        }
-        Picker {
-            title: @say("SettingsPage" => "Player buttons");
-            kind: "transportStyle";
-            key: "transportStyle";
-            preview-w: 92px;
-            preview-h: 44px;
-            options: [
-                { text: "Sonkore", value: "sonkore" },
-                { text: @say("SettingsPage" => "Round"), value: "round" },
-                { text: @say("SettingsPage" => "Outline"), value: "outline" },
-            ];
-            current: Appearance.transport-style == "round" || Appearance.transport-style == "outline" ? Appearance.transport-style : "sonkore";
-            picked(v) => { Appearance.edit("transportStyle", v); }
-        }
-        Picker {
-            title: @say("SettingsPage" => "Progress bar");
-            kind: "sliderStyle";
-            key: "sliderStyle";
-            preview-w: 92px;
-            preview-h: 44px;
-            options: [
-                { text: @say("SettingsPage" => "Line"), value: "line" },
-                { text: @say("SettingsPage" => "Pill"), value: "pill" },
-                { text: @say("SettingsPage" => "Thick"), value: "thick" },
-                { text: @say("SettingsPage" => "Classic"), value: "classic" },
-                { text: @say("SettingsPage" => "Glow"), value: "glow" },
-                { text: "LED", value: "led" },
-                { text: @say("SettingsPage" => "Ring"), value: "ring" },
-                { text: @say("SettingsPage" => "Waveform"), value: "wave" },
-            ];
-            current: Appearance.slider-style;
-            picked(v) => { Appearance.edit("sliderStyle", v); }
-        }
-        Picker {
-            title: @say("SettingsPage" => "Volume bar");
-            kind: "volumeStyle";
-            key: "volumeStyle";
-            preview-w: 92px;
-            preview-h: 44px;
-            options: [
-                { text: @say("SettingsPage" => "Line"), value: "line" },
-                { text: @say("SettingsPage" => "Pill"), value: "pill" },
-                { text: @say("SettingsPage" => "Thick"), value: "thick" },
-                { text: @say("SettingsPage" => "Classic"), value: "classic" },
-                { text: @say("SettingsPage" => "Glow"), value: "glow" },
-                { text: "LED", value: "led" },
-                { text: @say("SettingsPage" => "Ring"), value: "ring" },
-            ];
-            current: Appearance.volume-style;
-            picked(v) => { Appearance.edit("volumeStyle", v); }
-        }
-        SectionHead { text: @say("SettingsPage" => "Window"); }
-        Picker {
-            title: @say("SettingsPage" => "Window buttons");
-            kind: "windowButtons";
-            key: "windowButtons";
-            preview-w: 92px;
-            preview-h: 44px;
-            options: [
-                { text: "Windows", value: "windows" },
-                { text: "macOS", value: "mac" },
-                { text: "GNOME", value: "gnome" },
-                { text: "KDE Breeze", value: "breeze" },
-                { text: "Cinnamon", value: "cinnamon" },
-                { text: @say("SettingsPage" => "Minimal"), value: "minimal" },
-            ];
-            current: Appearance.window-buttons;
-            picked(v) => { Appearance.edit("windowButtons", v); }
-        }
-        Picker {
-            title: @say("SettingsPage" => "Window corners");
-            kind: "windowRadius";
-            key: "windowRadius";
-            preview-w: 64px;
-            preview-h: 44px;
-            options: [
-                { text: @say("SettingsPage" => "Square"), value: "0" },
-                { text: @say("SettingsPage" => "Small"), value: "4" },
-                { text: @say("SettingsPage" => "Rounded"), value: "8" },
-                { text: @say("SettingsPage" => "Large"), value: "12" },
-                { text: @say("SettingsPage" => "Extra large"), value: "16" },
-            ];
-            current: Appearance.window-radius;
-            picked(v) => { Appearance.edit("windowRadius", v); }
-        }
-        // The restart a window made square needs (its holder takes a line
-        // even when the button is hidden).
+        GeneralLook { }
+    }
+    Card {
         Across {
             align: start;
-            if Appearance.restart-for-corners: Pill {
-                has-icon: true;
-                icon: Icons.refresh;
-                text: @say("SettingsPage" => "Restart");
-                primary: true;
-                clicked => { Appearance.restart(); }
+            ScopeSwitch { }
+        }
+        Label {
+            font-size: 12px;
+            color: Theme.text-dim;
+            text: Appearance.scope == "mini"
+                ? @say("SettingsPage" => "Only for the mini player: the full view keeps its own.")
+                : @say("SettingsPage" => "Only for the full view: the mini player keeps its own.");
+        }
+        if Appearance.scope == "mini": Across {
+            align: start;
+            padding-top: 4px;
+            Pill {
+                text: @say("SettingsPage" => "Copy the full view's");
+                clicked => { Appearance.copy-full(); }
             }
         }
-        Picker {
-            title: @say("SettingsPage" => "Window outline");
-            kind: "windowOutline";
-            key: "windowOutline";
-            preview-w: 88px;
-            preview-h: 54px;
-            options: [
-                { text: @say("SettingsPage" => "Off"), value: "off" },
-                { text: @say("SettingsPage" => "Line"), value: "line" },
-                { text: @say("SettingsPage" => "Bold"), value: "bold" },
-                { text: @say("SettingsPage" => "Highlight"), value: "highlight" },
-                { text: @say("SettingsPage" => "Accent"), value: "accent" },
-                { text: @say("SettingsPage" => "Glow"), value: "glow" },
-            ];
-            current: Appearance.window-outline;
-            picked(v) => { Appearance.edit("windowOutline", v); }
-        }
-        SectionHead { text: @say("SettingsPage" => "Background and visualizer"); }
-        Picker {
-            title: @say("SettingsPage" => "Background");
-            kind: "backdrop";
-            key: "backdrop";
-            preview-w: 84px;
-            preview-h: 48px;
-            options: [
-                { text: @say("SettingsPage" => "Plain"), value: "plain" },
-                { text: @say("SettingsPage" => "Aurora"), value: "aurora" },
-                { text: @say("SettingsPage" => "Gradient"), value: "gradient" },
-                { text: @say("SettingsPage" => "Glow"), value: "glow" },
-            ];
-            current: Appearance.backdrop;
-            picked(v) => { Appearance.edit("backdrop", v); }
-        }
-        Picker {
-            title: @say("SettingsPage" => "Visualizer");
-            kind: "visualizer";
-            key: "visualizer";
-            preview-w: 70px;
-            preview-h: 30px;
-            animated: true;
-            options: [
-                { text: @say("SettingsPage" => "Off"), value: "off" },
-                { text: @say("SettingsPage" => "Bars"), value: "bars" },
-                { text: @say("SettingsPage" => "Mirror"), value: "mirror" },
-                { text: @say("SettingsPage" => "Line"), value: "line" },
-                { text: @say("SettingsPage" => "Dots"), value: "dots" },
-            ];
-            current: Appearance.visualizer;
-            picked(v) => { Appearance.edit("visualizer", v); }
-        }
-        SectionHead { text: @say("SettingsPage" => "Layout"); }
-        Picker {
-            title: @say("SettingsPage" => "Interface density");
-            kind: "density";
-            key: "density";
-            preview-w: 84px;
-            preview-h: 44px;
-            options: [
-                { text: @say("SettingsPage" => "Spacious"), value: "spacious" },
-                { text: @say("SettingsPage" => "Comfortable"), value: "comfortable" },
-                { text: @say("SettingsPage" => "Compact"), value: "compact" },
-            ];
-            current: Appearance.density;
-            picked(v) => { Appearance.edit("density", v); }
-        }
-        Picker {
-            title: @say("SettingsPage" => "List density");
-            kind: "listDensity";
-            key: "listDensity";
-            preview-w: 84px;
-            preview-h: 48px;
-            options: [
-                { text: @say("SettingsPage" => "Spacious"), value: "spacious" },
-                { text: @say("SettingsPage" => "Comfortable"), value: "comfortable" },
-                { text: @say("SettingsPage" => "Compact"), value: "compact" },
-                { text: @say("SettingsPage" => "List"), value: "list" },
-            ];
-            current: Appearance.list-density;
-            picked(v) => { Appearance.edit("listDensity", v); }
-        }
-        Picker {
-            own <bool> locked: Appearance.shown-list-density == "compact" || Appearance.shown-list-density == "list";
-            title: @say("SettingsPage" => "Cover art in track lists");
-            description: self.locked ? @say("SettingsPage" => "Only with the Spacious or Comfortable list density.") : "";
-            enabled: !self.locked;
-            kind: "listCovers";
-            key: "listCovers";
-            preview-w: 84px;
-            preview-h: 48px;
-            options: [
-                { text: @say("SettingsPage" => "Without covers"), value: "false" },
-                { text: @say("SettingsPage" => "With covers"), value: "true" },
-            ];
-            current: Appearance.list-covers ? "true" : "false";
-            picked(v) => { Appearance.edit("listCovers", v); }
-        }
-        Picker {
-            title: @say("SettingsPage" => "Alternating row colours");
-            kind: "alternateRows";
-            key: "alternateRows";
-            preview-w: 84px;
-            preview-h: 48px;
-            options: [
-                { text: @say("SettingsPage" => "Uniform"), value: "false" },
-                { text: @say("SettingsPage" => "Alternating"), value: "true" },
-            ];
-            current: Appearance.alternate-rows ? "true" : "false";
-            picked(v) => { Appearance.edit("alternateRows", v); }
-        }
+        ViewLook { }
     }
 }

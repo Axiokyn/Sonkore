@@ -20,7 +20,7 @@
 
 use std::cmp::Ordering;
 
-use unicode_normalization::char::{canonical_combining_class, decompose_canonical};
+use axiokyn_base::unicode::{decompose, kind};
 
 /// Groups, in ICU's root order.
 const SPACE: u32 = 1;
@@ -76,6 +76,17 @@ fn group(c: char) -> u32 {
         PUNCT
     } else {
         SYMBOL
+    }
+}
+
+/// The base letter of `c` and its accents, one by one (NFD).
+fn apart(c: char, out: &mut Vec<char>) {
+    match decompose(c) {
+        Some((base, accent)) => {
+            apart(base, out);
+            out.extend(accent);
+        }
+        None => out.push(c),
     }
 }
 
@@ -137,9 +148,9 @@ impl Collator {
         };
         for c in s.chars() {
             let mut parts: Vec<char> = Vec::with_capacity(4);
-            decompose_canonical(c, |d| parts.push(d));
+            apart(c, &mut parts);
             for d in parts {
-                if canonical_combining_class(d) != 0 {
+                if kind(d).combining() != 0 {
                     // An accent: on the secondary level, after its base.
                     flush(&mut digits, &mut prim, &mut sec, &mut ter);
                     sec.push(2 + d as u32);

@@ -8,6 +8,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use axiokyn_kit::window_drag::{self, Happened};
 use gui::{AnyRows, Color, Handle, LogicalSize, Model, RowList, SharedText, Timer, Times};
 use serde_json::{Map, Value as Json};
 use sonkore_core::paths::within;
@@ -137,8 +138,9 @@ impl SettingsHooks for NoHooks {}
 /// thread of its own (zenity used to freeze the whole app while open); `then`
 /// runs on the Settings window if it is still open.
 fn choose(title: &str, folder: bool, then: impl FnOnce(&SettingsUi, String) + 'static) {
-    let request = crate::file_dialog::Request { title: title.to_owned(), directory: folder, ..Default::default() };
-    crate::file_dialog::ask(request, move |paths| {
+    let request =
+        axiokyn_kit::file_dialog::Request { title: title.to_owned(), directory: folder, ..Default::default() };
+    axiokyn_kit::file_dialog::ask(request, move |paths| {
         if let (Some(path), Some(ui)) = (paths.into_iter().next(), current()) {
             then(&ui, path);
         }
@@ -212,8 +214,8 @@ pub struct SettingsUi {
     window: SettingsWindow,
     ctx: Rc<Ctx>,
     hooks: Rc<dyn SettingsHooks>,
-    /// Editing the mini player's appearance.
-    editing_compact: Cell<bool>,
+    /// The view whose own look the Appearance tab changes: "full" or "mini".
+    scope: RefCell<String>,
     /// The fixed rate to come back to (Sample rate › Mode).
     last_fixed: Cell<i64>,
     /// The test signal started here ("rate", "channels", "dts").
@@ -237,11 +239,13 @@ impl SettingsUi {
     pub fn new(ctx: &Rc<Ctx>, hooks: Rc<dyn SettingsHooks>) -> Result<Rc<SettingsUi>, gui::ScreenError> {
         let window = SettingsWindow::new()?;
         crate::equalizer_ui::install_metrics(&window);
+        // (The view in use is the one to edit first.)
+        let mini = ctx.settings.borrow().flag("ui/compactMode", false);
         let ui = Rc::new(SettingsUi {
             window,
             ctx: ctx.clone(),
             hooks,
-            editing_compact: Cell::new(false),
+            scope: RefCell::new(if mini { "mini" } else { "full" }.into()),
             last_fixed: Cell::new(96000),
             test_running: RefCell::new(String::new()),
             devices: RefCell::new(Vec::new()),
@@ -581,17 +585,10 @@ impl SettingsUi {
         let n = skins.row_count();
         let settings = self.ctx.settings.borrow();
         let look = theme::Look::load(&settings, n);
-        let compact = self.editing_compact.get();
-        let values = compact_values(&settings);
-        let edited = |key: &str| -> Json {
-            if compact {
-                if let Some(v) = values.get(key) {
-                    return v.clone();
-                }
-            }
-            full_value(&settings, key)
-        };
-        a.set_editing_compact(compact);
+        let scope = self.scope.borrow().clone();
+        let values = if scope == "mini" { compact_values(&settings) } else { Default::default() };
+        let edited = |key: &str| values.get(key).cloned().unwrap_or_else(|| full_value(&settings, key));
+        a.set_scope(scope.into());
         // The skins: the default first, the graphite one (the app icon's) next.
         let inverted: Vec<String> = settings
             .text("appearance/invertedSkins", "")
@@ -665,22 +662,7 @@ impl SettingsUi {
         a.set_list_density(list.into());
         a.set_list_covers(bool_of(&edited("listCovers"), true));
         a.set_alternate_rows(bool_of(&edited("alternateRows"), false));
-        // The list density the window shows.
-        let shown_compact = if look.density == "auto" {
-            skins.row_at(look.skin_index).is_some_and(|s| s.compact)
-        } else {
-            look.density == "compact"
-        };
-        let shown = match look.list_density.as_str() {
-            d @ ("spacious" | "comfortable" | "compact" | "list") => d.to_owned(),
-            _ if shown_compact => "compact".into(),
-            _ if look.density == "spacious" => "spacious".into(),
-            _ => "comfortable".into(),
-        };
-        a.set_shown_list_density(shown.into());
         a.set_restart_for_corners(false); // the window is always see-through here
-        let own: Vec<SharedText> = values.keys().map(|k| k.as_str().into()).collect();
-        a.set_own(AnyRows::new(RowList::from(own)));
         // The backdrop preview's colours: the accent's hue turned.
         let accent = window_accent(&look, &skins);
         a.set_backdrop_a2(shifted(accent, 0.11));
@@ -708,9 +690,9 @@ impl SettingsUi {
         });
         let a = self.window.global::<Appearance>();
         let weak = Rc::downgrade(self);
-        a.on_set_compact(move |on| {
+        a.on_set_scope(move |scope| {
             if let Some(ui) = weak.upgrade() {
-                ui.editing_compact.set(on);
+                *ui.scope.borrow_mut() = scope.to_string();
                 ui.fill_appearance();
             }
         });
@@ -721,12 +703,11 @@ impl SettingsUi {
             }
         });
         let weak = Rc::downgrade(self);
-        a.on_inherit(move |key| {
+        a.on_copy_full(move || {
             if let Some(ui) = weak.upgrade() {
                 {
                     let mut s = ui.ctx.settings.borrow_mut();
-                    let mut values = compact_values(&s);
-                    values.remove(key.as_str());
+                    let values = theme::OF_A_VIEW.iter().map(|k| (k.to_string(), full_value(&s, k))).collect();
                     s.set_text("appearanceCompact/values", Json::Object(values).to_string());
                 }
                 ui.appearance_written();
@@ -753,13 +734,13 @@ impl SettingsUi {
         self.connect_window_actions();
     }
 
-    /// The bar's buttons and the edges, through winit.
+    /// The bar's buttons and the edges, through the desktop.
     fn connect_window_actions(self: &Rc<Self>) {
         let actions = self.window.global::<WindowActions>();
         let weak = self.window.weak();
         actions.on_minimize(move || {
             if let Some(w) = weak.upgrade() {
-                crate::window_drag::minimize(&w);
+                window_drag::minimize(&w);
             }
         });
         let weak = self.window.weak();
@@ -779,7 +760,7 @@ impl SettingsUi {
         let weak = self.window.weak();
         actions.on_start_move(move || {
             if let Some(w) = weak.upgrade() {
-                if crate::window_drag::start_move(&w) {
+                if window_drag::start_move(&w) {
                     w.global::<WindowActions>().invoke_toggle_maximize();
                 }
             }
@@ -787,10 +768,14 @@ impl SettingsUi {
         let weak = self.window.weak();
         actions.on_start_resize(move |edge| {
             if let Some(w) = weak.upgrade() {
-                crate::window_drag::start_resize(&w, edge.as_str());
+                window_drag::start_resize(&w, edge.as_str());
             }
         });
-        crate::window_drag::follow_maximized(&self.window, |w, on| w.global::<WindowActions>().set_maximized(on));
+        window_drag::follow(&self.window, |w, what| {
+            if let Happened::Resized { maximized } = what {
+                w.global::<WindowActions>().set_maximized(maximized);
+            }
+        });
         let weak = Rc::downgrade(self);
         self.window.window().on_close(move || {
             if let Some(ui) = weak.upgrade() {
@@ -1089,8 +1074,8 @@ impl SettingsUi {
 
     // --- The appearance -------------------------------------------------------------
 
-    /// A setting of the view being edited: the full view's, or the mini
-    /// player's own (appearanceCompact/values, JSON).
+    /// A setting of the part being edited: everybody's, the full view's, or
+    /// the mini player's (appearanceCompact/values, JSON).
     fn edit_appearance(&self, key: &str, value: &str) {
         let json = match key {
             "skinIndex" | "windowRadius" => Json::from(value.parse::<i64>().unwrap_or(0)),
@@ -1099,17 +1084,21 @@ impl SettingsUi {
         };
         {
             let mut s = self.ctx.settings.borrow_mut();
-            if self.editing_compact.get() {
-                let mut values = compact_values(&s);
-                values.insert(key.to_owned(), json);
+            let of_a_view = theme::OF_A_VIEW.contains(&key);
+            let mini = of_a_view && *self.scope.borrow() == "mini";
+            let mut values = compact_values(&s);
+            if of_a_view && (mini || !values.contains_key(key)) {
+                // (Changed in the full view, the mini keeps the one it had.)
+                let value = if mini { json.clone() } else { full_value(&s, key) };
+                values.insert(key.to_owned(), value);
                 s.set_text("appearanceCompact/values", Json::Object(values).to_string());
-            } else if key == "visualizer" {
-                s.set_text("ui/visualizer", value);
-            } else {
+            }
+            if !mini {
+                let full = theme::full_key(key);
                 match &json {
-                    Json::Number(n) => s.set_int(&format!("appearance/{key}"), n.as_i64().unwrap_or(0)),
-                    Json::Bool(b) => s.set_flag(&format!("appearance/{key}"), *b),
-                    _ => s.set_text(&format!("appearance/{key}"), value),
+                    Json::Number(n) => s.set_int(&full, n.as_i64().unwrap_or(0)),
+                    Json::Bool(b) => s.set_flag(&full, *b),
+                    _ => s.set_text(&full, value),
                 }
             }
         }
@@ -1211,9 +1200,9 @@ fn scale_value(scale: f64) -> &'static str {
     SCALES.iter().min_by(|a, b| (a.0 - scale).abs().total_cmp(&(b.0 - scale).abs())).map_or("1", |s| s.1)
 }
 
-/// The scale this run started with (main.rs sets SONKORE_SCALE_FACTOR_MULTIPLIER from it).
+/// The scale this run started with (main.rs sets AXIOKYN_SCALE_FACTOR_MULTIPLIER from it).
 pub fn applied_scale() -> f64 {
-    std::env::var("SONKORE_SCALE_FACTOR_MULTIPLIER").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0)
+    std::env::var("AXIOKYN_SCALE_FACTOR_MULTIPLIER").ok().and_then(|v| v.parse().ok()).unwrap_or(1.0)
 }
 
 fn default_components() -> String {
@@ -1308,8 +1297,7 @@ fn default_of(key: &str) -> Json {
 
 /// The full view's value: appearance/<key> (ui/visualizer), else the default.
 fn full_value(s: &Settings, key: &str) -> Json {
-    let full = if key == "visualizer" { "ui/visualizer".to_owned() } else { format!("appearance/{key}") };
-    s.value(&full).map(|v| Json::String(v.as_text())).unwrap_or_else(|| default_of(key))
+    s.value(&theme::full_key(key)).map(|v| Json::String(v.as_text())).unwrap_or_else(|| default_of(key))
 }
 
 fn text_of(v: &Json, fallback: &str) -> String {

@@ -524,7 +524,6 @@ export component ScrollPane is Mover {
 // compiler knows it, and by these properties it places the rows.)
 export component LongList is ScrollPane {
     reader-role: list;
-    reader-orientation: vertical;
 }
 
 // The overlay scroll bar (every scrolling list and pane): a thumb at the right edge while the list scrolls and a moment after, wider with a faint track

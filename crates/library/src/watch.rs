@@ -1,25 +1,22 @@
 //! Folder watching (every scanned folder, a 2 s
 //! debounce, then a rescan). Each folder is watched on its own, without
-//! recursion, and reacts to what inotify reports for a folder:
-//! entries created, removed, renamed or with changed attributes, and a file
-//! closed after writing (retagged in place, or the end of a copy); not every
-//! write on the way, nor files opened to be read (Sonkore's own scans).
+//! recursion (on Linux: a library can have links to other folders), and
+//! reacts to entries created, removed, renamed or with changed attributes, and
+//! to a file closed after writing (retagged in place, or the end of a copy).
 //!
 //! No folder tells that a drive was mounted on it or taken away, and a folder
 //! that is gone cannot be watched: the library's own folders are looked at
 //! every few seconds (one `stat` each).
 
-use std::collections::HashSet;
-use std::path::Path;
+#[cfg_attr(windows, path = "watch/windows.rs")]
+#[cfg_attr(not(windows), path = "watch/linux.rs")]
+mod system;
+
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
-use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-
-use notify::event::{AccessKind, AccessMode, EventKind, ModifyKind, RemoveKind};
-use notify::{RecommendedWatcher, RecursiveMode, Watcher};
-use sonkore_core::paths::stored_path;
 
 /// At most this many folders are watched (kMaxWatchedDirs).
 pub(crate) const MAX_WATCHED_DIRS: usize = 8000;
@@ -66,29 +63,23 @@ enum Poke {
     Roots(Vec<Root>),
 }
 
+/// What the system tells of the folders watched.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Seen {
+    Changed,
+    /// Also, one of them is not at its path any more.
+    Gone,
+}
+
 pub(crate) struct FolderWatcher {
-    watcher: RecommendedWatcher,
+    folders: system::Folders,
     watched: Vec<String>,
-    /// The same, for the watcher's thread.
-    shared: Arc<Mutex<HashSet<String>>>,
     roots: Vec<(String, bool)>,
     poke: Sender<Poke>,
     /// A folder was deleted or renamed, or another drive is mounted there:
     /// the one now at the same path is not watched until the folders are
     /// set again.
     lost: Arc<AtomicBool>,
-}
-
-fn relevant(kind: &EventKind) -> bool {
-    match kind {
-        EventKind::Create(_) | EventKind::Remove(_) => true,
-        EventKind::Modify(ModifyKind::Name(_)) | EventKind::Modify(ModifyKind::Metadata(_)) => true,
-        EventKind::Modify(ModifyKind::Any) | EventKind::Modify(ModifyKind::Other) => true,
-        // Sonkore never writes into the watched folders: someone else did.
-        EventKind::Access(AccessKind::Close(AccessMode::Write)) => true,
-        EventKind::Modify(ModifyKind::Data(_)) | EventKind::Access(_) => false,
-        EventKind::Any | EventKind::Other => true,
-    }
 }
 
 impl FolderWatcher {
@@ -136,28 +127,15 @@ impl FolderWatcher {
                 }
             })
             .ok()?;
-        let shared: Arc<Mutex<HashSet<String>>> = Arc::default();
-        let (lost_flag, folders, events) = (lost.clone(), shared.clone(), poke.clone());
-        let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
-            if let Ok(event) = res
-                && relevant(&event.kind)
-            {
-                let gone = match event.kind {
-                    EventKind::Remove(RemoveKind::Folder | RemoveKind::Any) => true,
-                    EventKind::Modify(ModifyKind::Name(_)) => {
-                        let folders = folders.lock().unwrap();
-                        event.paths.iter().any(|p| folders.contains(&stored_path(&p.to_string_lossy())))
-                    }
-                    _ => false,
-                };
-                if gone {
-                    lost_flag.store(true, Ordering::Relaxed);
-                }
-                let _ = events.send(Poke::Changed);
+        let (gone, events) = (lost.clone(), poke.clone());
+        let folders = system::Folders::new(move |seen| {
+            if seen == Seen::Gone {
+                gone.store(true, Ordering::Relaxed);
             }
+            let _ = events.send(Poke::Changed);
         })
         .ok()?;
-        Some(FolderWatcher { watcher, watched: Vec::new(), shared, roots: Vec::new(), poke, lost })
+        Some(FolderWatcher { folders, watched: Vec::new(), roots: Vec::new(), poke, lost })
     }
 
     /// True when exactly these folders are watched, and none was deleted
@@ -182,36 +160,11 @@ impl FolderWatcher {
         self.look_at(roots);
         self.roots = roots.to_vec();
         self.lost.store(false, Ordering::Relaxed);
-        for d in std::mem::take(&mut self.watched) {
-            let _ = self.watcher.unwatch(Path::new(&d));
-        }
-        for d in dirs.iter().take(MAX_WATCHED_DIRS) {
-            if self.watcher.watch(Path::new(d), RecursiveMode::NonRecursive).is_ok() {
-                self.watched.push(d.clone());
-            }
-        }
-        *self.shared.lock().unwrap() = self.watched.iter().cloned().collect();
+        self.folders.clear();
+        self.watched = dirs.iter().take(MAX_WATCHED_DIRS).filter(|d| self.folders.add(d)).cloned().collect();
     }
 
     pub fn watched(&self) -> &[String] {
         &self.watched
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use notify::event::{CreateKind, DataChange};
-
-    use super::*;
-
-    #[test]
-    fn a_file_written_in_place_counts() {
-        // Retagged where it is, or the end of a copy (IN_CLOSE_WRITE).
-        assert!(relevant(&EventKind::Access(AccessKind::Close(AccessMode::Write))));
-        assert!(relevant(&EventKind::Create(CreateKind::File)));
-        // Reading files (the scan itself) and every write on the way do not.
-        assert!(!relevant(&EventKind::Access(AccessKind::Open(AccessMode::Any))));
-        assert!(!relevant(&EventKind::Access(AccessKind::Close(AccessMode::Read))));
-        assert!(!relevant(&EventKind::Modify(ModifyKind::Data(DataChange::Any))));
     }
 }

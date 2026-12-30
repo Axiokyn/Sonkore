@@ -116,6 +116,24 @@ impl Player {
         c
     }
 
+    /// Right after the current one.
+    pub fn enqueue_next(&mut self, paths: Vec<String>) -> Changes {
+        let mut c = Changes { queue: !paths.is_empty(), ..Default::default() };
+        if self.queue.enqueue_next(paths) {
+            c.merge(self.open_index(0, true, 0.0));
+        } else {
+            self.arm_gapless();
+        }
+        c
+    }
+
+    /// Entries of the queue, moved right after the current one.
+    pub fn move_next(&mut self, indices: &[usize]) -> Changes {
+        let changed = self.queue.move_next(indices);
+        self.arm_gapless();
+        Changes { queue: changed, track: changed, ..Default::default() }
+    }
+
     /// Another output: the track opens on it again where it was, playing on
     /// if it played.
     pub fn set_device(&mut self, key: &str) -> Changes {
@@ -193,6 +211,15 @@ impl Player {
     pub fn seek(&mut self, seconds: f64) {
         if self.loaded {
             let _ = self.engine.seek(seconds);
+        } else {
+            self.resume_position = seconds.max(0.0);
+        }
+    }
+
+    /// While the position bar is dragged (Engine::scrub).
+    pub fn scrub(&mut self, seconds: f64) {
+        if self.loaded {
+            self.engine.scrub(seconds);
         } else {
             self.resume_position = seconds.max(0.0);
         }

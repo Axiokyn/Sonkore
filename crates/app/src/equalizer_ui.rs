@@ -9,6 +9,8 @@ use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use axiokyn_kit::metrics::{hinted_tnum_width, hinted_width};
+use axiokyn_kit::window_drag::{self, Happened};
 use gui::{AnyRows, Handle, Model, RowList, SharedText};
 
 use crate::i18n::{tr, trf};
@@ -115,13 +117,13 @@ pub fn system_file_picker() -> FilePicker {
             FileRequest::Import { title, .. } => (title, None),
             FileRequest::Export { title, suggested, .. } => (title, Some(suggested)),
         };
-        let request = crate::file_dialog::Request {
+        let request = axiokyn_kit::file_dialog::Request {
             title,
             save_name,
             filters: vec![("Text (*.txt)".into(), vec!["*.txt".into()]), ("*".into(), vec!["*".into()])],
             ..Default::default()
         };
-        crate::file_dialog::ask(request, move |paths| done(paths.into_iter().next().map(PathBuf::from)));
+        axiokyn_kit::file_dialog::ask(request, move |paths| done(paths.into_iter().next().map(PathBuf::from)));
     })
 }
 
@@ -580,59 +582,6 @@ impl EqualizerUi {
     }
 }
 
-/// A text's hinted width in the interface font (fonts.rs): each glyph's
-/// advance rounded to whole pixels, plus `spacing` per character.
-pub fn hinted_width(text: &str, px: f32, weight: u16, spacing: f32) -> f32 {
-    let Some(face) = crate::fonts::face(weight) else { return text.chars().count() as f32 * px * 0.55 };
-    let scale = px / face.units_per_em() as f32;
-    // Inter's advances are hinted: a few glyphs are a pixel off the rounded
-    // design advance (tools/hinted-advances.py).
-    let inter = crate::fonts::is_inter();
-    let w = [400u16, 500, 600, 700].into_iter().min_by_key(|w| w.abs_diff(weight)).unwrap_or(400);
-    let hinted = |c: char| {
-        (inter && px.fract() == 0.0)
-            .then(|| {
-                crate::hinted_advances::HINTED.iter().find(|(hw, hp, hc, _)| *hw == w && *hp as f32 == px && *hc == c)
-            })
-            .flatten()
-            .map(|(_, _, _, a)| *a as f32)
-    };
-    text.chars()
-        .map(|c| {
-            hinted(c).unwrap_or_else(|| {
-                face.glyph_index(c)
-                    .and_then(|g| face.glyph_hor_advance(g))
-                    .map_or(px * 0.55, |a| (a as f32 * scale).round())
-            }) + spacing
-        })
-        .sum()
-}
-
-/// As `hinted_width`, with tabular figures ("tnum": the Inter Tnum faces).
-pub fn hinted_tnum_width(text: &str, px: f32, weight: u16) -> f32 {
-    use std::sync::OnceLock;
-    const TNUM: [(u16, &[u8]); 3] = [
-        (400, include_bytes!("../../../fonts/inter/tnum-400.ttf")),
-        (500, include_bytes!("../../../fonts/inter/tnum-500.ttf")),
-        (600, include_bytes!("../../../fonts/inter/tnum-600.ttf")),
-    ];
-    static FACES: OnceLock<Vec<(u16, ttf_parser::Face<'static>)>> = OnceLock::new();
-    let faces = FACES
-        .get_or_init(|| TNUM.iter().filter_map(|(w, d)| ttf_parser::Face::parse(d, 0).ok().map(|f| (*w, f))).collect());
-    let Some((_, face)) = faces.iter().filter(|_| crate::fonts::is_inter()).min_by_key(|(w, _)| w.abs_diff(weight))
-    else {
-        return hinted_width(text, px, weight, 0.0);
-    };
-    let scale = px / face.units_per_em() as f32;
-    text.chars()
-        .map(|c| {
-            face.glyph_index(c)
-                .and_then(|g| face.glyph_hor_advance(g))
-                .map_or(px * 0.55, |a| (a as f32 * scale).round())
-        })
-        .sum()
-}
-
 /// Gives a window's `TextMetrics` global its widths. Each reads
 /// `Theme.font-family`, so what was measured is measured again when the
 /// font changes (the engine keeps a pure callback's result until a property it
@@ -668,7 +617,7 @@ where
     });
 }
 
-/// The frame's buttons and edges, through winit, for a window
+/// The frame's buttons and edges, through the desktop, for a window
 /// with its own `WindowActions` global: close hides it.
 pub fn connect_frame<C>(window: &C)
 where
@@ -679,7 +628,7 @@ where
     let weak = window.weak();
     actions.on_minimize(move || {
         if let Some(w) = weak.upgrade() {
-            crate::window_drag::minimize(&w);
+            window_drag::minimize(&w);
         }
     });
     let weak = window.weak();
@@ -699,7 +648,7 @@ where
     let weak = window.weak();
     actions.on_start_move(move || {
         if let Some(w) = weak.upgrade() {
-            if crate::window_drag::start_move(&w) {
+            if window_drag::start_move(&w) {
                 if w.global::<crate::WindowActions>().get_show_maximize() {
                     w.global::<crate::WindowActions>().invoke_toggle_maximize();
                 }
@@ -709,10 +658,14 @@ where
     let weak = window.weak();
     actions.on_start_resize(move |edge| {
         if let Some(w) = weak.upgrade() {
-            crate::window_drag::start_resize(&w, edge.as_str());
+            window_drag::start_resize(&w, edge.as_str());
         }
     });
-    crate::window_drag::follow_maximized(window, |w, on| w.global::<WindowActions>().set_maximized(on));
+    window_drag::follow(window, |w, what| {
+        if let Happened::Resized { maximized } = what {
+            w.global::<WindowActions>().set_maximized(maximized);
+        }
+    });
 }
 
 /// SONKORE_SCREENSHOT_WINDOW=equalizer|pitch with SONKORE_SCREENSHOT=file.png:

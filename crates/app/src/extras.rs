@@ -5,7 +5,6 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::Duration;
 
-use gui::native::DesktopWindow;
 use gui::{Handle, Timer, Times};
 use sonkore_platform::{Bus, Tray, TrayCommand, TrayLabels};
 
@@ -29,15 +28,21 @@ pub struct Extras {
     timer: Timer,
 }
 
-/// The screen's height the windows open within (logical px).
+/// The height the windows open within (logical px). On Linux there is no
+/// asking for it, but a new window is never larger than its screen (the
+/// engine's own doing).
 fn available_height(window: &MainWindow) -> f32 {
-    let mut h = 1000.0;
-    window.window().with_desktop_window(|w| {
-        if let Some(m) = w.current_monitor() {
-            h = m.size().height as f32 / m.scale_factor() as f32;
+    #[cfg(windows)]
+    {
+        use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CYFULLSCREEN};
+        // SAFETY: a number; 0 when it is not known.
+        let height = unsafe { GetSystemMetrics(SM_CYFULLSCREEN) };
+        if height > 0 {
+            return height as f32 / window.window().scale_factor();
         }
-    });
-    h
+    }
+    let _ = window;
+    if cfg!(windows) { 1000.0 } else { f32::MAX }
 }
 
 impl Extras {
@@ -108,6 +113,12 @@ impl Extras {
         *mini.remove_folder.borrow_mut() = Some(Box::new(move |folder: String| {
             if let Some(e) = weak.upgrade() {
                 e.controller.confirm_remove_folder(&folder);
+            }
+        }));
+        let weak = Rc::downgrade(&extras);
+        *mini.song_menu.borrow_mut() = Some(Box::new(move |path, queued, x, y| {
+            if let Some(e) = weak.upgrade() {
+                e.controller.song_menu(Some((path, queued)), x, y);
             }
         }));
         let weak = Rc::downgrade(&extras);
@@ -220,13 +231,13 @@ impl Extras {
 
     /// "Add music folder": the desktop's folder dialog, then the library.
     pub fn add_folder(&self) {
-        let request = crate::file_dialog::Request {
+        let request = axiokyn_kit::file_dialog::Request {
             title: tr("Sidebar", "Add music folder"),
             directory: true,
             ..Default::default()
         };
         let weak = Rc::downgrade(&self.controller);
-        crate::file_dialog::ask(request, move |paths| {
+        axiokyn_kit::file_dialog::ask(request, move |paths| {
             if let Some(c) = weak.upgrade() {
                 c.add_folders(&paths);
             }
@@ -398,10 +409,6 @@ impl SettingsHooks for Hooks {
             return;
         }
         match key {
-            "ui/visualizer" => {
-                let on = settings.borrow().text("ui/visualizer", "bars") != "off";
-                ctx.player.borrow_mut().engine_mut().set_analysis(on);
-            }
             "ui/trayIcon" => e.update_tray(),
             "ui/trackBrowser" => e.controller.track_filters_changed(),
             "system/mpris" => e.controller.set_mpris(settings.borrow().flag("system/mpris", true)),
@@ -613,7 +620,5 @@ impl Hooks {
 }
 
 fn raise(w: &MainWindow) {
-    w.window().set_minimized(false);
-    let _ = w.show();
-    w.window().with_desktop_window(|ww| ww.focus_window());
+    axiokyn_kit::desktop::raise::raise(w, None);
 }

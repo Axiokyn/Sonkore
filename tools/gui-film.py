@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """What moves in Sonkore, filmed in two builds and compared frame by frame:
-before and after a change to the engine (crates/gui).
+before and after a change to the engine (the Axiokyn SDK's crates/gui).
 
     python3 tools/gui-film.py <reference> <new> [scene…] [--scale 1 1.65] [--strip]
 

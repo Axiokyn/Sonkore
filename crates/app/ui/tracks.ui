@@ -436,9 +436,9 @@ export component TrackTable is Box {
     // the row), and the cells fill it. Else the ground stops 14 px short and
     // the cells 8 px before it.
     own <length> viewport: root.width - root.inset;
-    // The outline as drawn: each ring's border is whole screen pixels
-    // (crates/gui, at least 1). Counted as 1 px, the
-    // scroll bar's last pixel went under it at 150 %.
+    // The outline as drawn: the engine makes each ring's border whole screen
+    // pixels, at least 1. Counted as 1 px, the scroll bar's last pixel went
+    // under it at 150 %.
     own <length> ring: max(1phx, round(1px / 1phx) * 1phx);
     own <length> edge: WindowActions.maximized || Theme.window-outline-width == 0 ? 0px
         : Theme.window-outline == "bold" ? max(1phx, round(2px / 1phx) * 1phx)

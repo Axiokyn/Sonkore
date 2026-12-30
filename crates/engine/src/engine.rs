@@ -442,13 +442,25 @@ fn apply_ramp(out: &mut [i32], ch: usize, len: usize, pos: &mut usize, down: boo
 struct Gains {
     volume: AtomicU64,     // f64 bits
     track_gain: AtomicU64, // f64 bits
+    /// Where the position bar is being dragged (Engine::scrub): f64 bits,
+    /// NO_SCRUB for nowhere. Here so that a drag never waits for the lock.
+    scrub: AtomicU64,
+    /// Whether the sound comes back after it.
+    scrub_plays: AtomicBool,
 }
+
+/// (A NaN: no position is one.)
+const NO_SCRUB: u64 = u64::MAX;
+/// A drag of the position bar goes to another place this often at most, so
+/// that something is heard of each.
+const SCRUB_EVERY: Duration = Duration::from_millis(45);
 
 impl Gains {
     fn new() -> Self {
         let g = Gains::default();
         g.volume.store(1f64.to_bits(), Ordering::Relaxed);
         g.track_gain.store(1f64.to_bits(), Ordering::Relaxed);
+        g.scrub.store(NO_SCRUB, Ordering::Relaxed);
         g
     }
     fn target(&self) -> f64 {
@@ -496,6 +508,9 @@ struct Worker {
     modulator: Option<(sonkore_dsd::SigmaDelta, ModulatorSetup)>,
     /// Device thread ids to make real-time go here (Engine::set_realtime_hook).
     realtime: Option<std::sync::mpsc::Sender<i64>>,
+    /// How far a drag of the position bar is, and when it went somewhere.
+    scrub: Scrub,
+    scrubbed: Option<Instant>,
     quit: bool,
     /// Times the worker woke up (the tests count them).
     wakeups: u64,
@@ -515,7 +530,131 @@ enum Step {
     Idle,
 }
 
+/// A drag of the position bar, step by step (the control thread would have to
+/// wait for each: the window stood still up to 0.4 s, 20 times a second).
+#[derive(Clone, Copy, PartialEq)]
+enum Scrub {
+    No,
+    /// The sound goes out; until then at most.
+    Fading(Instant),
+    /// It is there, muted: the sound comes back once the ring holds enough,
+    /// or then.
+    Filling(Instant),
+}
+
 impl Worker {
+    /// What a drag of the position bar needs now; None: the usual step.
+    fn scrub(&mut self, gains: &Gains) -> Option<Step> {
+        let shared = self.shared.clone()?;
+        match self.scrub {
+            Scrub::No => {
+                if gains.scrub.load(Ordering::Acquire) == NO_SCRUB || self.scrub_waits().is_some() {
+                    return None;
+                }
+                if shared.mute.load(Ordering::Acquire) == OPEN {
+                    shared.mute_ack.store(false, Ordering::Release);
+                    shared.mute.store(FADING_OUT, Ordering::Release);
+                }
+                self.scrub = Scrub::Fading(Instant::now() + Duration::from_millis(500));
+                Some(Step::Next)
+            }
+            Scrub::Fading(until) => {
+                if shared.mute.load(Ordering::Acquire) != MUTED && Instant::now() < until {
+                    return Some(Step::Wait(Duration::from_millis(1)));
+                }
+                // (A device that takes nothing any more: nothing to wait for.)
+                shared.mute.store(MUTED, Ordering::Release);
+                self.scrubbed = Some(Instant::now());
+                let to = f64::from_bits(gains.scrub.swap(NO_SCRUB, Ordering::AcqRel));
+                if to.is_finite() {
+                    // One that cannot be reached leaves it where it was.
+                    let _ = self.go_to(&shared, gains, to);
+                }
+                self.scrub = match gains.scrub_plays.load(Ordering::Acquire) {
+                    true => Scrub::Filling(Instant::now() + Duration::from_millis(400)),
+                    false => Scrub::No,
+                };
+                Some(Step::Next)
+            }
+            Scrub::Filling(until) => {
+                if shared.ring.queued() < shared.ring.capacity() / 2
+                    && !shared.eof.load(Ordering::Acquire)
+                    && Instant::now() < until
+                {
+                    return None;
+                }
+                shared.ramp_in.store(true, Ordering::Release);
+                shared.mute.store(OPEN, Ordering::Release);
+                self.scrub = Scrub::No;
+                Some(Step::Next)
+            }
+        }
+    }
+
+    /// How long until the next place of a drag, when there is one to go to.
+    fn scrub_waits(&self) -> Option<Duration> {
+        self.scrubbed.and_then(|at| SCRUB_EVERY.checked_sub(at.elapsed())).filter(|d| !d.is_zero())
+    }
+
+    /// The step, never sleeping past what a drag needs.
+    fn turn(&mut self, gains: &Gains) -> Step {
+        if let Some(step) = self.scrub(gains) {
+            return step;
+        }
+        let step = self.step(gains);
+        let next = match self.scrub {
+            // Something was heard of it: what it holds may be enough now.
+            Scrub::Filling(_) => Some(Duration::from_millis(1)),
+            _ if self.shared.is_some() && gains.scrub.load(Ordering::Acquire) != NO_SCRUB => {
+                Some(self.scrub_waits().unwrap_or(Duration::from_millis(1)))
+            }
+            _ => None,
+        };
+        match (step, next) {
+            (Step::Wait(a), Some(b)) => Step::Wait(a.min(b)),
+            (Step::Idle, Some(b)) => Step::Wait(b),
+            (step, _) => step,
+        }
+    }
+
+    /// The decoder at `seconds`, nothing left of what was before it. Muted.
+    fn go_to(&mut self, shared: &Shared, gains: &Gains, seconds: f64) -> Result<()> {
+        // A join not heard yet is undone: back to the track still playing.
+        if shared.splice_at.load(Ordering::Acquire) != NO_SPLICE {
+            if let Some(previous) = self.previous.take() {
+                let mut spliced = self.decoder.replace(previous).unwrap();
+                let _ = spliced.seek(0);
+                self.next = Some(spliced);
+                let previous_path = self.previous_path.take();
+                self.next_path = std::mem::replace(&mut self.path, previous_path);
+                if let Some(g) = self.previous_gain.take() {
+                    self.next_gain = Some(f64::from_bits(gains.track_gain.swap(g.to_bits(), Ordering::Relaxed)));
+                }
+            }
+        }
+        let Some(decoder) = self.decoder.as_mut() else { return Ok(()) };
+        let rate = decoder.info().rate as f64;
+        let frame = decoder.seek((seconds.max(0.0) * rate).round() as u64)?;
+        shared.ring.clear();
+        Engine::reset_counters(shared, frame);
+        if let Some(packing) = shared.dsd {
+            // (At the device's frame rate: PCM→DSD's stream is PCM.)
+            Engine::push_dsd_preroll(shared, packing, shared.out_rate);
+        }
+        self.quantizer.reset();
+        if let Some((modulator, _)) = self.modulator.as_mut() {
+            modulator.reset();
+        }
+        self.clear_output();
+        let target = gains.target();
+        if let Some(chain) = self.chain.as_mut() {
+            chain.reset();
+            chain.applied_gain = target;
+            chain.applied_headroom = chain.headroom();
+        }
+        Ok(())
+    }
+
     /// Quantizes what the chain produced into the backlog (or, for PCM→DSD,
     /// modulates it into DSD words).
     fn stage(&mut self) {
@@ -877,6 +1016,8 @@ impl Engine {
                 dsd: false,
                 modulator: None,
                 realtime: None,
+                scrub: Scrub::No,
+                scrubbed: None,
                 quit: false,
                 wakeups: 0,
             }),
@@ -895,7 +1036,7 @@ impl Engine {
                         break;
                     }
                     guard.wakeups += 1;
-                    match guard.step(&g) {
+                    match guard.turn(&g) {
                         Step::Next => {
                             // Let the control thread in between blocks.
                             drop(guard);
@@ -1650,6 +1791,7 @@ impl Engine {
         if self.path.is_none() {
             return;
         }
+        self.end_scrub();
         if shared.mute.load(Ordering::Acquire) != OPEN {
             // Sound comes back once the ring holds enough (half of it, at
             // most 400 ms): an empty ring would start with an underrun.
@@ -1699,42 +1841,7 @@ impl Engine {
         let Some(shared) = self.shared.clone() else { return Ok(()) };
         let playing = self.state == State::Playing;
         self.fade_out();
-        {
-            let mut w = self.lock();
-            // A join not heard yet is undone: back to the track still playing.
-            if shared.splice_at.load(Ordering::Acquire) != NO_SPLICE {
-                if let Some(previous) = w.previous.take() {
-                    let mut spliced = w.decoder.replace(previous).unwrap();
-                    let _ = spliced.seek(0);
-                    w.next = Some(spliced);
-                    let previous_path = w.previous_path.take();
-                    w.next_path = std::mem::replace(&mut w.path, previous_path);
-                    if let Some(g) = w.previous_gain.take() {
-                        w.next_gain = Some(f64::from_bits(self.gains.track_gain.swap(g.to_bits(), Ordering::Relaxed)));
-                    }
-                }
-            }
-            let Some(decoder) = w.decoder.as_mut() else { return Ok(()) };
-            let rate = decoder.info().rate as f64;
-            let frame = decoder.seek((seconds.max(0.0) * rate).round() as u64)?;
-            shared.ring.clear();
-            Self::reset_counters(&shared, frame);
-            if let Some(packing) = self.dsd_packing {
-                // (At the device's frame rate: PCM→DSD's stream is PCM.)
-                Self::push_dsd_preroll(&shared, packing, shared.out_rate);
-            }
-            w.quantizer.reset();
-            if let Some((modulator, _)) = w.modulator.as_mut() {
-                modulator.reset();
-            }
-            w.clear_output();
-            let target = self.gains.target();
-            if let Some(chain) = w.chain.as_mut() {
-                chain.reset();
-                chain.applied_gain = target;
-                chain.applied_headroom = chain.headroom();
-            }
-        }
+        self.lock().go_to(&shared, &self.gains, seconds)?;
         self.wake();
         if playing {
             // Refill half the ring (at most 400 ms) before sound comes back.
@@ -1750,6 +1857,26 @@ impl Engine {
             self.nudge();
         }
         Ok(())
+    }
+
+    /// Goes to `seconds` while the position bar is dragged: at once for who
+    /// asks (the worker does it), to the last place asked for if there are
+    /// several, each one heard a little. When it is let go of, [`Self::seek`].
+    pub fn scrub(&mut self, seconds: f64) {
+        if self.shared.is_none() || !seconds.is_finite() {
+            return;
+        }
+        self.gains.scrub_plays.store(self.state == State::Playing, Ordering::Release);
+        self.gains.scrub.store(seconds.max(0.0).to_bits(), Ordering::Release);
+        // Busy with a block, it looks before it sleeps.
+        drop(self.worker.0.try_lock());
+        self.wake();
+    }
+
+    /// Whoever mutes the sound, or opens it, takes over from a drag.
+    fn end_scrub(&self) {
+        self.gains.scrub.store(NO_SCRUB, Ordering::Release);
+        self.lock().scrub = Scrub::No;
     }
 
     /// Seconds into the current track, as heard.
@@ -1824,6 +1951,7 @@ impl Engine {
     /// Fades the device out and waits for it (500 ms at most).
     fn fade_out(&self) {
         let Some(shared) = &self.shared else { return };
+        self.end_scrub();
         if shared.mute.load(Ordering::Acquire) == MUTED {
             return;
         }
@@ -1962,6 +2090,87 @@ mod tests {
         std::thread::sleep(Duration::from_millis(300));
         assert!(e.position() > at + 0.2, "playing on: {} after {at}", e.position());
         assert_eq!(e.underruns(), 0);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// Waits for `what`, 2 s at most.
+    fn soon(what: impl Fn() -> bool) -> bool {
+        let until = Instant::now() + Duration::from_secs(2);
+        while !what() {
+            if Instant::now() > until {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        true
+    }
+    fn at_rest(e: &Engine) -> bool {
+        e.lock().scrub == Scrub::No && e.gains.scrub.load(Ordering::Acquire) == NO_SCRUB
+    }
+
+    #[test]
+    fn dragging_the_position_does_not_wait_for_the_sound() {
+        let path = wav("scrub", 44100 * 20);
+        let mut e = engine();
+        e.load(&path, 0.0).unwrap();
+        e.play();
+        std::thread::sleep(Duration::from_millis(100));
+        // 0.5 s of a drag, a place every 2 ms.
+        let mut longest = Duration::ZERO;
+        for i in 0..250 {
+            let t = Instant::now();
+            e.scrub(5.0 + i as f64 * 0.02);
+            longest = longest.max(t.elapsed());
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        assert!(longest < Duration::from_millis(20), "{longest:?} (each used to take up to 0.4 s)");
+        // The last one is where it ends, with sound.
+        e.scrub(12.0);
+        assert!(soon(|| at_rest(&e) && e.position() >= 12.0), "{}", e.position());
+        let at = e.position();
+        assert!(at < 13.0, "{at}");
+        assert_eq!(e.shared.as_ref().unwrap().mute.load(Ordering::Acquire), OPEN);
+        assert!(soon(|| e.position() > at + 0.1), "it plays on");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_drag_of_the_position_gives_way_to_what_comes_after_it() {
+        let path = wav("scrub-then", 44100 * 20);
+        let mut e = engine();
+        e.load(&path, 0.0).unwrap();
+        let muted = |e: &Engine| e.shared.as_ref().unwrap().mute.load(Ordering::Acquire) == MUTED;
+        // Not playing: it goes there, silent.
+        e.scrub(3.0);
+        assert!(soon(|| at_rest(&e) && (e.position() - 3.0).abs() < 0.01), "{}", e.position());
+        assert!(muted(&e));
+        // At any moment of it: let go of (seek), paused, played, unloaded.
+        for wait in [0, 1, 5, 12, 30, 60] {
+            let wait = Duration::from_millis(wait);
+            e.play();
+            e.scrub(5.0);
+            std::thread::sleep(wait);
+            e.scrub(6.0);
+            e.seek(8.0).unwrap();
+            std::thread::sleep(Duration::from_millis(60));
+            assert!((8.0..8.5).contains(&e.position()), "{wait:?}: {}", e.position());
+            e.scrub(10.0);
+            std::thread::sleep(wait);
+            e.pause();
+            std::thread::sleep(Duration::from_millis(60));
+            assert!(muted(&e) && at_rest(&e), "{wait:?}: paused, it stays so");
+            let at = e.position();
+            std::thread::sleep(Duration::from_millis(30));
+            assert_eq!(e.position(), at);
+        }
+        e.play();
+        e.scrub(10.0);
+        e.load(&path, 1.0).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        assert!((e.position() - 1.0).abs() < 0.01, "another track: {}", e.position());
+        e.play();
+        e.scrub(4.0);
+        drop(e);
         let _ = std::fs::remove_file(&path);
     }
 

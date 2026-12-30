@@ -18,8 +18,9 @@ use gui::Handle;
 
 use super::Controller;
 use crate::Drops;
-use crate::dropped::{self, DropEvent, Sorted};
+use crate::dropped::{self, Sorted};
 use crate::i18n::{tr, trf};
+use axiokyn_kit::dropped::{DropEvent, set_handler};
 
 /// Where the drop goes, by page.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,7 +58,7 @@ impl Controller {
     /// The drops reach the controller (dropped.rs calls on this thread).
     pub(super) fn connect_drops(self: &std::rc::Rc<Self>) {
         let weak = std::rc::Rc::downgrade(self);
-        dropped::set_handler(move |event| {
+        set_handler(move |event| {
             if let Some(c) = weak.upgrade() {
                 c.drop_event(event);
             }

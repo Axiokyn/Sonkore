@@ -1,43 +1,17 @@
 // Sonkore's window: the top bar, the sidebar and
 // the pages on a panel, the player bar; no system frame, rounded corners.
 
-import "../../../fonts/inter/400.ttf";
-import "../../../fonts/inter/500.ttf";
-import "../../../fonts/inter/600.ttf";
-import "../../../fonts/inter/700.ttf";
-import "../../../fonts/inter/tnum-400.ttf";
-import "../../../fonts/inter/tnum-500.ttf";
-import "../../../fonts/inter/tnum-600.ttf";
-import "../../../fonts/sora/700.ttf";
-// The other fonts Settings › General offers (src/fonts.rs).
-import "../../../fonts/manrope/400.ttf";
-import "../../../fonts/manrope/500.ttf";
-import "../../../fonts/manrope/600.ttf";
-import "../../../fonts/manrope/700.ttf";
-import "../../../fonts/plus-jakarta-sans/400.ttf";
-import "../../../fonts/plus-jakarta-sans/500.ttf";
-import "../../../fonts/plus-jakarta-sans/600.ttf";
-import "../../../fonts/plus-jakarta-sans/700.ttf";
-import "../../../fonts/figtree/400.ttf";
-import "../../../fonts/figtree/500.ttf";
-import "../../../fonts/figtree/600.ttf";
-import "../../../fonts/figtree/700.ttf";
-import "../../../fonts/outfit/400.ttf";
-import "../../../fonts/outfit/500.ttf";
-import "../../../fonts/outfit/600.ttf";
-import "../../../fonts/outfit/700.ttf";
-import "../../../fonts/dm-sans/400.ttf";
-import "../../../fonts/dm-sans/500.ttf";
-import "../../../fonts/dm-sans/600.ttf";
-import "../../../fonts/dm-sans/700.ttf";
-import "../../../fonts/nunito-sans/400.ttf";
-import "../../../fonts/nunito-sans/500.ttf";
-import "../../../fonts/nunito-sans/600.ttf";
-import "../../../fonts/nunito-sans/700.ttf";
-import "../../../fonts/rubik/400.ttf";
-import "../../../fonts/rubik/500.ttf";
-import "../../../fonts/rubik/600.ttf";
-import "../../../fonts/rubik/700.ttf";
+// The kit's fonts, all the weights of a family in one file.
+import "../../../../Axiokyn-SDK/crates/kit/fonts/inter/inter.ttf";
+import "../../../../Axiokyn-SDK/crates/kit/fonts/sora/sora.ttf";
+// The other fonts Settings › General offers (axiokyn_kit::fonts).
+import "../../../../Axiokyn-SDK/crates/kit/fonts/manrope/manrope.ttf";
+import "../../../../Axiokyn-SDK/crates/kit/fonts/plus-jakarta-sans/plus-jakarta-sans.ttf";
+import "../../../../Axiokyn-SDK/crates/kit/fonts/figtree/figtree.ttf";
+import "../../../../Axiokyn-SDK/crates/kit/fonts/outfit/outfit.ttf";
+import "../../../../Axiokyn-SDK/crates/kit/fonts/dm-sans/dm-sans.ttf";
+import "../../../../Axiokyn-SDK/crates/kit/fonts/nunito-sans/nunito-sans.ttf";
+import "../../../../Axiokyn-SDK/crates/kit/fonts/rubik/rubik.ttf";
 
 import { Theme, Visual, Pointer } from "theme.ui";
 import { Icons } from "icons.ui";

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The same views drawn by two builds of Sonkore, without a screen, compared
-pixel by pixel: before and after a change to the engine (crates/gui) or to a
-design that has to look the same.
+pixel by pixel: before and after a change to the engine (the Axiokyn SDK's
+crates/gui) or to a design that has to look the same.
 
     python3 tools/gui-tour.py <reference> <new> [view…] [--scale 1 1.5 1.65] [--lang es_AR en_US] [--near 24]
 

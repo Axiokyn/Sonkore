@@ -36,6 +36,8 @@ finish-args:
   - --own-name=org.freedesktop.ReserveDevice1.*
   # The tray icon (it goes by its unique name: crates/platform/src/tray.rs).
   - --talk-name=org.kde.StatusNotifierWatcher
+  # "Show in folder": the file manager, with the song's file chosen.
+  - --talk-name=org.freedesktop.FileManager1
 modules:
   - name: sonkore
     buildsystem: simple
@@ -46,11 +48,20 @@ modules:
       env:
         CARGO_HOME: /run/build/sonkore/cargo
     build-commands:
-      - cargo build --release --locked -p sonkore
-      - packaging/linux/install-files.sh target/release/sonkore /app
+      - cd Sonkore && cargo build --release --locked -p sonkore
+      - cd Sonkore && packaging/linux/install-files.sh target/release/sonkore /app
     sources:
       - type: dir
         path: ../..
+        dest: Sonkore
+        skip:
+          - target
+          - dist
+          - .git
+      # Beside it, as in the working copy.
+      - type: dir
+        path: ../../../Axiokyn-SDK
+        dest: Axiokyn-SDK
         skip:
           - target
           - dist

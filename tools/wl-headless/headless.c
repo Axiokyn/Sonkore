@@ -12,12 +12,19 @@
 //       left right delete backspace home end pageup pagedown f1..f12) |
 //   dnd-enter X Y URI… | dnd-drop | dnd-leave (with env DND=1: files dragged
 //       over the main window, as from a file manager)
-//   (a toplevel's move request is printed as "moved toplevel 1")
+//   (a toplevel's move request is printed as "moved toplevel 1"; from then on,
+//       as a desktop does, the pointer is not the window's any more until
+//       "button 0", which the window does not hear)
+//   pace NAME | pace-end: how many of the screen's refreshes between both had a
+//       new frame of the window with the input, printed as
+//       "pace NAME FRAMES REFRESHES LONGEST" (the longest wait, in refreshes)
+//   (a frame that answers a size with another one is printed as "torn WxH 1")
 //   lat NAME: the time to the next buffer committed, printed as
 //       "lat NAME MS" (stderr, or RESULT_FILE) | latnew NAME: the same, to
 //       the first buffer of a new surface (a window or popup opening)
 // env: START_SCALE (x120, default 180 = 150 %), MAXIMIZED, DELAY_RELEASE,
-//      OUTPUT WxH (physical, default 2546x1420), RESULT_FILE, RESULT_TAG, DUMP_DIR
+//      OUTPUT WxH (physical, default 2546x1420), REFRESH (Hz, default 60),
+//      RESULT_FILE, RESULT_TAG, DUMP_DIR
 #define _GNU_SOURCE
 #include <wayland-server.h>
 #include <stdio.h>
@@ -28,6 +35,7 @@
 #include <math.h>
 #include <time.h>
 #include <sys/mman.h>
+#include <sys/timerfd.h>
 #include <pixman.h>
 #include <xkbcommon/xkbcommon.h>
 #include "xdg-shell-server.h"
@@ -61,6 +69,11 @@ struct surface {
     struct wl_resource* held;
     struct wl_listener held_listener;
     int had_buffer;
+    // The size of the last configure, of the one the window has answered and
+    // of its frames, to see that each answer comes with a frame of that size.
+    struct { uint32_t serial; int w, h; } said[64];
+    int said_count;
+    int want_w, want_h, geom_w, geom_h, answered;
     char app_id[128]; // what a desktop matches with the .desktop file
 };
 
@@ -74,6 +87,10 @@ static struct wl_resource* pointer_res = NULL;
 static struct surface* focus = NULL;
 static struct surface* entered = NULL;
 static double px_last = 10, py_last = 10;
+static int held_button;
+static struct surface* target(void);
+static void enter_if_needed(void);
+static void frame_ev(void);
 
 // Latency: "lat NAME" stamps now; the next committed buffer reports it.
 static char lat_name[256];
@@ -117,14 +134,32 @@ static struct surface* last_surface(void)
 }
 
 // --- frame callbacks
-static int frame_tick(void* data)
+static int refresh = 60;
+static char pace_name[256];
+static int pace_ticks, pace_frames, pace_new, pace_wait, pace_longest;
+static int moving; // the desktop moves a window: it has the pointer
+static int frame_tick(int fd, uint32_t mask, void* data)
 {
+    // The time of the next one, without piling up what each one is late.
+    static double next;
+    uint64_t times;
+    (void)mask; (void)!read(fd, &times, sizeof times);
+    if (pace_name[0]) {
+        ++pace_ticks;
+        pace_wait = pace_new ? 0 : pace_wait + 1;
+        if (pace_wait > pace_longest) pace_longest = pace_wait;
+        pace_frames += pace_new;
+        pace_new = 0;
+    }
     struct wl_resource *r, *tmp;
     wl_resource_for_each_safe(r, tmp, &frame_callbacks) {
         wl_callback_send_done(r, 0);
         wl_resource_destroy(r);
     }
-    wl_event_source_timer_update(*(struct wl_event_source**)data, 16);
+    double now = now_ms();
+    next = next + 1000.0 / refresh < now ? now + 1000.0 / refresh : next + 1000.0 / refresh;
+    struct itimerspec at = { .it_value = { (time_t)(next / 1000), (long)(fmod(next, 1000) * 1e6) } };
+    timerfd_settime(*(int*)data, TFD_TIMER_ABSTIME, &at, NULL);
     return 0;
 }
 static void cb_destroy(struct wl_resource* r) { wl_list_remove(wl_resource_get_link(r)); }
@@ -192,22 +227,53 @@ static void surface_frame(struct wl_client* c, struct wl_resource* r, uint32_t i
 }
 static void copy_rect(struct surface* s, const uint32_t* src, int stride_px, int x, int y, int w, int h)
 {
-    for (int yy = y; yy < y + h; ++yy) {
-        if (yy < 0 || yy >= s->h) continue;
-        for (int xx = x; xx < x + w; ++xx) {
-            if (xx < 0 || xx >= s->w) continue;
+    // A client may say "everything" with the largest number there is.
+    int x1 = (int64_t)x + w < s->w ? x + w : s->w, y1 = (int64_t)y + h < s->h ? y + h : s->h;
+    for (int yy = y > 0 ? y : 0; yy < y1; ++yy)
+        for (int xx = x > 0 ? x : 0; xx < x1; ++xx)
             s->screen[yy * s->w + xx] = src[yy * stride_px + xx];
+}
+// The end of a configure of a window, remembered until it is answered.
+static void configured_as(struct surface* s, int w, int h)
+{
+    uint32_t serial = next_serial();
+    if (s->said_count == 64) memmove(s->said, s->said + 1, sizeof s->said - sizeof s->said[0]), --s->said_count;
+    s->said[s->said_count].serial = serial;
+    s->said[s->said_count].w = w;
+    s->said[s->said_count++].h = h;
+    xdg_surface_send_configure(s->xdg_surface, serial);
+}
+static void xdg_ack(struct wl_client* c, struct wl_resource* r, uint32_t serial)
+{
+    (void)c;
+    struct surface* s = wl_resource_get_user_data(r);
+    for (int i = 0; s && i < s->said_count; ++i)
+        if (s->said[i].serial == serial) {
+            s->want_w = s->said[i].w; s->want_h = s->said[i].h; s->answered = 1;
+            s->said_count -= i + 1;
+            memmove(s->said, s->said + i + 1, s->said_count * sizeof s->said[0]);
+            return;
         }
-    }
+}
+static void xdg_geometry(struct wl_client* c, struct wl_resource* r, int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    (void)c; (void)x; (void)y;
+    struct surface* s = wl_resource_get_user_data(r);
+    if (s) { s->geom_w = w; s->geom_h = h; }
+}
+static void tl_maximize(struct wl_client* c, struct wl_resource* r)
+{
+    (void)c; (void)r;
+    report("asked to %s %g\n", "maximize", 1);
 }
 static void configure_role(struct surface* s)
 {
+    int w = 0, h = 0;
     struct wl_array states;
     wl_array_init(&states);
     if (s->role == ROLE_TOPLEVEL) {
         uint32_t* st = wl_array_add(&states, sizeof(uint32_t));
         *st = XDG_TOPLEVEL_STATE_ACTIVATED;
-        int w = 0, h = 0;
         if (s == main_surface() && getenv("MAXIMIZED")) {
             st = wl_array_add(&states, sizeof(uint32_t));
             *st = XDG_TOPLEVEL_STATE_MAXIMIZED;
@@ -218,7 +284,7 @@ static void configure_role(struct surface* s)
         xdg_popup_send_configure(s->role_res, s->px, s->py, s->pw, s->ph);
     }
     wl_array_release(&states);
-    xdg_surface_send_configure(s->xdg_surface, next_serial());
+    configured_as(s, w, h);
 }
 static void surface_commit(struct wl_client* c, struct wl_resource* r)
 {
@@ -233,7 +299,18 @@ static void surface_commit(struct wl_client* c, struct wl_resource* r)
             if (outputs[i] && wl_resource_get_client(outputs[i]) == wl_resource_get_client(s->res))
                 wl_surface_send_enter(s->res, outputs[i]);
     }
+    if (s->answered && s->role == ROLE_TOPLEVEL && s->had_buffer) {
+        // It says it has this size now: a desktop puts the window where it
+        // goes with that size, so that a frame of another one jumps.
+        s->answered = 0;
+        if (s->want_w > 0 && (s->want_w != s->geom_w || s->want_h != s->geom_h)) {
+            char what[64];
+            snprintf(what, sizeof what, "%dx%d-for-%dx%d", s->geom_w, s->geom_h, s->want_w, s->want_h);
+            report("torn %s %g\n", what, 1);
+        }
+    }
     if (s->has_pending_buffer && s->pending_buffer) {
+        if (pace_name[0] && s == target()) pace_new = 1;
         struct wl_shm_buffer* shm = wl_shm_buffer_get(s->pending_buffer);
         if (shm) {
             int w = wl_shm_buffer_get_width(shm), h = wl_shm_buffer_get_height(shm);
@@ -249,6 +326,8 @@ static void surface_commit(struct wl_client* c, struct wl_resource* r)
                 s->ref = calloc((size_t)w * h, 1);
                 full = 1;
             }
+            // Nobody looks at them then, and copying them takes its time.
+            if (pace_name[0]) goto shown;
             for (int yy = 0; yy < h; ++yy)
                 memcpy(s->lastbuf + (size_t)yy * w, data + (size_t)yy * stride, (size_t)w * 4);
             if (full) {
@@ -267,6 +346,7 @@ static void surface_commit(struct wl_client* c, struct wl_resource* r)
                     copy_rect(s, data, stride, x1, y1, x2 - x1, y2 - y1);
                 }
             }
+        shown:
             wl_shm_buffer_end_access(shm);
         }
         if (lat_start > 0 && (!lat_new || !s->had_buffer)) {
@@ -338,6 +418,10 @@ static void toplevel_move(struct wl_client* c, struct wl_resource* r, struct wl_
 {
     (void)c; (void)r; (void)seat; (void)serial;
     report("moved %s %g\n", "toplevel", 1);
+    if (!held_button) return;
+    moving = 1;
+    if (pointer_res && entered) { wl_pointer_send_leave(pointer_res, next_serial(), entered->res); frame_ev(); }
+    entered = NULL;
 }
 static void toplevel_set_app_id(struct wl_client* c, struct wl_resource* r, const char* id)
 {
@@ -349,7 +433,7 @@ static const struct xdg_popup_interface popup_impl = { .destroy = res_destroy, .
 static const struct xdg_toplevel_interface toplevel_impl = {
     .destroy = res_destroy, .set_parent = (void*)noop, .set_title = (void*)noop, .set_app_id = toplevel_set_app_id,
     .show_window_menu = (void*)noop, .move = toplevel_move, .resize = (void*)noop, .set_max_size = (void*)noop,
-    .set_min_size = (void*)noop, .set_maximized = (void*)noop, .unset_maximized = (void*)noop,
+    .set_min_size = (void*)noop, .set_maximized = tl_maximize, .unset_maximized = (void*)noop,
     .set_fullscreen = (void*)noop, .unset_fullscreen = (void*)noop, .set_minimized = (void*)noop };
 static void xdg_surface_get_toplevel(struct wl_client* c, struct wl_resource* r, uint32_t id)
 {
@@ -382,7 +466,7 @@ static void xdg_surface_destroy_res(struct wl_resource* r)
 }
 static const struct xdg_surface_interface xdg_surface_impl = {
     .destroy = res_destroy, .get_toplevel = xdg_surface_get_toplevel, .get_popup = xdg_surface_get_popup,
-    .set_window_geometry = (void*)noop, .ack_configure = (void*)noop };
+    .set_window_geometry = xdg_geometry, .ack_configure = xdg_ack };
 static void wm_get_xdg_surface(struct wl_client* c, struct wl_resource* r, uint32_t id, struct wl_resource* surface)
 {
     struct surface* s = wl_resource_get_user_data(surface);
@@ -611,7 +695,6 @@ static const struct { const char* name; int code; } key_codes[] = {
     {"right", 106}, {"end", 107}, {"down", 108}, {"pagedown", 109}, {"delete", 111},
     {"comma", 51}, {"period", 52}, {"minus", 12},
 };
-static struct surface* target(void);
 static void key_enter_if_needed(void)
 {
     struct surface* t = target();
@@ -708,6 +791,7 @@ static void handle_line(char* line)
     char name[1024];
     if (sscanf(line, "move %lf %lf", &x, &y) == 2) {
         px_last = x; py_last = y;
+        if (moving) return;
         enter_if_needed();
         if (pointer_res && entered) { wl_pointer_send_motion(pointer_res, 0, wl_fixed_from_double(x), wl_fixed_from_double(y)); frame_ev(); }
     } else if (sscanf(line, "focus %1000s", name) == 1) {
@@ -726,7 +810,21 @@ static void handle_line(char* line)
         dnd_end(0);
     } else if (strncmp(line, "leave", 5) == 0) {
         if (pointer_res && entered) { wl_pointer_send_leave(pointer_res, next_serial(), entered->res); frame_ev(); entered = NULL; }
+    } else if (strncmp(line, "pace ", 5) == 0 && sscanf(line, "pace %255s", pace_name) == 1) {
+        pace_ticks = pace_frames = pace_new = pace_wait = pace_longest = 0;
+    } else if (strncmp(line, "pace-end", 8) == 0) {
+        char what[400];
+        snprintf(what, sizeof what, "%s %d %d", pace_name, pace_frames, pace_ticks);
+        pace_name[0] = 0;
+        report("pace %s %g\n", what, pace_longest);
     } else if (sscanf(line, "button %d", &a) == 1) {
+        held_button = a;
+        if (moving) {
+            // The window does not hear it: the pointer comes back to it.
+            if (!a) { moving = 0; enter_if_needed(); }
+            wl_display_flush_clients(display);
+            return;
+        }
         enter_if_needed();
         if (pointer_res) { wl_pointer_send_button(pointer_res, next_serial(), (uint32_t)now_ms(), 0x110, a ? 1 : 0); frame_ev(); }
     } else if (strncmp(line, "dclick", 6) == 0) {
@@ -758,7 +856,7 @@ static void handle_line(char* line)
             *st = XDG_TOPLEVEL_STATE_ACTIVATED;
             xdg_toplevel_send_configure(m->role_res, a, b, &states);
             wl_array_release(&states);
-            xdg_surface_send_configure(m->xdg_surface, next_serial());
+            configured_as(m, a, b);
         }
     } else if (sscanf(line, "scale %d", &a) == 1) {
         pref_scale = a;
@@ -831,6 +929,7 @@ int main(int argc, char** argv)
 {
     const char* socket = argc > 1 ? argv[1] : "wl-test-0";
     delay_release = getenv("DELAY_RELEASE") != NULL;
+    if (getenv("REFRESH") && atoi(getenv("REFRESH")) > 0) refresh = atoi(getenv("REFRESH"));
     if (getenv("START_SCALE")) pref_scale = atoi(getenv("START_SCALE"));
     struct xkb_context* xkb = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
     struct xkb_rule_names names = { .rules = "evdev", .model = "pc105", .layout = "us" };
@@ -853,9 +952,10 @@ int main(int argc, char** argv)
     wl_global_create(display, &wl_seat_interface, 5, NULL, bind_seat);
     if (getenv("DND")) wl_global_create(display, &wl_data_device_manager_interface, 3, NULL, bind_ddm);
     struct wl_event_loop* loop = wl_display_get_event_loop(display);
-    static struct wl_event_source* tick;
-    tick = wl_event_loop_add_timer(loop, frame_tick, &tick);
-    wl_event_source_timer_update(tick, 16);
+    static int tick;
+    tick = timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC);
+    wl_event_loop_add_fd(loop, tick, WL_EVENT_READABLE, frame_tick, &tick);
+    timerfd_settime(tick, 0, &(struct itimerspec){ .it_value = { 0, 1 } }, NULL);
     wl_event_loop_add_fd(loop, 0, WL_EVENT_READABLE, stdin_ready, NULL);
     fprintf(stderr, "headless compositor on %s\n", socket);
     wl_display_run(display);

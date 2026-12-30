@@ -817,13 +817,13 @@ impl Controller {
                 self.open("tracks", "");
             }
             "add-folder" => {
-                let request = crate::file_dialog::Request {
+                let request = axiokyn_kit::file_dialog::Request {
                     title: tr("PlaylistPage", "Add a folder…"),
                     directory: true,
                     ..Default::default()
                 };
                 let me = self.later();
-                crate::file_dialog::ask(request, move |dirs| {
+                axiokyn_kit::file_dialog::ask(request, move |dirs| {
                     let Some(c) = me.upgrade() else { return };
                     let paths = c.library.borrow().inner().expand_audio_paths(&dirs);
                     c.add_to_playlist(&name, paths);
@@ -832,7 +832,7 @@ impl Controller {
             "add-files" => {
                 let patterns: Vec<String> =
                     sonkore_library::metadata::audio_extensions().iter().map(|e| format!("*.{e}")).collect();
-                let request = crate::file_dialog::Request {
+                let request = axiokyn_kit::file_dialog::Request {
                     title: tr("PlaylistPage", "Add files…"),
                     multiple: true,
                     // (The audio files' filter: the patterns are its name.)
@@ -840,21 +840,21 @@ impl Controller {
                     ..Default::default()
                 };
                 let me = self.later();
-                crate::file_dialog::ask(request, move |files| {
+                axiokyn_kit::file_dialog::ask(request, move |files| {
                     let Some(c) = me.upgrade() else { return };
                     let paths = c.library.borrow().inner().audio_paths(&files);
                     c.add_to_playlist(&name, paths);
                 });
             }
             "export" => {
-                let request = crate::file_dialog::Request {
+                let request = axiokyn_kit::file_dialog::Request {
                     title: tr("PlaylistPage", "Export as M3U"),
                     save_name: Some(format!("{name}.m3u8")),
                     filters: vec![("M3U".into(), vec!["*.m3u8".into(), "*.m3u".into()])],
                     ..Default::default()
                 };
                 let me = self.later();
-                crate::file_dialog::ask(request, move |files| {
+                axiokyn_kit::file_dialog::ask(request, move |files| {
                     let (Some(c), Some(file)) = (me.upgrade(), files.first()) else { return };
                     let lib = c.library.borrow();
                     let ok = c.ui.borrow().playlists.export_m3u(&name, std::path::Path::new(file), |p| {
@@ -886,23 +886,48 @@ impl Controller {
 
     // --- Menus ------------------------------------------------------------------------------
 
-    /// The track actions: play, add to the queue, add to a playlist (or a new
-    /// one), open the folder.
-    fn add_track_actions(&self, menu: &mut Menu, paths: &[String]) {
-        if paths.is_empty() {
-            return;
+    /// The song actions: play, add to the queue, add to a playlist (or a new
+    /// one), the favourites, the folder.
+    fn add_track_actions(&self, menu: &mut Menu, paths: &[String], from: Songs) {
+        let Some(first) = paths.first().cloned() else { return };
+        // `what` with them, then what the player says it changed.
+        let act = |what: fn(&mut sonkore_engine::Player, &Songs, Vec<String>) -> sonkore_engine::Changes,
+                   said: Option<String>| {
+            let (from, p) = (from.clone(), paths.to_vec());
+            move |c: &Rc<Controller>| {
+                let changes = what(&mut c.player.borrow_mut(), &from, p.clone());
+                c.after(changes);
+                if let Some(said) = &said {
+                    c.show_message(said);
+                }
+            }
+        };
+        if !matches!(from, Songs::Playing) {
+            menu.push(Entry::item(
+                tr("TrackMenu", "Play"),
+                act(
+                    |player, from, paths| match from {
+                        Songs::Queued(at) => player.play_index(at.first().copied().unwrap_or(0)),
+                        _ => player.play_paths(paths, 0),
+                    },
+                    None,
+                ),
+            ));
+            menu.push(Entry::item(
+                tr("TrackMenu", "Play next"),
+                act(
+                    |player, from, paths| match from {
+                        Songs::Queued(at) => player.move_next(at),
+                        _ => player.enqueue_next(paths),
+                    },
+                    Some(tr("TrackMenu", "It plays next")),
+                ),
+            ));
+            menu.push(Entry::item(
+                tr("TrackMenu", "Add to queue"),
+                act(|player, _, paths| player.enqueue(paths), Some(tr("TrackMenu", "Added to queue"))),
+            ));
         }
-        let p = paths.to_vec();
-        menu.push(Entry::item(tr("TrackMenu", "Play"), move |c| {
-            let changes = c.player.borrow_mut().play_paths(p.clone(), 0);
-            c.after(changes);
-        }));
-        let p = paths.to_vec();
-        menu.push(Entry::item(tr("TrackMenu", "Add to queue"), move |c| {
-            let changes = c.player.borrow_mut().enqueue(p.clone());
-            c.after(changes);
-            c.show_message(&tr("TrackMenu", "Added to queue"));
-        }));
         menu.push(Entry::submenu(tr("TrackMenu", "Add to playlist")));
         let p = paths.to_vec();
         menu.sub.push(Entry::item(tr("TrackMenu", "New playlist…"), move |c| c.new_playlist(p.clone())));
@@ -918,8 +943,65 @@ impl Controller {
                 c.show_message(&trf("TrackMenu", "Added to “{0}”", &[&name]));
             }));
         }
-        let first = paths[0].clone();
-        menu.push(Entry::item(tr("TrackMenu", "Open containing folder"), move |_| open_containing_folder(&first)));
+        let all = {
+            let lib = self.library.borrow();
+            paths.iter().all(|p| lib.favorites.contains(p))
+        };
+        let text = if all { tr("TrackMenu", "Remove from favorites") } else { tr("TrackMenu", "Add to favorites") };
+        let p = paths.to_vec();
+        menu.push(Entry::item(text, move |c| {
+            c.library.borrow_mut().set_favorites(&p, !all);
+            c.list.refresh_all();
+            c.refresh_sidebar();
+        }));
+        menu.separator();
+        if let Songs::Folder(folder) = from {
+            menu.push(Entry::item(tr("TrackMenu", "Open folder"), move |_| {
+                axiokyn_kit::desktop::open::folder(folder.as_ref());
+            }));
+            return;
+        }
+        menu.push(Entry::item(tr("TrackMenu", "Show in folder"), move |c| c.show_in_folder(&first)));
+        let text = paths.iter().map(|p| shown_path(p)).collect::<Vec<_>>().join("\n");
+        menu.push(Entry::item(tr("TrackMenu", "Copy path"), move |c| {
+            gui::field::copy(&text);
+            c.show_message(&trf("TrackMenu", "Copied: {0}", &[&text]));
+        }));
+    }
+
+    /// The desktop's file manager where the song is, with its file chosen.
+    fn show_in_folder(&self, song: &str) {
+        let file = std::path::Path::new(sheet_or_file(song));
+        if !file.exists() {
+            let name = file.file_name().unwrap_or_default().to_string_lossy();
+            self.show_message(&trf("DspController", "File not found: {0}", &[&name]));
+            if !file.parent().is_some_and(|dir| dir.is_dir()) {
+                return;
+            }
+        }
+        axiokyn_kit::desktop::open::show(file, self.window().window());
+    }
+
+    /// The menu of one song out of the lists: a row of the mini player, or
+    /// what plays (`None`, in the player bar and the mini's display).
+    /// `queued`: where it is in the queue, if the row is one of its.
+    pub(crate) fn song_menu(&self, song: Option<(&str, Option<usize>)>, x: f32, y: f32) {
+        let mut menu = Menu::default();
+        match song {
+            Some((path, queued)) => {
+                let from = queued.map_or(Songs::Listed, |i| Songs::Queued(vec![i]));
+                self.add_track_actions(&mut menu, &[path.to_owned()], from);
+                if let Some(i) = queued {
+                    menu.separator();
+                    menu.push(remove_from_queue(vec![i]));
+                }
+            }
+            None => {
+                let Some(path) = self.player.borrow().current_path().map(str::to_owned) else { return };
+                self.add_track_actions(&mut menu, &[path], Songs::Playing);
+            }
+        }
+        self.show_menu(menu, Place::Pointer(x, y));
     }
 
     /// The selected rows' paths (the row right-clicked selected alone when
@@ -946,27 +1028,13 @@ impl Controller {
             "queue" => {
                 let indices: Vec<usize> =
                     rows.iter().filter_map(|&r| self.ui.borrow().list_rows.get(r).copied()).collect();
-                let first = indices.first().copied();
-                menu.push(Entry::item(tr("TrackMenu", "Play"), move |c| {
-                    if let Some(i) = first {
-                        let changes = c.player.borrow_mut().play_index(i);
-                        c.after(changes);
-                    }
-                }));
-                self.add_track_actions(&mut menu, &paths);
-                // The library's "Play" (it replaces the queue) goes.
-                if menu.entries.len() > 1 {
-                    menu.entries.remove(1);
-                }
+                self.add_track_actions(&mut menu, &paths, Songs::Queued(indices.clone()));
                 menu.separator();
-                menu.push(Entry::item(tr("TrackMenu", "Remove from queue"), move |c| {
-                    let changes = c.player.borrow_mut().remove(&indices);
-                    c.after(changes);
-                }));
+                menu.push(remove_from_queue(indices));
             }
-            "playing" => self.add_track_actions(&mut menu, &paths),
+            "playing" => self.add_track_actions(&mut menu, &paths, Songs::Listed),
             "playlist" => {
-                self.add_track_actions(&mut menu, &paths);
+                self.add_track_actions(&mut menu, &paths, Songs::Listed);
                 let indices: Vec<usize> =
                     rows.iter().filter_map(|&r| self.ui.borrow().list_rows.get(r).copied()).collect();
                 let name = page.1.clone();
@@ -978,7 +1046,7 @@ impl Controller {
                 }));
             }
             _ => {
-                self.add_track_actions(&mut menu, &paths);
+                self.add_track_actions(&mut menu, &paths, Songs::Listed);
                 menu.separator();
                 let text = if paths.len() > 1 {
                     trf("TrackMenu", "Remove {0} tracks from library", &[&paths.len().to_string()])
@@ -1139,13 +1207,13 @@ impl Controller {
         let mut menu = Menu::default();
         menu.push(Entry::item(tr("Sidebar", "New playlist…"), |c| c.new_playlist(Vec::new())));
         menu.push(Entry::item(tr("Sidebar", "New playlist from a folder…"), |c| {
-            let request = crate::file_dialog::Request {
+            let request = axiokyn_kit::file_dialog::Request {
                 title: tr("Sidebar", "New playlist from a folder…"),
                 directory: true,
                 ..Default::default()
             };
             let me = Rc::downgrade(c);
-            crate::file_dialog::ask(request, move |dirs| {
+            axiokyn_kit::file_dialog::ask(request, move |dirs| {
                 let (Some(c), Some(dir)) = (me.upgrade(), dirs.first()) else { return };
                 let files = c.library.borrow().inner().expand_audio_paths(std::slice::from_ref(dir));
                 if files.is_empty() {
@@ -1160,13 +1228,13 @@ impl Controller {
             });
         }));
         menu.push(Entry::item(tr("Sidebar", "Import M3U…"), |c| {
-            let request = crate::file_dialog::Request {
+            let request = axiokyn_kit::file_dialog::Request {
                 title: tr("Sidebar", "Import M3U…"),
                 filters: vec![("M3U".into(), vec!["*.m3u".into(), "*.m3u8".into()])],
                 ..Default::default()
             };
             let me = Rc::downgrade(c);
-            crate::file_dialog::ask(request, move |files| {
+            axiokyn_kit::file_dialog::ask(request, move |files| {
                 let (Some(c), Some(file)) = (me.upgrade(), files.first()) else { return };
                 let made = c.ui.borrow_mut().playlists.import_m3u(std::path::Path::new(file));
                 if let Some(made) = made {
@@ -1185,7 +1253,7 @@ impl Controller {
     pub(super) fn folder_menu(&self, folder: &str) {
         let paths = self.library.borrow().inner().folder_paths(folder);
         let mut menu = Menu::default();
-        self.add_track_actions(&mut menu, &paths);
+        self.add_track_actions(&mut menu, &paths, Songs::Folder(folder.to_owned()));
         if !menu.entries.is_empty() {
             menu.separator();
         }
@@ -1247,7 +1315,7 @@ impl Controller {
         let Some(key) = self.ui.borrow().album.clone() else { return };
         let paths = self.album_paths(&key);
         let mut menu = Menu::default();
-        self.add_track_actions(&mut menu, &paths);
+        self.add_track_actions(&mut menu, &paths, Songs::Listed);
         let (x, y, _, h) = self.anchor();
         self.show_menu(menu, Place::At(x, y + h));
     }
@@ -1389,6 +1457,9 @@ impl Controller {
         });
         on!(app, on_row_menu, |c, row: i32, x: f32, y: f32| {
             c.row_menu(row.max(0) as usize, x, y);
+        });
+        on!(app, on_playing_menu, |c, x: f32, y: f32| {
+            c.song_menu(None, x, y);
         });
         on!(app, on_sort_menu, |c| {
             c.sort_menu();
@@ -1569,30 +1640,27 @@ fn g6(v: f64) -> String {
     if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_owned() } else { s }
 }
 
-/// The file manager at the folder.
-#[cfg(not(windows))]
-fn open_containing_folder(path: &str) {
-    let dir = path.rsplit_once('/').map_or(path, |(d, _)| d).to_owned();
-    // Waited for on a thread: a child never waited for stays a zombie.
-    if let Ok(mut child) = std::process::Command::new("xdg-open").arg(dir).spawn() {
-        std::thread::spawn(move || child.wait());
-    }
+/// Where the songs of a menu are.
+#[derive(Clone)]
+enum Songs {
+    /// In a list: the library, a playlist, an album.
+    Listed,
+    /// In the queue, at these places.
+    Queued(Vec<usize>),
+    /// The one that plays.
+    Playing,
+    /// All of a folder.
+    Folder(String),
 }
 
-/// On Windows: Explorer at the folder,
-/// the file selected (a CD image's track: its sheet).
-#[cfg(windows)]
-fn open_containing_folder(path: &str) {
-    use std::os::windows::process::CommandExt;
-    let file = sheet_or_file(path).replace('/', "\\");
-    // Explorer reads `/select,"<path>"`, not the argument quoted whole.
-    if let Ok(mut child) = std::process::Command::new("explorer").raw_arg(format!("/select,\"{file}\"")).spawn() {
-        std::thread::spawn(move || child.wait());
-    }
+fn remove_from_queue(indices: Vec<usize>) -> Entry {
+    Entry::item(tr("TrackMenu", "Remove from queue"), move |c| {
+        let changes = c.player.borrow_mut().remove(&indices);
+        c.after(changes);
+    })
 }
 
-/// A path without a CD image's "#<track>" ("disc.cue#3" -> "disc.cue").
-#[cfg(windows)]
+/// A song's file: of a CD image's track, its sheet ("disc.cue#3").
 fn sheet_or_file(path: &str) -> &str {
     match path.rsplit_once('#') {
         Some((sheet, n)) if sheet.to_ascii_lowercase().ends_with(".cue") && n.bytes().all(|b| b.is_ascii_digit()) => {
@@ -1600,6 +1668,12 @@ fn sheet_or_file(path: &str) -> &str {
         }
         _ => path,
     }
+}
+
+/// It as the system writes it.
+fn shown_path(path: &str) -> String {
+    let file = sheet_or_file(path);
+    if cfg!(windows) { file.replace('/', "\\") } else { file.to_owned() }
 }
 
 /// The album grid's tiles. A tile's cover is asked for when it is shown

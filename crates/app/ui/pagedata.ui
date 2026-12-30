@@ -110,10 +110,12 @@ export global Menus {
     given <length> x;
     given <length> y;
     given <length> width: 220px;
+    given <length> height;
     given <[MenuEntry]> sub-items;
     given <length> sub-x;
     given <length> sub-y;
     given <length> sub-width: 220px;
+    given <length> sub-height;
     shared <bool> sub-open;
     // What asked for the menu, in window coordinates (set by the button).
     shared <length> anchor-x;

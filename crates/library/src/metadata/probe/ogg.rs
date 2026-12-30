@@ -4,14 +4,43 @@
 //! METADATA_BLOCK_PICTURE, then FFmpeg's names), and the length from the
 //! last page's granule position (ogg_get_length).
 
-use base64::Engine;
-
 use super::{Codec, Demuxed, Dict, Picture, Src, le};
 use crate::metadata::native::flac_picture;
 
 /// ff_vorbiscomment_metadata_conv.
 const VORBIS_CONV: &[(&str, &str)] =
     &[("ALBUMARTIST", "album_artist"), ("TRACKNUMBER", "track"), ("DISCNUMBER", "disc"), ("DESCRIPTION", "comment")];
+
+/// The bytes a base64 text (RFC 4648) stands for.
+fn base64(text: &str) -> Option<Vec<u8>> {
+    let text = text.as_bytes();
+    let (whole, _) = text.as_chunks::<4>();
+    if whole.len() * 4 != text.len() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(whole.len() * 3);
+    for (i, four) in whole.iter().enumerate() {
+        // Only the last ones may be missing.
+        let missing = if i + 1 == whole.len() { four.iter().rev().take_while(|c| **c == b'=').count() } else { 0 };
+        if missing > 2 {
+            return None;
+        }
+        let mut bits = 0;
+        for c in &four[..4 - missing] {
+            bits = bits << 6
+                | match c {
+                    b'A'..=b'Z' => c - b'A',
+                    b'a'..=b'z' => c - b'a' + 26,
+                    b'0'..=b'9' => c - b'0' + 52,
+                    b'+' => 62,
+                    b'/' => 63,
+                    _ => return None,
+                } as u32;
+        }
+        out.extend(&(bits << (6 * missing)).to_be_bytes()[1..4 - missing]);
+    }
+    Some(out)
+}
 
 /// ff_vorbis_comment: a comment block (vendor, count, entries).
 pub(crate) fn vorbis_comment(d: &[u8], meta: &mut Dict, pictures: &mut Vec<Picture>) {
@@ -46,7 +75,7 @@ pub(crate) fn vorbis_comment(d: &[u8], meta: &mut Dict, pictures: &mut Vec<Pictu
         let key = String::from_utf8_lossy(key).into_owned();
         let value = String::from_utf8_lossy(value).into_owned();
         if key.eq_ignore_ascii_case("METADATA_BLOCK_PICTURE") {
-            if let Ok(block) = base64::engine::general_purpose::STANDARD.decode(value.trim())
+            if let Some(block) = base64(value.trim())
                 && let Some((ptype, data)) = flac_picture(&block)
             {
                 pictures.push(Picture { data: data.to_vec(), front: ptype == 3 });
@@ -253,4 +282,23 @@ pub(super) fn read(src: &mut Src, start: u64) -> Option<Demuxed> {
         d.duration_ts = Some(g - first_pts);
     }
     Some(d)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::base64;
+
+    // RFC 4648, §10, and what is not base64.
+    #[test]
+    fn base64_gives_back_the_bytes() {
+        for (text, bytes) in
+            [("", ""), ("Zg==", "f"), ("Zm8=", "fo"), ("Zm9v", "foo"), ("Zm9vYg==", "foob"), ("Zm9vYmFy", "foobar")]
+        {
+            assert_eq!(base64(text).as_deref(), Some(bytes.as_bytes()), "{text}");
+        }
+        assert_eq!(base64("+/+/"), Some(vec![0xfb, 0xff, 0xbf]));
+        for wrong in ["Zg", "Zg=", "Z===", "====", "Zg==Zg==", "Zm 9", "Zm9-"] {
+            assert_eq!(base64(wrong), None, "{wrong}");
+        }
+    }
 }

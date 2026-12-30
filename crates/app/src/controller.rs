@@ -71,7 +71,6 @@ pub struct Controller {
     unmuted: RefCell<f64>,
     anchor: RefCell<Option<usize>>,
     /// The last live seek (one per 45 ms while the bar is dragged).
-    last_seek: std::cell::Cell<Option<std::time::Instant>>,
     /// The list's current row (the keyboard moves it).
     pub(super) cursor: std::cell::Cell<Option<usize>>,
     /// Itself, for what answers later (the file dialogs).
@@ -135,7 +134,6 @@ impl Controller {
             &settings,
         )));
         crate::audio::apply(&settings, &mut engine);
-        engine.set_analysis(settings.text("ui/visualizer", "bars") != "off");
         // Where the volume is set (the DAC's control, the sink's, the engine's).
         if std::env::var_os("SONKORE_SCREENSHOT").is_none() || std::env::var_os("SONKORE_SCREENSHOT_DEVICE").is_some() {
             crate::volume::update(&settings, &engine);
@@ -197,7 +195,6 @@ impl Controller {
             list_width: RefCell::new(900.0),
             unmuted: RefCell::new(1.0),
             anchor: RefCell::new(None),
-            last_seek: std::cell::Cell::new(None),
             cursor: std::cell::Cell::new(None),
             me: RefCell::new(std::rc::Weak::new()),
             loose_track: RefCell::new(None),
@@ -394,18 +391,12 @@ impl Controller {
             app.on_column_target(move |x| weak.upgrade().map_or(0, |c| c.column_target(x)));
         }
         on!(on_seek_drag, |c, pos: f32| {
-            // Live seeking (Settings › General): one seek per 45 ms at most;
-            // the release seeks to where it ends anyway.
-            if !c.settings.borrow().flag("ui/liveSeek", true) {
-                return;
+            // Live seeking (Settings › General); the release seeks to where
+            // it ends anyway.
+            if c.settings.borrow().flag("ui/liveSeek", true) {
+                let d = c.ctx.duration();
+                c.player.borrow_mut().scrub(pos as f64 * d);
             }
-            let now = std::time::Instant::now();
-            if c.last_seek.get().is_some_and(|t| now.duration_since(t) < std::time::Duration::from_millis(45)) {
-                return;
-            }
-            c.last_seek.set(Some(now));
-            let d = c.ctx.duration();
-            c.player.borrow_mut().seek(pos as f64 * d);
         });
         on!(on_step_volume, |c, dir: i32| {
             c.step_volume(dir as f64);
@@ -772,8 +763,8 @@ impl Controller {
         }
         let mut labels: std::collections::HashSet<String> = lib.tracks.iter().map(|t| t.format_label()).collect();
         labels.insert("FLAC 24/192".into());
-        let widest = labels.iter().map(|l| crate::metrics::badge_width(l) as f64 - 12.0).fold(0.0, f64::max);
-        let cap = crate::metrics::badge_width("WavPack 24/352.8") as f64 - 12.0;
+        let widest = labels.iter().map(|l| crate::fonts::badge_width(l) as f64 - 12.0).fold(0.0, f64::max);
+        let cap = crate::fonts::badge_width("WavPack 24/352.8") as f64 - 12.0;
         let w = widest.min(cap);
         *self.widest_badge_cache.borrow_mut() = Some((lib.generation, font, w));
         w
@@ -1345,7 +1336,7 @@ impl Controller {
         let shown = style != "off" && style != "none";
         // Hidden to the tray: nothing to draw (the FFT and the paint ran at
         // 30 Hz all the same). Not "minimized": Wayland never says when a
-        // window comes back from it (see `window_drag::minimize`).
+        // window comes back from it (see `axiokyn_kit::window_drag::minimize`).
         let moving = w.window().is_visible() && (playing || (shown && !v.meter.resting()));
         if moving && !v.timer.running() {
             drop(v);
@@ -1375,7 +1366,13 @@ impl Controller {
             w.global::<App>().set_bars_time(v.clock.elapsed().as_secs_f32());
         }
         self.refresh_position();
-        if style == "off" || style == "none" {
+        // The view on screen shows one or not: each has its own setting.
+        let shown = style != "off" && style != "none";
+        if v.fed != shown {
+            v.fed = shown;
+            self.player.borrow_mut().engine_mut().set_analysis(shown);
+        }
+        if !shown {
             if !playing {
                 v.timer.stop();
             }
@@ -1472,7 +1469,7 @@ impl Controller {
             // the screen's.
             ("ui-scale", {
                 let screen =
-                    gui::native::DesktopWindow::with_desktop_window(w.window(), |ww| ww.scale_factor()).unwrap_or(1.0);
+                    gui::native::DesktopWindow::with_desktop_window(w.window(), |ww| ww.scale()).unwrap_or(1.0);
                 format!("{:.3}", w.window().scale_factor() as f64 / screen)
             }),
             ("stop-button", w.global::<App>().get_stop_button().to_string()),
@@ -1502,6 +1499,8 @@ impl Controller {
                     t.get_alternate_rows()
                 )
             }),
+            // The visualizer's highest level (it moves with what plays).
+            ("spectrum", format!("{:.3}", self.visual.borrow().meter.highest())),
             ("mini-first", w.global::<crate::Mini>().get_first_row().to_string()),
             ("mini-scroll", w.global::<crate::Mini>().get_scrolled_to().round().to_string()),
             ("mini-gap", crate::mini_ui::rows_gap(&w).to_string()),
@@ -1557,7 +1556,7 @@ impl Controller {
                     let _ = w.show();
                     // Windows only flashes the taskbar button without it
                     // (the second instance allowed us to the front).
-                    gui::native::DesktopWindow::with_desktop_window(w.window(), |ww| ww.focus_window());
+                    gui::native::DesktopWindow::with_desktop_window(w.window(), |ww| ww.raise(None));
                     return;
                 }
                 C::Quit => {

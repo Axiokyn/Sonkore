@@ -3,23 +3,29 @@
 [← Back](../README.md)
 
 Sonkore is written in Rust (stable toolchain, edition 2024). Its interface is
-drawn by [an engine of its own](gui.md). Install Rust with
-[rustup](https://rustup.rs).
+drawn by the [Axiokyn SDK](gui.md), which has to be beside it. Install Rust
+with [rustup](https://rustup.rs) and clone both:
+
+```sh
+git clone https://github.com/Axiokyn/Axiokyn-SDK
+git clone https://github.com/Axiokyn/Sonkore
+cd Sonkore
+```
 
 ## Linux
 
 ```sh
 # Debian / Ubuntu
-sudo apt install pkg-config libasound2-dev libxkbcommon-dev libwayland-dev libfontconfig-dev
+sudo apt install pkg-config libasound2-dev
 # Fedora
-sudo dnf install pkgconf-pkg-config alsa-lib-devel libxkbcommon-devel wayland-devel fontconfig-devel
+sudo dnf install pkgconf-pkg-config alsa-lib-devel
 
 cargo build --release -p sonkore
 target/release/sonkore
 ```
 
-PipeWire is not needed to build: `libpipewire-0.3` is loaded at run time when
-it is there. Every format is decoded by Sonkore itself. (Some tests compare
+Nothing else is needed to build: Wayland's or X11's libraries, xkbcommon,
+fontconfig and `libpipewire-0.3` are loaded at run time. Every format is decoded by Sonkore itself. (Some tests compare
 its decoders with the `ffmpeg` command's; the program never uses it.)
 
 For day-to-day work, `cargo build -p sonkore` (the dev profile is optimized
@@ -132,6 +138,6 @@ and the media controls find the app.
 | `crates/platform` | MPRIS, tray, single instance, ALSA mixer, device reservation (Linux) and their Windows counterparts |
 | `crates/app` | The interface (`ui/*.ui`, `icons/`) and what ties it to the engine |
 | `crates/ui` | The interface made from those files for the engine |
-| `crates/gui`, `crates/gui-build` | [Our own interface engine](gui.md), and what prepares the design files for it |
-| `vendor/` | parley and softbuffer with small changes (marked "Sonkore:") |
+| `../Axiokyn-SDK` | [The interface's engine](gui.md), and what prepares the design files for it |
+| `vendor/zbus` | D-Bus for the tests of `crates/platform`, with small changes (marked "Sonkore:") |
 | `tools/` | Checks, screenshots, the headless compositor, the AppImage writer |

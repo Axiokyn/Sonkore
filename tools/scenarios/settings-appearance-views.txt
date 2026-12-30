@@ -1,0 +1,65 @@
+# Settings › Appearance (requested, 2026-12-30): what comes right under the title
+# is the same in both views; what the full view and the mini player have of
+# their own, in two tabs under it, is changed in one without touching the other. The mini here has a value of
+# its own for the window's buttons, as earlier versions allowed: it no longer
+# counts.
+screen 2546 6200
+setting widgets/windows/settings=@Size(920 3700)
+setting appearance/language=es
+setting appearanceCompact/values="{\"listDensity\":\"list\",\"windowButtons\":\"gnome\"}"
+windows 1
+key ctrl+comma
+windows 2
+focus last
+wait 0.8
+click 365 67              # Appearance
+wait 0.8
+click 220 1911            # Window buttons: macOS
+saved appearance/windowButtons=mac
+state look~buttons=mac
+# The full view's player buttons: the mini keeps those it had.
+click 116 2270            # Full view
+wait 0.5
+click 220 2414            # Round
+saved appearance/transportStyle=round
+saved appearanceCompact/values~transportStyle\W+sonkore
+state look~transport=round
+state density=comfortable
+focus main
+key ctrl+m
+state mini-on=true
+state look~transport=sonkore
+state look~buttons=mac
+state density=list
+wait 0.5
+capture mini
+# The mini's own, with the mini on screen: the full view keeps its own.
+focus last
+click 260 2270            # Mini player
+wait 0.5
+click 340 2458            # Outline
+saved appearanceCompact/values~transportStyle\W+outline
+saved appearance/transportStyle=round
+state look~transport=outline
+# What both have alike, with the mini on screen: it shows at once.
+click 100 1911            # Window buttons: Windows
+saved appearance/windowButtons=windows
+state look~buttons=windows
+focus main
+key ctrl+m
+state mini-on=false
+state look~transport=round
+state look~buttons=windows
+# "Copy the full view's": the mini goes as the full view.
+focus last
+click 260 2270            # Mini player
+wait 0.5
+click 109 2335            # Copy the full view's
+saved appearanceCompact/values~transportStyle\W+round
+wait 0.3
+capture copied
+focus main
+key ctrl+m
+state mini-on=true
+state look~transport=round
+state density=comfortable

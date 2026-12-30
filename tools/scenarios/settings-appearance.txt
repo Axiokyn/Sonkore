@@ -1,65 +1,60 @@
 # Settings › Appearance: each option is touched with the mouse, gets saved and
-# the main window shows it (state "look"). A Settings window 2700 px tall; the
-# tab is scrolled 420 px (7 wheel steps of 60 px) so that everything from the
-# Islands theme to the density fits.
-screen 2546 4200
-setting widgets/windows/settings=@Size(920 2700)
+# the main window shows it (state "look"). First what is the same in every
+# window, right under the title; then, under it, what the full view has of its
+# own (its tab comes chosen). A Settings window 3700 px tall: it all fits.
+screen 2546 6200
+setting widgets/windows/settings=@Size(920 3700)
 setting appearance/language=es
 windows 1
 state look~icons=solid transport=sonkore slider=line volume=line buttons=windows radius=4 outline=line backdrop=plain visualizer=bars
-click 1074 795
+key ctrl+comma
 windows 2
 focus last
 wait 0.8
 click 365 67
 wait 0.8
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wheel 460 1300 60
-wait 0.5
 # The Abyss theme and an accent of its own.
-click 565 1207
+click 560 1558
 saved appearance/skinIndex~^[1-9]
-click 593 1313
+click 654 1671
 saved appearance/accentOverride~^#
 state look~accent=#
-# Icons, player buttons, progress and volume bars.
-click 220 1407
+# Icons.
+click 220 1762
 saved appearance/iconStyle=line
 state look~icons=line
-click 220 1527
-saved appearance/transportStyle=round
-state look~transport=round
-click 220 1647
-saved appearance/sliderStyle=pill
-state look~slider=pill
-click 220 1860
-saved appearance/volumeStyle=pill
-state look~volume=pill
 # Window: buttons, corners, outline.
-click 220 2013
+click 220 1911
 saved appearance/windowButtons=mac
 state look~buttons=mac
-click 460 2133
+click 460 2032
 saved appearance/windowRadius=12
 state look~radius=12
-click 420 2260
+click 460 2160
 saved appearance/windowOutline=highlight
 state look~outline=highlight
+capture general
+# The full view's: player buttons, progress and volume bars.
+click 220 2414
+saved appearance/transportStyle=round
+state look~transport=round
+click 220 2536
+saved appearance/sliderStyle=pill
+state look~slider=pill
+click 220 2752
+saved appearance/volumeStyle=pill
+state look~volume=pill
 # Backdrop and visualizer.
-click 220 2411
+click 220 2901
 saved appearance/backdrop=aurora
 state look~backdrop=aurora
-click 340 2533
+click 340 3023
 saved ui/visualizer=mirror
 state look~visualizer=mirror
 # Density: spacious.
-click 100 2673
+click 100 3172
 saved appearance/density=spacious
+capture full
 focus main
 wait 0.5
 capture main

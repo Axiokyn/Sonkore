@@ -27,18 +27,22 @@ the parts below come from other projects and keep their own licenses.
 | Headphone crossfeed, after [bs2b](https://bs2b.sourceforge.net) — Bauer stereophonic-to-binaural filter, same coefficients and presets | Boris Mikhaylov | MIT (below) | `crates/dsp/src/crossfeed.rs` |
 | Interface icons, based on [Feather Icons](https://feathericons.com) | Cole Bemis | MIT (below) | `crates/app/icons` |
 
+## The Axiokyn SDK
+
+The interface, the windows, the pictures and what talks to the desktop come
+from the [Axiokyn SDK](https://github.com/Axiokyn/Axiokyn-SDK), also ©
+Axiokyn and GPL-3.0-or-later. What it takes from others (Unicode's tables,
+HarfBuzz's rules, Wayland's protocols, WebP's tables, the fonts) is in its own
+`THIRD-PARTY.md`, which the packages carry as `THIRD-PARTY-SDK.md`.
+
 ## Rust crates built into the app
 
-The app is built from 280 crates (Linux and Windows together, each version
+The app is built from 50 crates (Linux and Windows together, each version
 counted). Their copyright notices and license texts are in
 [licenses/crates.txt](licenses/crates.txt), written by `tools/licenses.py`,
 which the packages carry. They are used under these licenses, all compatible
-with the GPL-3.0: MIT, Apache-2.0, BSD-2-Clause, BSD-3-Clause, ISC, Zlib,
-Unicode-3.0, BSL-1.0, CC0-1.0 and CDLA-Permissive-2.0 (the root certificates
-of `webpki-roots`).
-
-Three of them are in `vendor/` with small changes, marked "Sonkore:": `parley`
-(text layout), `softbuffer` (the window's pixels) and `zbus` (D-Bus).
+with the GPL-3.0: MIT, Apache-2.0, BSD-3-Clause, ISC, Unicode-3.0 and
+CDLA-Permissive-2.0 (the root certificates of `webpki-roots`).
 
 ## ASIO
 
@@ -86,8 +90,9 @@ F-weighted noise-shaping dither (`crates/engine/src/quantize.rs`) uses the
 
 ## Fonts
 
-The interface fonts are distributed under the SIL Open Font License 1.1; each
-font's license is in `fonts/<font>/OFL.txt`.
+The interface fonts come with the SDK and are distributed under the SIL Open
+Font License 1.1; each font's license is in the SDK's
+`crates/kit/fonts/<font>/OFL.txt`, and in the packages.
 
 | Font | Copyright |
 |---|---|

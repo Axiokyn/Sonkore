@@ -296,7 +296,7 @@ fn audio_target(target: &'static str, exts: &[&str], mutations: usize, cover_eve
         let path = dir.join(format!("case.{}", case.ext));
         fs::write(&path, &case.bytes).unwrap();
         read_all(&path);
-        // Decoding the embedded picture (a few cases: the image crate is slow).
+        // Decoding the embedded picture (a few cases: it takes longer).
         n += 1;
         if cover_every > 0 && n % cover_every == 0 {
             let _ = covers::load_cover(path.to_str().unwrap(), 64, 8);

@@ -1280,7 +1280,7 @@ msgstr "Quitar de favoritos"
 
 msgctxt "MiniPlayer"
 msgid "Add to favorites"
-msgstr "Añadir a favoritos"
+msgstr "Agregar a favoritos"
 
 msgctxt "MiniPlayer"
 msgid "Your library is empty"
@@ -3328,7 +3328,7 @@ msgstr "Quitar de favoritos"
 
 msgctxt "TrackRow"
 msgid "Add to favorites"
-msgstr "Añadir a favoritos"
+msgstr "Agregar a favoritos"
 
 msgctxt "TrackTable"
 msgid "Library order"
@@ -3641,4 +3641,52 @@ msgstr "Tono / tempo"
 msgctxt "DspController"
 msgid "Sonkore does not know how to play this kind of file: {0}"
 msgstr "Sonkore no sabe reproducir este tipo de archivo: {0}"
+
+msgctxt "TrackMenu"
+msgid "Play next"
+msgstr "Reproducir a continuación"
+
+msgctxt "TrackMenu"
+msgid "It plays next"
+msgstr "Suena a continuación"
+
+msgctxt "TrackMenu"
+msgid "Remove from favorites"
+msgstr "Quitar de favoritos"
+
+msgctxt "TrackMenu"
+msgid "Add to favorites"
+msgstr "Agregar a favoritos"
+
+msgctxt "TrackMenu"
+msgid "Open folder"
+msgstr "Abrir la carpeta"
+
+msgctxt "TrackMenu"
+msgid "Show in folder"
+msgstr "Mostrar en la carpeta"
+
+msgctxt "TrackMenu"
+msgid "Copy path"
+msgstr "Copiar la ruta"
+
+msgctxt "TrackMenu"
+msgid "Copied: {0}"
+msgstr "Copiado: {0}"
+
+msgctxt "SettingsPage"
+msgid "Player"
+msgstr "Reproductor"
+
+msgctxt "SettingsPage"
+msgid "Only for the full view: the mini player keeps its own."
+msgstr "Solo para la vista completa: el mini reproductor conserva lo suyo."
+
+msgctxt "SettingsPage"
+msgid "Only for the mini player: the full view keeps its own."
+msgstr "Solo para el mini reproductor: la vista completa conserva lo suyo."
+
+msgctxt "SettingsPage"
+msgid "Copy the full view's"
+msgstr "Copiar lo de la vista completa"
 

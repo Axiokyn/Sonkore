@@ -3,6 +3,9 @@
 # the titles). Comfortable: covers, the first column at x=70; Compact: no
 # covers, x=36. From Compact to Comfortable, as it happened. It is the mini's own
 # density (Settings › Appearance › Mini player).
+screen 2546 6200
+setting widgets/windows/settings=@Size(920 3700)
+setting appearance/language=es
 setting ui/compactPlaylist=true
 setting appearanceCompact/values="{\"listDensity\":\"compact\"}"
 wait 1
@@ -15,61 +18,12 @@ key ctrl+comma
 windows 2 5
 wait 1
 focus last
-click 363 67              # Appearance
+click 365 67              # Appearance
 wait 0.6
-click 260 176             # Mini player
+click 260 2270            # Mini player
 wait 0.5
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wheel 460 500 60
-wait 0.6
 capture settings
-click 219 560             # List density: Comfortable
+click 220 3338            # List density: Comfortable
 state density=comfortable
 state mini-x=70
 focus main
