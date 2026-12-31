@@ -45,7 +45,7 @@ component NameField is Box {
         height: parent.height;
         text: root.placeholder;
         font-size: 13px;
-        color: Theme.text-faint;
+        color: Theme.text-dim;
         align-down: center;
     }
 }

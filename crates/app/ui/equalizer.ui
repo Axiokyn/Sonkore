@@ -550,7 +550,7 @@ component AutoEqSearch is Box {
         height: root.height;
         text: root.placeholder;
         font-size: 13px;
-        color: Theme.text-faint;
+        color: Theme.text-dim;
         align-down: center;
         overflow: cut-short;
     }
@@ -711,7 +711,7 @@ component NameDialog is Box {
                     align-down: center;
                     text: root.placeholder;
                     font-size: 13px;
-                    color: Theme.text-faint;
+                    color: Theme.text-dim;
                 }
             }
             Across {

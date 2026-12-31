@@ -231,7 +231,7 @@ export component SearchField is Box {
         x: 34px;
         text: root.placeholder;
         font-size: Theme.font-body;
-        color: Theme.text-faint;
+        color: Theme.text-dim;
         align-down: center;
         height: parent.height;
     }
